@@ -42,14 +42,40 @@ class FileRenamer {
         .trim();
 
     final dir = Directory(filePath).parent.path;
-    final newPath = '$dir\\$newName';
+    var newPath = '$dir\\$newName';
 
     if (newPath == filePath) {
       return RenameResult(success: true, oldPath: filePath, newPath: filePath, message: '檔名已正確');
     }
 
     if (await File(newPath).exists()) {
-      return RenameResult(success: false, oldPath: filePath, newPath: newPath, message: '目標檔案已存在');
+      // 目標已存在：分兩種情況，都不再回「目標檔案已存在」錯誤。
+      // 1) 內容相同（大小一致）→ 真實重複檔，跳過即可（不是錯誤）
+      // 2) 內容不同 → 加 (2)(3)… 後綴，永遠找得到唯一名字
+      final existing = File(newPath);
+      try {
+        final a = await existing.length();
+        final b = await File(filePath).length();
+        if (a == b) {
+          return RenameResult(
+              success: true,
+              oldPath: filePath,
+              newPath: filePath,
+              message: '重複檔（同名同大小），跳過');
+        }
+      } catch (_) {}
+
+      final dot = newName.lastIndexOf('.');
+      final stem = dot > 0 ? newName.substring(0, dot) : newName;
+      final ext2 = dot > 0 ? newName.substring(dot) : '';
+      var n = 2;
+      var candidate = '$stem ($n)$ext2';
+      while (await File('$dir\\$candidate').exists()) {
+        n++;
+        candidate = '$stem ($n)$ext2';
+      }
+      newPath = '$dir\\$candidate';
+      newName = candidate;
     }
 
     if (!dryRun) {
