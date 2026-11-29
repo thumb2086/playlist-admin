@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../app.dart';
 import '../services/config_service.dart';
 import '../services/i18n.dart';
 import '../services/playlist_parser.dart';
@@ -276,9 +277,10 @@ class LibraryPageState extends State<LibraryPage> {
     try {
       url = cfg.urlNames.entries.firstWhere((e) => e.value == name).key;
     } catch (_) {}
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) =>
-            PlaylistDetailPage(title: name, spotifyUrl: url, items: items)));
+    // 必須走 showDetail（shell 內的詳情層，header 會出現「返回」）。
+    // 若用 Navigator.push 會蓋掉整個 shell（含側欄與 header）→ 進得去出不来。
+    MainShell.showDetail(PlaylistDetailPage(
+        title: name, spotifyUrl: url, items: items));
   }
 
   @override
@@ -321,7 +323,7 @@ class LibraryPageState extends State<LibraryPage> {
                 _GradientBtn(t('library.add_btn'), Icons.add, _addUrl),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SpotifyLibraryPage())),
+                  onPressed: () => MainShell.showDetail(const SpotifyLibraryPage()),
                   icon: const Icon(Icons.spa_rounded),
                   tooltip: 'Spotify 官方音樂庫（登入 PKCE）',
                   style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
