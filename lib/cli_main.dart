@@ -166,6 +166,10 @@ Usage:
       }
       if (what == 'all' || what == 'podcast') {
         print('Podcast：缺 ${pod.episodes} 集，約 ${TrafficEstimator.fmt(pod.bytes)}');
+        // 逐節目明細：總數對不上的話可以直接看是哪一節目的問題
+        for (final row in TrafficEstimator.podcastRows) {
+          print(row);
+        }
       }
       final total = music.bytes + pod.bytes;
       print('合計：約 ${TrafficEstimator.fmt(total)}');

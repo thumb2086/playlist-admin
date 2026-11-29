@@ -117,6 +117,7 @@ class TrafficEstimator {
   /// 有 enclosure length 用真值；沒有就 itunes:duration × 2 MB/分。
   static Future<({int episodes, int bytes})> estimatePodcasts() async {
     final subs = ConfigService.instance.config.podcastSubscriptions;
+    _showRows.clear();
     var missing = 0;
     var bytes = 0;
     for (final entry in subs.entries) {
@@ -147,6 +148,7 @@ class TrafficEstimator {
       }
 
       var showBytes = 0;
+      var rssTotal = 0;
       try {
         final r = await http
             .get(Uri.parse(url),
@@ -166,6 +168,7 @@ class TrafficEstimator {
           final key = _normText(rawTitle);
           // 沒有標題（或正規化後空）的項目不計入，否則會虛增缺集數
           if (key.isEmpty) continue;
+          rssTotal++;
           // 完全相等優先，再退回雙向 contains（本機檔名可能帶前綴）。
           // 注意：contains 只在同一個節目的 local 集合內比，且要求 key 非空，
           // 避免先前 Python 版那種「不相關也配成命中」的假陽性。
@@ -195,6 +198,7 @@ class TrafficEstimator {
         }
       } catch (_) {}
       bytes += showBytes;
+      _showRows.add('  ${entry.key}: RSS $rssTotal / 本機 ${local.length} / 缺 $missing / ${(showBytes / 1048576).toStringAsFixed(1)} MB');
     }
     return (episodes: missing, bytes: bytes);
   }
@@ -203,6 +207,9 @@ class TrafficEstimator {
   /// 本機檔名會把標題裡的 `/` 換成 `_`，不統一就都對不上（實測只認到 3/500）。
   // 與 Python 參照的 ch.isalnum() 等價：拉丁字母數字 + CJK + 日文假名 + 韓文
   // 對齊 Python 的 ch.isalnum()：CJK + 日文假名 + 韓文 + 全形英數
+  static final List<String> _showRows = [];
+  static List<String> get podcastRows => List.unmodifiable(_showRows);
+
   static final _keepChar = RegExp(
       r'[0-9A-Za-z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3400-\u4dbf]');
 
