@@ -148,14 +148,32 @@ class TrafficEstimator {
   static Future<({int episodes, int bytes})?> _estimatePodcastsPy() async {
     try {
       final script = _findRagScript();
-      if (script == null) return null;
-      if (!File(script).existsSync()) return null;
-      final r = await Process.run(
-          'python', [script],
-          environment: {'PYTHONIOENCODING': 'utf-8'});
-      if (r.exitCode != 0) return null;
-      final txt = (r.stdout as String).trim();
-      if (txt.isEmpty) return null;
+      if (script == null) {
+        pyError = '找不到 rag/podcast_missing.py';
+        return null;
+      }
+      if (!File(script).existsSync()) {
+        pyError = '腳本不存在: $script';
+        return null;
+      }
+      final outFile = Directory.systemTemp.path + Platform.pathSeparator +
+          'pa_podcast_missing.json';
+      final r = await Process.run('python', [script, outFile]);
+      if (r.exitCode != 0) {
+        pyError = 'python exit ${r.exitCode}: '
+            '${(r.stderr as String).trim().substring(0, (r.stderr as String).trim().length < 200 ? (r.stderr as String).trim().length : 200)}';
+        return null;
+      }
+      final f = File(outFile);
+      if (!f.existsSync()) {
+        pyError = 'python 沒有產生輸出檔';
+        return null;
+      }
+      final txt = f.readAsStringSync();
+      if (txt.isEmpty) {
+        pyError = 'python 沒有輸出';
+        return null;
+      }
       final rows = (jsonDecode(txt) as List).cast<Map>();
       var eps = 0;
       var bytes = 0;
@@ -167,7 +185,8 @@ class TrafficEstimator {
             '${((row['bytes'] as num? ?? 0) / 1048576).toStringAsFixed(1)} MB');
       }
       return (episodes: eps, bytes: bytes);
-    } catch (_) {
+    } catch (e) {
+      pyError = 'python 委派失敗: $e';
       return null;
     }
   }
@@ -267,6 +286,8 @@ class TrafficEstimator {
   // 與 Python 參照的 ch.isalnum() 等價：拉丁字母數字 + CJK + 日文假名 + 韓文
   // 對齊 Python 的 ch.isalnum()：CJK + 日文假名 + 韓文 + 全形英數
   static final List<String> _showRows = [];
+  /// Python 委派失敗的原因（CLI 會印出來；不要靜默吞掉）
+  static String? pyError;
   static List<String> get podcastRows => List.unmodifiable(_showRows);
 
   static final _keepChar = RegExp(

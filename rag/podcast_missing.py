@@ -110,8 +110,13 @@ def main() -> int:
         rows.append({'show': show, 'rss': len(items), 'local': len(local),
                      'missing': missing, 'bytes': size})
 
-    json.dump(rows, sys.stdout, ensure_ascii=False)
-    sys.stdout.write('\n')
+    out = sys.argv[1] if len(sys.argv) > 1 else None
+    if out:
+        with open(out, 'w', encoding='utf-8') as fh:
+            json.dump(rows, fh, ensure_ascii=False)
+    else:
+        sys.stdout.buffer.write(
+            json.dumps(rows, ensure_ascii=False).encode('utf-8') + b'\n')
     return 0
 
 

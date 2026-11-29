@@ -167,6 +167,9 @@ Usage:
       if (what == 'all' || what == 'podcast') {
         print('Podcast：缺 ${pod.episodes} 集，約 ${TrafficEstimator.fmt(pod.bytes)}');
         // 逐節目明細：總數對不上的話可以直接看是哪一節目的問題
+        if (TrafficEstimator.pyError != null) {
+          print('  ⚠ Python 委派未生效：${TrafficEstimator.pyError}');
+        }
         for (final row in TrafficEstimator.podcastRows) {
           print(row);
         }
