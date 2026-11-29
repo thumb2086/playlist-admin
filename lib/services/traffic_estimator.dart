@@ -115,9 +115,68 @@ class TrafficEstimator {
   ///   舊版直接回 500 集 / 24.5 GB，實際只缺 2 集 / 0.10 GB。
   ///
   /// 有 enclosure length 用真值；沒有就 itunes:duration × 2 MB/分。
+  /// 先用 Python 版估算（rag/podcast_missing.py）。
+  /// Dart 的 RegExp 字元正規化與 Python 的 str.isalnum() 語意對不上，
+  /// 實測把「缺 0」誤判成「缺 256 / 275」，所以以 Python 為唯一真相來源。
+
+  /// 往上找 `rag/podcast_missing.py`（CLI 從專案內執行時在 cwd 或上一層）。
+  static String? _findRagScript() {
+    final candidates = <String>[];
+    // 1) App 的資料目錄（正式安裝版唯一有 rag 的地方）
+    try {
+      final b = ConfigService.instance.config.basePath;
+      if (b.isNotEmpty) {
+        candidates.add(b + Platform.pathSeparator + 'rag' +
+            Platform.pathSeparator + 'podcast_missing.py');
+      }
+    } catch (_) {}
+    // 2) 執行檔所在目錄往上找（開發版）
+    candidates.add(Platform.resolvedExecutable + '\\..\\..\\..\\..\\rag'
+        + Platform.pathSeparator + 'podcast_missing.py');
+    Directory? d = Directory.current;
+    for (var i = 0; i < 5 && d != null; i++) {
+      candidates.add(d.path + Platform.pathSeparator + 'rag' +
+          Platform.pathSeparator + 'podcast_missing.py');
+      d = d.parent;
+    }
+    for (final c in candidates) {
+      if (File(c).existsSync()) return c;
+    }
+    return null;
+  }
+
+  static Future<({int episodes, int bytes})?> _estimatePodcastsPy() async {
+    try {
+      final script = _findRagScript();
+      if (script == null) return null;
+      if (!File(script).existsSync()) return null;
+      final r = await Process.run(
+          'python', [script],
+          environment: {'PYTHONIOENCODING': 'utf-8'});
+      if (r.exitCode != 0) return null;
+      final txt = (r.stdout as String).trim();
+      if (txt.isEmpty) return null;
+      final rows = (jsonDecode(txt) as List).cast<Map>();
+      var eps = 0;
+      var bytes = 0;
+      for (final row in rows) {
+        eps += (row['missing'] as num?)?.toInt() ?? 0;
+        bytes += (row['bytes'] as num?)?.toInt() ?? 0;
+        _showRows.add('  ${row['show']}: RSS ${row['rss']} / 本機 ${row['local']}'
+            ' / 缺 ${row['missing']} / '
+            '${((row['bytes'] as num? ?? 0) / 1048576).toStringAsFixed(1)} MB');
+      }
+      return (episodes: eps, bytes: bytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<({int episodes, int bytes})> estimatePodcasts() async {
     final subs = ConfigService.instance.config.podcastSubscriptions;
     _showRows.clear();
+    final viaPy = await _estimatePodcastsPy();
+    if (viaPy != null) return viaPy;
     var missing = 0;
     var bytes = 0;
     for (final entry in subs.entries) {
