@@ -202,6 +202,7 @@ class TrafficEstimator {
   /// 正規化：小寫、`/` 與 `\` 視為底線、去掉所有非字母數字（空白/標點/底線）。
   /// 本機檔名會把標題裡的 `/` 換成 `_`，不統一就都對不上（實測只認到 3/500）。
   // 與 Python 參照的 ch.isalnum() 等價：拉丁字母數字 + CJK + 日文假名 + 韓文
+  // 對齊 Python 的 ch.isalnum()：CJK + 日文假名 + 韓文 + 全形英數
   static final _keepChar = RegExp(
       r'[0-9A-Za-z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3400-\u4dbf]');
 
