@@ -452,6 +452,17 @@ class MetadataEnricher {
     return ok;
   }
 
+
+  /// enrich 失敗留下的暫存檔不是真實音檔，必須排除：
+  /// 實測 703 個「缺 metadata」裡摻了 .meta_tmp2.mp3 / .tags.mp3 / .withart，
+  /// 而且它們會被重新命名步驟當成正常檔案 → 一堆假錯誤。
+  static bool _isTempArtifact(String path) {
+    final low = path.toLowerCase();
+    return low.contains('.meta_tmp') ||
+        low.contains('.tags.mp3') ||
+        low.contains('.withart');
+  }
+
   Future<List<String>> _scanMissingMetadata() async {
     final missing = <String>[];
     final dir = Directory(libraryPath);
@@ -460,6 +471,7 @@ class MetadataEnricher {
     await for (final e in dir.list(recursive: true, followLinks: false)) {
       if (e is! File) continue;
       final low = e.path.toLowerCase();
+      if (_isTempArtifact(e.path)) continue;
       if (!low.endsWith('.mp3') && !low.endsWith('.m4a') && !low.endsWith('.flac')) continue;
 
       final meta = await MetadataReader.read(e.path);

@@ -71,6 +71,13 @@ class FileRenamer {
     await for (final e in dir.list(recursive: true, followLinks: false)) {
       if (e is File) {
         final low = e.path.toLowerCase();
+        // 過濾暫存檔：enrich 失敗會留下 .meta_tmp2.mp3 / .tags.mp3 / .withart.mp3，
+        // 這些不是真實音檔，掃進來只會產生一堆假錯誤（實測 323 個錯誤裡大多是它們）
+        if (low.contains('.meta_tmp') ||
+            low.contains('.tags.mp3') ||
+            low.contains('.withart')) {
+          continue;
+        }
         if (low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.flac')) {
           files.add(e.path);
         }
