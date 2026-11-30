@@ -1,3 +1,4 @@
+import io
 #!/usr/bin/env python3
 """
 風格蒸餾 (Style Distillation) — 只擷取 YouTube 頻道「音檔」，不做畫面。
@@ -67,6 +68,39 @@ def safe(name, maxlen=80):
     return name[:maxlen]
 
 
+def download_subs(vid, outdir, name, cookies):
+    """只抓字幕（人工 + 自動），不抓任何音訊/影片。回傳 0 代表成功。"""
+    cmd = [
+        # --js-runtimes node：deno 2.6 太新，EJS 求解會失敗（YouTube 只剩 SABR）
+        # --ignore-no-formats-error：SABR-only 時沒有任何音訊格式，但我只要字幕
+        "yt-dlp", "--no-update", "--js-runtimes", "node",
+        "--ignore-no-formats-error", "--skip-download",
+        "--write-subs", "--write-auto-subs",
+        "--sub-langs", "zh.*,en.*,ja.*",
+        "--sub-format", "srt/vtt/best",
+        "--convert-subs", "srt",
+        "--cookies", cookies,
+        "-o", os.path.join(outdir, name + ".%(ext)s"),
+        f"https://www.youtube.com/watch?v={vid}",
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return r.returncode
+
+
+def srt_to_txt(srt_path, txt_path):
+    """srt → 純文字（去掉時間碼與行號），寫成 UTF-8。"""
+    out = []
+    with io.open(srt_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s or s.isdigit() or "-->" in s:
+                continue
+            out.append(s)
+    with io.open(txt_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out))
+
+
 def download_audio(vid_id, out_path, cookies):
     """只下載音檔：bestaudio → mp3，絕對不抓影片流。"""
     cmd = [sys.executable, "-m", "yt_dlp",
@@ -112,6 +146,8 @@ def main():
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--cookies", default=COOKIES)
     ap.add_argument("--dry-run", action="store_true", help="只列出清單，不下載")
+    ap.add_argument("--subs-only", action="store_true",
+                    help="只下字幕（轉 txt），不下音聲")
     args = ap.parse_args()
 
     if not os.path.exists(args.cookies):
@@ -137,6 +173,35 @@ def main():
     if args.dry_run:
         for i, e in enumerate(entries, 1):
             print(f"  {i:02d}. {e['id']}  {e['title'][:70]}")
+        return 0
+
+    if args.subs_only:
+        print(f"[2/3] 只下字幕 → {outdir}（不下音聲，流量約千字字/支）")
+        ok = fail = 0
+        for i, e in enumerate(entries, 1):
+            name = f"{i:02d}_{e['id']}"
+            txt = os.path.join(outdir, name + ".txt")
+            if os.path.exists(txt) and os.path.getsize(txt) > 200:
+                print(f"  [{i}/{len(entries)}] 已存存，跳過: {name}")
+                ok += 1
+                continue
+            print(f"  [{i}/{len(entries)}] {e['title'][:60]}")
+            r = download_subs(e["id"], outdir, name, args.cookies)
+            if r != 0:
+                fail += 1
+                continue
+            # yt-dlp 會寫成 "<name>.<lang>.srt"，用 glob 撈第一個
+            import glob as _glob
+            cands = sorted(_glob.glob(os.path.join(outdir, name + "*.srt")))
+            if not cands:
+                cands = sorted(_glob.glob(os.path.join(outdir, name + "*.vtt")))
+            if cands:
+                srt_to_txt(cands[0], txt)
+            if os.path.exists(txt) and os.path.getsize(txt) > 200:
+                ok += 1
+            else:
+                fail += 1
+        print(f"字幕完成: 成功 {ok} / 失敗 {fail}")
         return 0
 
     index = []
