@@ -657,6 +657,8 @@ class PipelineOrchestrator {
 
     onLog('Library has ${files.length} music files. Starting lyrics download...');
     int success = 0, skipped = 0, failed = 0;
+    // 429 全域冷卻期間被跳過的檔案不該算失敗：跑完主迴圈後統一重試一次。
+    final retry = <String>[];
     for (int i = 0; i < files.length; i++) {
       if (state.isCancelled) return;
       await state.waitIfPaused();
@@ -701,6 +703,7 @@ class PipelineOrchestrator {
         }
       }
 
+      final beforeSuccess = success;
       try {
         final result = await LyricsService.instance.fetch(
           artist, track,
@@ -740,14 +743,57 @@ class PipelineOrchestrator {
         failed++;
       }
 
-      // Polite delay to avoid LRCLib rate limit
-      await Future.delayed(const Duration(milliseconds: 200));
+      if (success == beforeSuccess) {
+        // 這一檔沒拿到歌詞 → 排入重試（主迴圈後冷卻 60s 再跑一次）
+        retry.add(file.path);
+      }
+
+      // Polite delay：200ms 太密，實測全庫會把 LRCLib 打到 429（3674/5493 失敗）
+      await Future.delayed(const Duration(milliseconds: 350));
       // 進度日誌：每 50 檔一行。沒有這個，5520 檔的迴圈在 429 時
       // 會「0 個 lrc 又完全沒有輸出」，看起來跟卡死一模一樣。
       if ((i + 1) % 50 == 0 || i == 0 || i + 1 == files.length) {
         onLog('  [$i+1/${files.length}] 成功 $success / 跳過 $skipped / 失敗 $failed');
       }
       progress((i / files.length * 100).toDouble());
+    }
+
+    // 重試：429 冷卻（預設 60s）後再跑一次，只跑沒拿到歌詞的那批
+    if (retry.isNotEmpty) {
+      onLog('等待 60s 讓 LRCLib 冷卻，重試 ${retry.length} 首…');
+      await Future.delayed(const Duration(seconds: 60));
+      var recovered = 0;
+      for (final path in retry) {
+        if (state.isCancelled) return;
+        final stem0 = p.basenameWithoutExtension(path);
+        final lrc0 = '${lyricsDir.path}${Platform.pathSeparator}$stem0.lrc';
+        if (File(lrc0).existsSync()) { recovered++; continue; }
+        String a = '', t = '';
+        try {
+          final meta = await MetadataReader.read(path);
+          a = meta.artist ?? '';
+          t = meta.title ?? '';
+        } catch (_) {}
+        if (a.isEmpty || t.isEmpty) {
+          final parts = stem0.split(' - ');
+          if (parts.length >= 2) { a = a.isEmpty ? parts[0].trim() : a; t = t.isEmpty ? parts[1].trim() : t; }
+        }
+        if (a.isEmpty || t.isEmpty) continue;
+        try {
+          final r = await LyricsService.instance
+              .fetch(a, t)
+              .timeout(const Duration(seconds: 15));
+          if (r != null && r.hasSynced) {
+            await File(lrc0).writeAsString(r.syncedLyrics!, flush: true);
+            recovered++; success++; failed--;
+          } else if (r != null && r.hasPlain) {
+            await File(lrc0).writeAsString(r.plainLyrics!, flush: true);
+            recovered++; success++; failed--;
+          }
+        } catch (_) {}
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      onLog('重試完成: 救回 $recovered 首');
     }
 
     onLog('Lyrics download complete: success $success, skipped $skipped, failed $failed');
