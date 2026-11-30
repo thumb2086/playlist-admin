@@ -147,7 +147,11 @@ def main():
     ap.add_argument("--cookies", default=COOKIES)
     ap.add_argument("--dry-run", action="store_true", help="只列出清單，不下載")
     ap.add_argument("--subs-only", action="store_true",
-                    help="只下字幕（轉 txt），不下音聲")
+                    help="只下字幕（轉 txt），不下音檔")
+    ap.add_argument("--with-audio", action="store_true",
+                    help="字幕優先，並補下音檔")
+    ap.add_argument("--audio-only", action="store_true",
+                    help="只下音檔（不下字幕）")
     args = ap.parse_args()
 
     if not os.path.exists(args.cookies):
@@ -175,7 +179,7 @@ def main():
             print(f"  {i:02d}. {e['id']}  {e['title'][:70]}")
         return 0
 
-    if args.subs_only:
+    if args.subs_only or not args.audio_only:
         print(f"[2/3] 只下字幕 → {outdir}（不下音聲，流量約千字字/支）")
         ok = fail = 0
         for i, e in enumerate(entries, 1):
@@ -201,9 +205,34 @@ def main():
                 ok += 1
             else:
                 fail += 1
-        print(f"字幕完成: 成功 {ok} / 失敗 {fail}")
+        # 全數字幕轉 txt（不認字幕聲定為 txt）
+        conv = 0
+        for s in sorted(_glob.glob(os.path.join(outdir, "*.srt"))):
+            stem0 = os.path.basename(s)[:-4].split(".")[0]
+            t0 = os.path.join(outdir, stem0 + ".txt")
+            if not (os.path.exists(t0) and os.path.getsize(t0) > 200):
+                srt_to_txt(s, t0)
+                conv += 1
+        print(f"字幕完成: 成功 {ok} / 失敗 {fail}，後轉 txt {conv} 份")
+        if not args.with_audio:
+            return 0
+        print("[3/3] 補下音檔 → " + outdir)
+        aok = 0
+        for i, e in enumerate(entries, 1):
+            name = f"{i:02d}_{e['id']}"
+            dst = os.path.join(outdir, name + ".mp3")
+            if os.path.exists(dst) and os.path.getsize(dst) > 4096:
+                aok += 1
+                continue
+            r = download_audio(e["id"], dst, args.cookies)
+            if r.returncode == 0 and os.path.exists(dst):
+                aok += 1
+            print(f"  [{i}/{len(entries)}] {e['title'][:50]}")
+        print(f"音檔完成: {aok}/{len(entries)}")
         return 0
 
+    if args.audio_only:
+        args.subs_only = False
     index = []
     print(f"[2/3] 下載音檔 → {outdir}")
     for i, e in enumerate(entries, 1):
