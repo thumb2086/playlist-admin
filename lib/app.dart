@@ -25,6 +25,8 @@ import 'widgets/queue_panel.dart';
 import 'widgets/player_bar.dart';
 import 'services/player_controller.dart';
 import 'services/sync_server.dart';
+import 'services/spotify_gql_client.dart';
+import 'services/spotify_session.dart';
 
 /// MaterialApp 的 navigator key：更新說明對話框需要一個「已掛載」的
 /// context 才能 showDialog，main.dart 的 postFrameCallback 靠它觸發。
@@ -512,8 +514,9 @@ void _openLocalPlaylist(BuildContext context, String name) {
 /// 側欄音樂庫的歌單項目。
 class _PlaylistNavItem extends StatelessWidget {
   final String name;
+  final String? coverUrl;
   final VoidCallback onTap;
-  const _PlaylistNavItem({required this.name, required this.onTap});
+  const _PlaylistNavItem({required this.name, this.coverUrl, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -525,7 +528,7 @@ class _PlaylistNavItem extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
-            CoverPlaceholder(label: name, width: 34, height: 34, radius: 8),
+            CachedCover(url: coverUrl, width: 34, height: 34, radius: 8, label: name),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -563,6 +566,35 @@ class _SidebarState extends State<_Sidebar> {
   static final _updateSvc = UpdateService.instance;
   final _filterCtrl = TextEditingController();
   bool _filterOpen = false;
+  final Map<String, String> _covers = {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCovers());
+  }
+
+  /// 側欄歌單真封面：用 Spotify URL 取歌單層級封面（parsePlaylistCover），
+  /// 對每個歌單只打 offset=0/limit=1；結果只放記憶體，沒登入/失敗就維持漸層佔位。
+  Future<void> _loadCovers() async {
+    if (!SpotifySession.instance.isLoggedIn) return;
+    final entries =
+        ConfigService.instance.config.urlNames.entries.toList();
+    if (entries.isEmpty) return;
+    final gql = SpotifyGqlClient();
+    await Future.wait(entries.map((e) async {
+      final id =
+          RegExp(r'playlist[/:]([A-Za-z0-9]+)').firstMatch(e.key)?.group(1);
+      if (id == null || id.isEmpty) return;
+      try {
+        final data = await gql.fetchPlaylist(id, offset: 0, limit: 1);
+        final pc = SpotifyTrackItem.parsePlaylistCover(data);
+        if (pc != null && pc.isNotEmpty && mounted) {
+          setState(() => _covers[e.key] = pc);
+        }
+      } catch (_) {}
+    }));
+  }
 
   @override
   void dispose() {
@@ -745,6 +777,7 @@ class _SidebarState extends State<_Sidebar> {
                   final name = entries[i].value;
                   return _PlaylistNavItem(
                     name: name,
+                    coverUrl: _covers[entries[i].key],
                     onTap: () => _openLocalPlaylist(context, name),
                   );
                 },
