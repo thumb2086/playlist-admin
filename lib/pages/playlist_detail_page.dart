@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../models/playlist_item.dart';
 import '../services/player_controller.dart';
 import '../services/config_service.dart';
@@ -643,21 +642,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: 140, height: 140,
-              color: AppColors.surfaceLight,
-              child: _pageCover != null
-                  ? CachedNetworkImage(imageUrl: _pageCover!, fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(color: AppColors.surfaceLight),
-                      errorWidget: (_, __, ___) => Icon(
-                          widget.isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
-                          color: AppColors.textMuted, size: 48))
-                  : Icon(
-                      widget.isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
-                      color: AppColors.textMuted, size: 48),
-            ),
+          CachedCover(
+            url: _pageCover,
+            width: 140,
+            height: 140,
+            radius: 12,
+            label: widget.title,
+            subtitle: widget.subtitle,
+            icon: widget.isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
           ),
           const SizedBox(width: 20),
           Expanded(
@@ -785,17 +777,13 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ),
           // Cover thumbnail (rowCover computed above).
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Container(
-              width: 40, height: 40,
-              color: AppColors.surfaceLight,
-              child: rowCover != null
-                  ? CachedNetworkImage(imageUrl: rowCover, fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(color: AppColors.surfaceLight),
-                      errorWidget: (_, __, ___) => const Icon(Icons.music_note_rounded, size: 16, color: AppColors.textMuted))
-                  : const Icon(Icons.music_note_rounded, size: 16, color: AppColors.textMuted),
-            ),
+          CachedCover(
+            url: rowCover,
+            width: 40,
+            height: 40,
+            radius: 4,
+            label: item.name,
+            subtitle: item.artist,
           ),
           const SizedBox(width: 12),
           // Title + Artist

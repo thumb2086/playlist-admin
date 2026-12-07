@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../app.dart';
 import '../pages/lyrics_page.dart';
 import '../services/config_service.dart';
@@ -36,23 +35,38 @@ class _PlayerBarState extends State<PlayerBar> {
   void _onState() => setState(() {});
 
   Widget _buildCover({double iconSize = 24}) {
+    // iconSize 是舊參數：播放列預設 24 實際要填滿 48 容器；
+    // 詳情面板傳入的是大圖邊長，直接當寬高。
+    final size = iconSize < 48 ? 48.0 : iconSize;
+    Widget placeholder() => CoverPlaceholder(
+          width: size,
+          height: size,
+          label: _ctrl.title,
+          subtitle: _ctrl.artist,
+          radius: 6,
+        );
     final cp = _ctrl.coverPath;
-    if (cp == null) return Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize);
+    if (cp == null) return placeholder();
     final bytes = _ctrl.getArtworkBytes();
     if (bytes != null) {
-      return Image.memory(bytes, fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize));
+      return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => placeholder());
     }
     if (cp.startsWith('http')) {
-      return CachedNetworkImage(imageUrl: cp, fit: BoxFit.cover,
-          placeholder: (_, __) => Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize),
-          errorWidget: (_, __, ___) => Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize));
+      return CachedCover(
+        url: cp,
+        width: size,
+        height: size,
+        radius: 6,
+        label: _ctrl.title,
+        subtitle: _ctrl.artist,
+      );
     }
     if (File(cp).existsSync()) {
-      return Image.file(File(cp), fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize));
+      return Image.file(File(cp), width: size, height: size, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => placeholder());
     }
-    return Icon(Icons.music_note_rounded, color: AppColors.textMuted, size: iconSize);
+    return placeholder();
   }
 
   /// 點縮圖 → Spotify 式詳細面板：大封面 + 曲目資訊 + 品質。

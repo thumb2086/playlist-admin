@@ -520,18 +520,27 @@ class _PlaylistNavItem extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
-            const Icon(Icons.queue_music_rounded, size: 14, color: AppColors.textMuted),
+            CoverPlaceholder(label: name, width: 34, height: 34, radius: 8),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 11.5)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 12.5)),
+                  const Text('歌單',
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                ],
+              ),
             ),
           ]),
         ),
@@ -826,14 +835,6 @@ class _Header extends StatelessWidget {
             ),
           Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
           const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.accentDim,
-              borderRadius: BorderRadius.circular(6),
-            ),
-              child: const Text('PLAYLIST ADMIN', style: TextStyle(color: AppColors.accent, fontSize: 9, letterSpacing: 1.5)),
-          ),
         ],
       ),
     );
@@ -864,15 +865,6 @@ class _MobileHeader extends StatelessWidget {
         Text(title,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const Spacer(),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppColors.accentDim,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: const Text('PLAYLIST ADMIN',
-              style: TextStyle(color: AppColors.accent, fontSize: 8, letterSpacing: 1.2)),
-        ),
       ]),
     );
   }

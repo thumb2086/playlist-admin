@@ -215,11 +215,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
               }
               return ListTile(
                 dense: true,
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: cover != null ? Image.network(cover, width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _placeholderIcon())
-                      : _placeholderIcon(),
-                ),
+                leading: CachedCover(url: cover, width: 40, height: 40, radius: 4, label: name, subtitle: sub, icon: Icons.music_note_rounded),
                 title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                 subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
                 trailing: _tab == 'playlists'
@@ -232,8 +228,6 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
       ]),
     );
   }
-
-  Widget _placeholderIcon() => Container(width: 40, height: 40, color: AppColors.surfaceLight, child: const Icon(Icons.music_note_rounded, size: 18, color: AppColors.textMuted));
 
   String? _cover(dynamic images) {
     if (images is! List || images.isEmpty) return null;

@@ -219,7 +219,109 @@ ThemeData buildLightTheme() {
   );
 }
 
+/// 間距與圓角 token（primitive → semantic → component 三層中的第一層）。
+class AppSpacing {
+  static const xs = 4.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 16.0;
+  static const xl = 24.0;
+  static const xxl = 32.0;
+}
+
+class AppRadius {
+  static const sm = 6.0;
+  static const md = 10.0;
+  static const lg = 14.0;
+  static const xl = 20.0;
+  static BorderRadius get thumb => BorderRadius.circular(md);
+  static BorderRadius get card => BorderRadius.circular(lg);
+}
+
+/// 無封面時的視覺佔位：依標題雜湊選漸層 + 首字 + 小圖示。
+/// 以前只有灰底音樂符號，整排看起來全一樣、很醜。
+class CoverPlaceholder extends StatelessWidget {
+  final String label;
+  final String? subtitle;
+  final double? width;
+  final double? height;
+  final IconData icon;
+  final double? radius;
+
+  const CoverPlaceholder({
+    super.key,
+    this.label = '',
+    this.subtitle,
+    this.width,
+    this.height,
+    this.icon = Icons.music_note_rounded,
+    this.radius,
+  });
+
+  static const _palettes = <List<Color>>[
+    [Color(0xFF1DB954), Color(0xFF0F5C2E)],
+    [Color(0xFF7C5CFF), Color(0xFF34257A)],
+    [Color(0xFFFF7A59), Color(0xFF8A2E18)],
+    [Color(0xFF2EC4B6), Color(0xFF0B5C54)],
+    [Color(0xFFF2B134), Color(0xFF7A5510)],
+    [Color(0xFF4DA3FF), Color(0xFF1D4E89)],
+    [Color(0xFFFF4D8D), Color(0xFF7A1D44)],
+    [Color(0xFF9BE15D), Color(0xFF3E6B1A)],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final seed = (label + (subtitle ?? '')).hashCode;
+    final c = _palettes[seed.abs() % _palettes.length];
+    final text = label.trim();
+    final initial = text.isEmpty ? '' : text.characters.first;
+    final w = width;
+    final h = height ?? width;
+    final fontSize = (w != null && w < 48)
+        ? 13.0
+        : (w != null && w < 90 ? 20.0 : 34.0);
+    final content = Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: c,
+        ),
+        borderRadius:
+            radius != null ? BorderRadius.circular(radius!) : null,
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: 2,
+            bottom: 2,
+            child: Icon(icon,
+                size: ((w ?? 40) * 0.42).clamp(10.0, 44.0),
+                color: Colors.white.withValues(alpha: 0.22)),
+          ),
+          Center(
+            child: initial.isEmpty
+                ? Icon(icon, color: Colors.white.withValues(alpha: 0.85), size: 18)
+                : Text(initial,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w800,
+                        shadows: const [
+                          Shadow(color: Colors.black38, blurRadius: 6)
+                        ])),
+          ),
+        ],
+      ),
+    );
+    return content;
+  }
+}
+
 /// Cached network image with fallback — replaces all Image.network calls.
+/// 無圖／載入中／失敗時一律用 [CoverPlaceholder]，不再出現空灰方塊。
 class CachedCover extends StatelessWidget {
   final String? url;
   final double? width;
@@ -227,6 +329,10 @@ class CachedCover extends StatelessWidget {
   final BoxFit fit;
   final IconData icon;
   final double iconSize;
+  /// 佔位圖用的標題／歌手（舊呼叫端沒傳時自動退回空字）。
+  final String label;
+  final String? subtitle;
+  final double? radius;
 
   const CachedCover({
     super.key,
@@ -236,31 +342,31 @@ class CachedCover extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.icon = Icons.music_note_rounded,
     this.iconSize = 24,
+    this.label = '',
+    this.subtitle,
+    this.radius,
   });
+
+  Widget get _fallback => CoverPlaceholder(
+        label: label,
+        subtitle: subtitle,
+        width: width,
+        height: height,
+        icon: icon,
+        radius: radius,
+      );
 
   @override
   Widget build(BuildContext context) {
-    if (url == null || url!.isEmpty) {
-      return _fallback;
-    }
+    if (url == null || url!.isEmpty) return _fallback;
     return CachedNetworkImage(
       imageUrl: url!,
       width: width,
       height: height,
       fit: fit,
-      placeholder: (_, __) => Container(
-        width: width, height: height,
-        color: AppColors.surfaceLight,
-        child: _fallback,
-      ),
-      errorWidget: (_, __, ___) => Container(
-        width: width, height: height,
-        color: AppColors.surfaceLight,
-        child: _fallback,
-      ),
+      placeholder: (_, __) => _fallback,
+      errorWidget: (_, __, ___) => _fallback,
       fadeInDuration: const Duration(milliseconds: 200),
     );
   }
-
-  Widget get _fallback => Icon(icon, color: AppColors.textMuted, size: iconSize);
 }

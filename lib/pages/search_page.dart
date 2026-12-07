@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../services/config_service.dart';
 import '../services/spotify_session.dart';
@@ -300,16 +299,7 @@ class _SearchPageState extends State<SearchPage> {
           final a = _albums[i];
           return ListTile(
             dense: true,
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: a.coverUrl != null
-                  ? CachedNetworkImage(imageUrl: a.coverUrl!, width: 40, height: 40, fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(width: 40, height: 40, color: AppColors.surfaceLight),
-                      errorWidget: (_, __, ___) => Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                          child: const Icon(Icons.album_rounded, size: 18, color: AppColors.textMuted)))
-                  : Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                      child: const Icon(Icons.album_rounded, size: 18, color: AppColors.textMuted)),
-            ),
+            leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 4, label: a.name, subtitle: a.artists.join(', '), icon: Icons.album_rounded),
             title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             subtitle: Text(a.artists.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
@@ -329,16 +319,7 @@ class _SearchPageState extends State<SearchPage> {
           final a = _artists[i];
           return ListTile(
             dense: true,
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: a.coverUrl != null
-                  ? CachedNetworkImage(imageUrl: a.coverUrl!, width: 40, height: 40, fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(width: 40, height: 40, color: AppColors.surfaceLight),
-                      errorWidget: (_, __, ___) => Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                          child: const Icon(Icons.person_rounded, size: 18, color: AppColors.textMuted)))
-                  : Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                      child: const Icon(Icons.person_rounded, size: 18, color: AppColors.textMuted)),
-            ),
+            leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 20, label: a.name, icon: Icons.person_rounded),
             title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             trailing: const Icon(Icons.search_rounded, size: 16, color: AppColors.textMuted),
             onTap: () => _searchByName(a.name),
@@ -354,16 +335,7 @@ class _SearchPageState extends State<SearchPage> {
         children: [
           if (_podcastShows.isNotEmpty) ..._podcastShows.map((s) => ListTile(
             dense: true,
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: s.coverUrl != null
-                  ? CachedNetworkImage(imageUrl: s.coverUrl!, width: 40, height: 40, fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(width: 40, height: 40, color: AppColors.surfaceLight),
-                      errorWidget: (_, __, ___) => Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                          child: const Icon(Icons.podcasts_rounded, size: 18, color: AppColors.textMuted)))
-                  : Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                      child: const Icon(Icons.podcasts_rounded, size: 18, color: AppColors.textMuted)),
-            ),
+            leading: CachedCover(url: s.coverUrl, width: 40, height: 40, radius: 4, label: s.name, subtitle: s.publisher, icon: Icons.podcasts_rounded),
             title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             subtitle: Text(s.publisher, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
@@ -377,16 +349,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
             ..._podcastEpisodes.map((e) => ListTile(
               dense: true,
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: e.coverUrl != null
-                    ? CachedNetworkImage(imageUrl: e.coverUrl!, width: 40, height: 40, fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(width: 40, height: 40, color: AppColors.surfaceLight),
-                        errorWidget: (_, __, ___) => Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                            child: const Icon(Icons.mic_rounded, size: 18, color: AppColors.textMuted)))
-                    : Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                        child: const Icon(Icons.mic_rounded, size: 18, color: AppColors.textMuted)),
-              ),
+              leading: CachedCover(url: e.coverUrl, width: 40, height: 40, radius: 4, label: e.name, subtitle: e.showName, icon: Icons.mic_rounded),
               title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
               subtitle: Text('${e.showName}${e.durationMs > 0 ? '  ·  ${(e.durationMs ~/ 60000)} 分鐘' : ''}',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
@@ -407,16 +370,7 @@ class _SearchPageState extends State<SearchPage> {
         final local = _findLocal(t);
         return ListTile(
           dense: true,
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: t.coverUrl != null
-                ? CachedNetworkImage(imageUrl: t.coverUrl!, width: 40, height: 40, fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(width: 40, height: 40, color: AppColors.surfaceLight),
-                    errorWidget: (_, __, ___) => Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                        child: const Icon(Icons.music_note_rounded, size: 18, color: AppColors.textMuted)))
-                : Container(width: 40, height: 40, color: AppColors.surfaceLight,
-                    child: const Icon(Icons.music_note_rounded, size: 18, color: AppColors.textMuted)),
-          ),
+          leading: CachedCover(url: t.coverUrl, width: 40, height: 40, radius: 4, label: t.name, subtitle: t.artists.join(', '), icon: Icons.music_note_rounded),
           title: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
           subtitle: Text(
             '${t.artists.join(', ')}${local != null ? '  ● 已在本機' : ''}',

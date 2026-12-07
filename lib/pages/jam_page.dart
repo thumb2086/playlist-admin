@@ -450,13 +450,7 @@ class _JamPageState extends State<JamPage> {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: cover != null && cover.isNotEmpty
-            ? Image.network(cover, width: 34, height: 34, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _coverPlaceholder())
-            : _coverPlaceholder(),
-      ),
+      leading: CachedCover(url: cover, width: 34, height: 34, radius: 4, label: name, subtitle: artists, icon: Icons.music_note_rounded),
       title: Text(name,
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12)),
@@ -480,13 +474,6 @@ class _JamPageState extends State<JamPage> {
     );
   }
 
-  Widget _coverPlaceholder() {
-    return Container(
-      width: 34, height: 34,
-      color: AppColors.bg,
-      child: const Icon(Icons.music_note_rounded, size: 16, color: AppColors.textMuted),
-    );
-  }
 
   Widget _buildRight(JamService jam) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

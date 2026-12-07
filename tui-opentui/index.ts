@@ -1,245 +1,327 @@
-/**
- * OpenTUI 版面 — opencode 風格：上=狀態列、左=指令清單、右=串流日誌、下=輸入列。
- * 只用 @opentui/core 的宣告式 API（不依賴 React），保持單檔可讀。
- */
-
+// playlist-admin OpenTUI 前端（薄客戶端）
+// 版面：狀態列 / 進度列 / 左分類清單+右詳情與日誌 / 鍵位提示 / 搜尋列。無多餘間距。
 import {
   BoxRenderable,
-  TextRenderable,
-  InputRenderable,
   ScrollBoxRenderable,
+  TextRenderable,
   createCliRenderer,
 } from "@opentui/core";
 import {
   COMMANDS,
-  exec,
+  cancelRun,
+  ensureExe,
   filtered,
-  getState,
-  hasExe,
-  exePath,
+  getExe,
+  grouped,
+  pushLog,
+  runCli,
+  state,
   type Cmd,
 } from "./core";
 
-const W = { list: 34, pad: 1 };
+const FG = "#e6edf3";
+const MUTED = "#8b949e";
+const ACCENT = "#1DB954";
+const ACCENT_SOFT = "#7ee2a0";
+const BORDER = "#21262d";
+const BG = "#0b0f14";
+const PANEL = "#0d1117";
 
-function colorFor(line: string) {
-  if (line.includes("❌") || line.includes("ERROR")) return "#ff6b6b";
-  if (line.includes("✅") || line.includes("完成")) return "#4ade80";
-  if (line.startsWith("$") || line.startsWith("—")) return "#7dd3fc";
-  return "#94a3b8";
-}
-
-const renderer = await createCliRenderer({
-  exitOnCtrlC: true,
-  targetFps: 30,
-});
+const renderer: any = await createCliRenderer({ exitOnCtrlC: false });
 
 const root = new BoxRenderable(renderer, {
   flexDirection: "column",
   width: "100%",
   height: "100%",
-  backgroundColor: "#0b1220",
+  backgroundColor: BG,
 });
+renderer.add(root);
 
-// ---- 狀態列
-const statusBar = new TextRenderable(renderer, {
-  content: "",
-  fg: "#7dd3fc",
-  height: 1,
-  paddingLeft: W.pad,
-});
-
-// ---- 主體：左清單 + 右日誌
-const body = new BoxRenderable(renderer, {
-  flexDirection: "row",
-  flexGrow: 1,
-  minHeight: 0,
-});
-
-const listBox = new BoxRenderable(renderer, {
-  width: W.list,
-  flexDirection: "column",
-  border: ["left"],
-  borderStyle: "single",
-  borderColor: "#1e293b",
-});
-
-const listTitle = new TextRenderable(renderer, {
-  content: "指令  (Tab 切換 / ↑↓ 選 / Enter 執行)",
-  fg: "#64748b",
-  height: 1,
-  paddingLeft: W.pad,
-});
-
-const listScroll = new ScrollBoxRenderable(renderer, {
-  flexGrow: 1,
-  minHeight: 0,
-  contentOptions: { flexDirection: "column" },
-});
-
-const logBox = new BoxRenderable(renderer, {
-  flexGrow: 1,
-  flexDirection: "column",
-  border: ["right"],
-  borderStyle: "single",
-  borderColor: "#1e293b",
-});
-
-const logTitle = new TextRenderable(renderer, {
-  content: "輸出",
-  fg: "#64748b",
-  height: 1,
-  paddingLeft: W.pad,
-});
-
-const logScroll = new ScrollBoxRenderable(renderer, {
-  flexGrow: 1,
-  minHeight: 0,
-  contentOptions: { flexDirection: "column" },
-});
-
-// ---- 輸入列（指令篩選）
-const input = new InputRenderable(renderer, {
-  placeholder: "搜尋指令…（Esc 清空）",
-  width: "100%",
-  height: 1,
-  backgroundColor: "#111827",
-  focusedBackgroundColor: "#1f2937",
-  textColor: "#e2e8f0",
-});
-
-listBox.add(listTitle);
-listBox.add(listScroll);
-logBox.add(logTitle);
-logBox.add(logScroll);
-body.add(listBox);
-body.add(logBox);
-root.add(statusBar);
-root.add(body);
-root.add(input);
-renderer.root = root;
-
-// ---- 清單渲染
-let rowNodes: TextRenderable[] = [];
-
-function renderList() {
-  for (const r of rowNodes) r.destroyRecursively();
-  listScroll.getChildren().forEach((c) => c.destroyRecursively());
-  rowNodes = [];
-
-  const items = filtered();
-  if (!items.length) {
-    rowNodes.push(
-      new TextRenderable(renderer, {
-        content: "  無符合指令",
-        fg: "#64748b",
-        height: 1,
-        paddingLeft: W.pad,
-      }),
-    );
-  }
-  items.forEach((c, i) => {
-    const sel = i === getState().selected;
-    rowNodes.push(
-      new TextRenderable(renderer, {
-        content: `${sel ? "›" : " "} ${c.label}`,
-        fg: sel ? "#4ade80" : "#cbd5e1",
-        bg: sel ? "#1f2937" : undefined,
-        height: 1,
-        paddingLeft: W.pad,
-      }),
-    );
-  });
-  for (const r of rowNodes) listScroll.add(r);
+function bar(height = 1, bg?: string) {
+  const t = new TextRenderable(renderer, { content: "", fg: FG, backgroundColor: bg ?? BG });
+  (t as any).height = height;
+  return t;
 }
 
-// ---- 日誌渲染（只重繪尾端 400 行，避免每次 append 全清）
-function renderLogs() {
-  logScroll.getChildren().forEach((c) => c.destroyRecursively());
-  const tail = getState().logs.slice(-400);
-  for (const l of tail) {
-    logScroll.add(
+const statusBar = bar(1, "#12261a");
+const progressBar = bar(1);
+root.add(statusBar);
+root.add(progressBar);
+
+const body = new BoxRenderable(renderer, { flexDirection: "row", flexGrow: 1 });
+root.add(body);
+
+const listBox = new BoxRenderable(renderer, {
+  width: 38,
+  flexDirection: "column",
+  backgroundColor: PANEL,
+  border: true,
+  borderColor: BORDER,
+});
+body.add(listBox);
+
+const rightCol = new BoxRenderable(renderer, { flexDirection: "column", flexGrow: 1 });
+body.add(rightCol);
+
+const detailBox = new BoxRenderable(renderer, {
+  height: 6,
+  flexDirection: "column",
+  backgroundColor: PANEL,
+  border: true,
+  borderColor: BORDER,
+});
+rightCol.add(detailBox);
+
+const logScroll: any = new ScrollBoxRenderable(renderer, {
+  flexGrow: 1,
+  backgroundColor: BG,
+  border: true,
+  borderColor: BORDER,
+});
+rightCol.add(logScroll);
+
+const hintBar = bar(1, "#12261a");
+const inputBar = bar(1);
+root.add(hintBar);
+root.add(inputBar);
+
+let sel = 0;
+let mode: "browse" | "search" = "browse";
+let renderedLogs = 0;
+let lastListSig = "";
+let lastDetailId = "";
+let lastStatusSig = "";
+
+function colorFor(line: string): string {
+  if (line.includes("❌") || /失敗|錯誤|error/i.test(line)) return "#ff7b72";
+  if (line.includes("✅") || /成功|完成|已達標/.test(line)) return ACCENT_SOFT;
+  if (line.startsWith("$ ")) return "#79c0ff";
+  if (line.includes("[TUI]")) return "#d2a8ff";
+  return "#c9d1d9";
+}
+
+function destroyChildren(box: BoxRenderable) {
+  for (const child of [...(box as any).children]) {
+    try {
+      box.remove(child);
+    } catch {}
+    try {
+      child.destroy?.();
+    } catch {}
+  }
+}
+
+function selectedCmd(): Cmd | undefined {
+  const list = filtered();
+  if (list.length === 0) return undefined;
+  sel = Math.max(0, Math.min(sel, list.length - 1));
+  return list[sel];
+}
+
+function renderList() {
+  const list = filtered();
+  const sig = `${state.query}|${sel}|${list.length}`;
+  if (sig === lastListSig) return;
+  lastListSig = sig;
+  destroyChildren(listBox);
+  if (list.length === 0) {
+    listBox.add(new TextRenderable(renderer, { content: "  （無符合的命令）", fg: MUTED }));
+    return;
+  }
+  let idx = 0;
+  for (const g of grouped(list)) {
+    listBox.add(
       new TextRenderable(renderer, {
-        content: l.length > 400 ? l.slice(0, 400) + "…" : l,
-        fg: colorFor(l),
-        height: 1,
-        paddingLeft: W.pad,
+        content: `── ${g.category} ──`,
+        fg: ACCENT_SOFT,
+        backgroundColor: PANEL,
       }),
     );
+    for (const c of g.items) {
+      const on = idx === sel;
+      const marker = on ? "›" : " ";
+      const hot = c.hotkey ? ` [${c.hotkey}]` : "";
+      listBox.add(
+        new TextRenderable(renderer, {
+          content: `${marker} ${c.label}${hot}`,
+          fg: on ? "#06280f" : FG,
+          backgroundColor: on ? ACCENT : PANEL,
+        }),
+      );
+      idx++;
+    }
   }
-  logScroll.scrollTo(0, Math.max(0, tail.length - 1));
+}
+
+function renderDetail() {
+  const c = selectedCmd();
+  const id = c ? c.id : "(none)";
+  if (id === lastDetailId) return;
+  lastDetailId = id;
+  destroyChildren(detailBox);
+  if (!c) {
+    detailBox.add(new TextRenderable(renderer, { content: "  沒有選取的命令", fg: MUTED }));
+    return;
+  }
+  const exe = getExe() ?? ensureExe() ?? "找不到 exe";
+  const lines: [string, string][] = [
+    [`▶ ${c.label}`, ACCENT_SOFT],
+    [`分類：${c.category}${c.hotkey ? `  ·  快捷鍵 ${c.hotkey}` : ""}`, FG],
+    [c.desc, MUTED],
+    [`指令：playlist-admin ${c.args.join(" ")}`, FG],
+    [`引擎：${exe}`, MUTED],
+  ];
+  for (const [content, fg] of lines) {
+    detailBox.add(new TextRenderable(renderer, { content: ` ${content}`, fg, backgroundColor: PANEL }));
+  }
+}
+
+function appendLogs() {
+  if (state.logs.length < renderedLogs) {
+    try {
+      logScroll.remove(...((logScroll as any).children ?? []));
+    } catch {}
+    renderedLogs = 0;
+  }
+  while (renderedLogs < state.logs.length) {
+    const line = state.logs[renderedLogs++];
+    const t = new TextRenderable(renderer, { content: line, fg: colorFor(line) });
+    logScroll.add(t);
+  }
+  try {
+    logScroll.scrollToBottom?.();
+  } catch {}
+  try {
+    (logScroll as any).scrollTop = 999999;
+  } catch {}
+}
+
+function progressText(): string {
+  const p = state.progress;
+  if (p) {
+    const filled = Math.max(0, Math.min(24, Math.round((p.pct / 100) * 24)));
+    const barStr = "█".repeat(filled) + "░".repeat(24 - filled);
+    const label = p.label.length > 48 ? p.label.slice(0, 48) + "…" : p.label;
+    return ` 進度 ${barStr} ${Math.round(p.pct)}% (${p.done}/${p.total}) ${label}`;
+  }
+  if (state.running) return ` 執行中：${state.lastCmd} …`;
+  return " 就緒";
 }
 
 function refresh() {
-  const s = getState();
-  const exe = hasExe() ? exePath() : "找不到 exe";
-  statusBar.content =
-    `playlist-admin TUI  |  ${s.status}  |  ${s.running ? "● 執行中" : "○ 待機"}  |  ${exe}`;
+  const list = filtered();
+  if (sel >= list.length) sel = Math.max(0, list.length - 1);
+  const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}`;
+  if (sig !== lastStatusSig) {
+    lastStatusSig = sig;
+    statusBar.content =
+      ` playlist-admin TUI   ${state.running ? "● 執行中 " + state.lastCmd : "○ 就緒"}` +
+      `   引擎${getExe() ? "OK" : "未找到"}   exit=${state.lastExit ?? "-"}`;
+  }
+  progressBar.content = progressText();
   renderList();
-  renderLogs();
-  renderer.requestRender();
+  renderDetail();
+  appendLogs();
+  hintBar.content =
+    " ↑↓/jk 選擇 · Enter 執行 · Tab 搜尋 · Esc 清除 · c 取消/檢查 · q 離開 ";
+  inputBar.content =
+    mode === "search"
+      ? ` 搜尋> ${state.query}█`
+      : state.query
+        ? ` 篩選：${state.query}（Esc 清除）`
+        : " 按 Tab 搜尋，或直接用快捷鍵 p/o/c/e/d/s/v";
 }
 
-// ---- 鍵盤
-let focus: "list" | "input" = "list";
+function moveSel(d: number) {
+  const n = filtered().length;
+  if (n === 0) return;
+  sel = (sel + d + n) % n;
+  lastDetailId = "";
+  refresh();
+}
 
-renderer.on("key", async (k) => {
-  const s = getState();
-
-  if (k.name === "f10" || (k.ctrl && k.name === "c")) {
-    renderer.destroy();
-    process.exit(0);
-  }
-
-  // Tab 在 list / input 之間切換
-  if (k.name === "tab") {
-    focus = focus === "list" ? "input" : "list";
-    if (focus === "input") input.focus();
-    else input.blur();
+function runCmd(c?: Cmd) {
+  if (!c) return;
+  if (state.running) {
+    pushLog("已有命令在執行，按 c 取消");
     refresh();
     return;
   }
+  mode = "browse";
+  runCli(c.args, () => refresh());
+  refresh();
+}
 
-  if (focus === "input") {
-    if (k.name === "escape") {
-      input.setText("");
-      s.query = "";
-      s.selected = 0;
-      input.blur();
-      focus = "list";
-      refresh();
+function quit() {
+  try {
+    renderer.destroy();
+  } catch {}
+  process.exit(0);
+}
+
+renderer.keyInput.on("keypress", (e: any) => {
+  const name = String(e?.name ?? "").toLowerCase();
+  const seq: string = e?.sequence ?? "";
+  if (e?.ctrlKey && name === "c") return quit();
+  if (name === "escape") {
+    mode = "browse";
+    state.query = "";
+    sel = 0;
+    lastListSig = "";
+    lastDetailId = "";
+    return refresh();
+  }
+  if (name === "tab") {
+    mode = mode === "search" ? "browse" : "search";
+    return refresh();
+  }
+  if (name === "up" || (mode === "browse" && seq === "k")) return moveSel(-1);
+  if (name === "down" || (mode === "browse" && seq === "j")) return moveSel(1);
+  if (name === "return" || name === "enter") return runCmd(selectedCmd());
+
+  if (mode === "search") {
+    if (name === "backspace" || seq === "\x7f" || seq === "\x08") {
+      state.query = state.query.slice(0, -1);
+      sel = 0;
+      lastListSig = "";
+      lastDetailId = "";
+      return refresh();
     }
-    return; // 其餘交給 InputRenderable
+    if (seq.length === 1 && seq >= " ") {
+      state.query += seq;
+      sel = 0;
+      lastListSig = "";
+      lastDetailId = "";
+      return refresh();
+    }
+    return;
   }
 
-  if (k.name === "up") {
-    s.selected = Math.max(0, s.selected - 1);
-    refresh();
-  } else if (k.name === "down") {
-    const n = filtered().length;
-    s.selected = Math.min(Math.max(0, n - 1), s.selected + 1);
-    refresh();
-  } else if (k.name === "return" || k.name === "enter") {
-    const cmd: Cmd | undefined = filtered()[s.selected];
-    if (cmd) await exec(cmd);
-    refresh();
+  // 瀏覽模式
+  if (seq === "q") return quit();
+  if (seq === "c" && state.running) {
+    cancelRun();
+    return refresh();
+  }
+  const hot = COMMANDS.find((c) => c.hotkey === seq);
+  if (hot) return runCmd(hot);
+  if (seq.length === 1 && seq >= " ") {
+    mode = "search";
+    state.query = seq;
+    sel = 0;
+    lastListSig = "";
+    lastDetailId = "";
+    return refresh();
   }
 });
 
-input.on("changed", (e: any) => {
-  const s = getState();
-  s.query = String(e?.text ?? input.plainText ?? "");
-  s.selected = 0;
-  renderList();
-  renderer.requestRender();
-});
-
-// ---- 初始
-renderList();
-renderLogs();
+ensureExe();
+pushLog("[TUI] playlist-admin OpenTUI（薄客戶端，邏輯走 Dart 引擎 exe）");
+pushLog(
+  getExe()
+    ? `[TUI] 引擎：${getExe()}`
+    : "[TUI] 找不到引擎 exe：先 flutter build windows 或安裝正式版，或設 PA_EXE",
+);
+pushLog("[TUI] 用 ↑↓ 選命令，Enter 執行；執行中按 c 取消");
 refresh();
-
-// 背景：執行中每 400ms 重繪日誌（串流感）
-setInterval(() => {
-  if (getState().running) refresh();
-}, 400);
+setInterval(refresh, 200);

@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:http/http.dart' as http;
 import '../app.dart';
 import '../models/playlist_item.dart';
@@ -422,17 +421,12 @@ class _HomePageState extends State<HomePage> {
                 child: Stack(children: [
                   SizedBox(
                     width: 110, height: 110,
-                    child: c.coverUrl != null
-                        ? CachedNetworkImage(imageUrl: c.coverUrl!, fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(color: AppColors.surfaceLight),
-                            errorWidget: (_, __, ___) => Container(
-                                color: AppColors.surfaceLight,
-                                child: Icon(isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
-                                    color: AppColors.textMuted)))
-                        : Container(
-                            color: AppColors.surfaceLight,
-                            child: Icon(isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
-                                color: AppColors.textMuted)),
+                    child: CachedCover(
+                      url: c.coverUrl,
+                      width: 110, height: 110, radius: 8,
+                      label: c.name, subtitle: c.subtitle,
+                      icon: isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
+                    ),
                   ),
                 ]),
               ),
