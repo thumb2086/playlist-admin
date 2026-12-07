@@ -189,7 +189,7 @@ function appendLogs() {
     logScroll.add(t);
   }
   try {
-    logScroll.scrollToBottom?.();
+    logScroll.scrollTo(Number.POSITIVE_INFINITY);
   } catch {}
   try {
     (logScroll as any).scrollTop = 999999;
