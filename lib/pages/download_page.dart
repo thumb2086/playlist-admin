@@ -482,7 +482,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                   height: 26,
                   child: ElevatedButton.icon(
                     onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PipelinePage()),
+                      MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('流程總覽')), body: const PipelinePage())),
                     ),
                     icon: const Icon(Icons.play_arrow_rounded, size: 12),
                     label: const Text('Podcast 流程', style: TextStyle(fontSize: 10)),

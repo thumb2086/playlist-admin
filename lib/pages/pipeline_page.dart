@@ -209,7 +209,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
 
   void _openExtractor() {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => const AudioExtractorPage(),
+      builder: (_) => Scaffold(appBar: AppBar(title: const Text('音軌抽取')), body: const AudioExtractorPage()),
     ));
   }
 
