@@ -12,7 +12,6 @@ import '../services/spotify_gql_client.dart';
 import '../services/spotify_session.dart';
 import '../services/cover_cache.dart';
 import '../widgets/dark_theme.dart';
-import '../app.dart';
 import '../services/podcast_service.dart';
 import '../services/artwork_embedder.dart';
 import '../services/audio_exts.dart';
@@ -655,7 +654,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       backgroundColor: AppColors.bg,
       body: CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(child: _buildBackBar(context)),
           SliverToBoxAdapter(child: _buildHeader(context, localCount, totalCount)),
           SliverToBoxAdapter(child: _buildColumnHeader()),
           SliverList(
@@ -666,27 +664,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 80)),
         ],
-      ),
-    );
-  }
-
-  Widget _buildBackBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () {
-            if (Navigator.canPop(context)) {
-              Navigator.pop(context);
-            } else {
-              MainShell.dismissDetail();
-            }
-          },
-          icon: const Icon(Icons.arrow_back_rounded, size: 18),
-          label: const Text('返回'),
-          style: TextButton.styleFrom(foregroundColor: AppColors.text),
-        ),
       ),
     );
   }

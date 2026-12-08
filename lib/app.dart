@@ -429,6 +429,7 @@ class _MainShellState extends State<MainShell> {
                 : Row(children: [
                     _Sidebar(
                       items: _navItems,
+                      detailOpen: _detailWidget != null,
                       selectedIndex: _selectedIndex,
                       onSelected: (i) {
                         setState(() {
@@ -560,7 +561,8 @@ class _Sidebar extends StatefulWidget {
   final List<_NavItemData> items;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
-  const _Sidebar({required this.items, required this.selectedIndex, required this.onSelected});
+  final bool detailOpen;
+  const _Sidebar({required this.items, required this.selectedIndex, required this.onSelected, this.detailOpen = false});
 
   @override
   State<_Sidebar> createState() => _SidebarState();
@@ -645,7 +647,7 @@ class _SidebarState extends State<_Sidebar> {
           const SizedBox(height: 4),
           ...List.generate(widget.items.length, (i) {
             final item = widget.items[i];
-            final selected = i == widget.selectedIndex;
+            final selected = !widget.detailOpen && i == widget.selectedIndex;
             return Container(
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               decoration: BoxDecoration(
