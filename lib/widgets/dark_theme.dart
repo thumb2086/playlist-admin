@@ -347,26 +347,28 @@ class CachedCover extends StatelessWidget {
     this.radius,
   });
 
-  Widget get _fallback => CoverPlaceholder(
-        label: label,
-        subtitle: subtitle,
-        width: width,
-        height: height,
-        icon: icon,
-        radius: radius,
+  // 不顯示代替圖：無圖／載入中／失敗一律空白（保留圓角裁切），
+  // 真圖載入完成才出現；縮圖慢的主因是下載原圖再全尺寸解碼，
+  // memCacheWidth 直接在解碼時縮到顯示尺寸。
+  Widget get _blank => ClipRRect(
+        borderRadius:
+            radius != null ? BorderRadius.circular(radius!) : BorderRadius.zero,
+        child: const SizedBox.shrink(),
       );
 
   @override
   Widget build(BuildContext context) {
-    if (url == null || url!.isEmpty) return _fallback;
+    if (url == null || url!.isEmpty) return _blank;
+    final px = ((width ?? 0) * MediaQuery.devicePixelRatioOf(context)).round();
     return CachedNetworkImage(
       imageUrl: url!,
       width: width,
       height: height,
       fit: fit,
-      placeholder: (_, __) => _fallback,
-      errorWidget: (_, __, ___) => _fallback,
-      fadeInDuration: const Duration(milliseconds: 200),
+      memCacheWidth: px > 0 ? px : null,
+      placeholder: (_, __) => _blank,
+      errorWidget: (_, __, ___) => _blank,
+      fadeInDuration: const Duration(milliseconds: 120),
     );
   }
 }

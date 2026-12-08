@@ -38,12 +38,10 @@ class _PlayerBarState extends State<PlayerBar> {
     // iconSize 是舊參數：播放列預設 24 實際要填滿 48 容器；
     // 詳情面板傳入的是大圖邊長，直接當寬高。
     final size = iconSize < 48 ? 48.0 : iconSize;
-    Widget placeholder() => CoverPlaceholder(
-          width: size,
-          height: size,
-          label: _ctrl.title,
-          subtitle: _ctrl.artist,
-          radius: 6,
+    // 不顯示代替圖：沒封面／解碼失敗就空白（真圖到位才出現）。
+    Widget placeholder() => ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(width: size, height: size),
         );
     final cp = _ctrl.coverPath;
     if (cp == null) return placeholder();
