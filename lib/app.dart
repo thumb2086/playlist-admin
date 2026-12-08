@@ -353,6 +353,7 @@ class _MainShellState extends State<MainShell> {
           '大家一起加歌、投票、聊天、播放同步',
           '房主建議用電腦：由房主解析音訊',
         ]),
+        if (isMobile)
         _NavItemData(Icons.library_music_outlined, Icons.library_music, t('app.sidebar.library'), tips: [
           '歌單同步覆蓋率卡片（matched / total）',
           '新增 / 移除歌單',
@@ -382,7 +383,7 @@ class _MainShellState extends State<MainShell> {
         _allPages[0], // 首頁
         _allPages[1], // 搜尋
         _allPages[2], // 一起聽
-        _allPages[3], // 音樂庫
+        if (isMobile) _allPages[3], // 音樂庫（手機導覽列；桌面走側欄「你的音樂庫」＋鈕）
         if (showPipeline) _allPages[4], // Pipeline
         if (showStats) _allPages[5],    // Stats
         _allPages[6], // 設定
@@ -704,11 +705,7 @@ class _SidebarState extends State<_Sidebar> {
                 tooltip: '到歌單庫新增/管理',
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 24),
-                onPressed: () {
-                  final i = widget.items
-                      .indexWhere((e) => e.label == t('app.sidebar.library'));
-                  widget.onSelected(i >= 0 ? i : 3);
-                },
+                onPressed: () => MainShell.showDetail(const LibraryPage()),
               ),
               IconButton(
                 icon: Icon(_filterOpen ? Icons.close_rounded : Icons.search_rounded,
