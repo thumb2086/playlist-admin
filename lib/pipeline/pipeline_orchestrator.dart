@@ -19,7 +19,6 @@ import '../services/metadata_reader.dart';
 import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
-import '../services/player_controller.dart';
 import '../version.dart';
 
 const int maxPath = 260;

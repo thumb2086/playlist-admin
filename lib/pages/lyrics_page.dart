@@ -147,41 +147,4 @@ class _LyricsPageState extends State<LyricsPage> {
 
   
 
-  Widget _buildSyncedLyrics() {
-    return ListView.builder(
-      controller: _scrollCtrl,
-      padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
-      itemCount: _syncedLines.length,
-      itemBuilder: (ctx, i) {
-        final isCurrent = i == _currentLine;
-        return AnimatedDefaultTextStyle(
-          duration: const Duration(milliseconds: 200),
-          style: TextStyle(
-            fontSize: isCurrent ? 18 : 14,
-            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w400,
-            color: isCurrent ? AppColors.accent : AppColors.textMuted,
-            height: 1.8,
-          ),
-          textAlign: TextAlign.center,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(_syncedLines[i].text),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPlainLyrics() {
-    final lines = _result!.plainLyrics!.split('\n');
-    return ListView.builder(
-      padding: const EdgeInsets.all(24),
-      itemCount: lines.length,
-      itemBuilder: (ctx, i) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text(lines[i],
-            style: const TextStyle(fontSize: 14, height: 1.8, color: AppColors.textSecondary)),
-      ),
-    );
-  }
 }
