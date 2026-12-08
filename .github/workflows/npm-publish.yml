@@ -13,7 +13,9 @@ on:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # 必須在 Windows 上建：@opentui/core 的 win32 原生套件只會在 Windows 被 bun install 裝到，
+    # ubuntu 上 cross-compile 會解析不到 @opentui/core-win32-x64（v2.17.31~34 NPM 全掛的原因）。
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +30,7 @@ jobs:
         run: npm install -g npm@11.5.1 && npm --version
 
       - name: Set version from tag
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        run: node -e "require('fs').appendFileSync(process.env.GITHUB_ENV, 'VERSION=' + process.env.GITHUB_REF_NAME.replace(/^v/, '') + '\n')"
 
       - name: Bump package.json version
         run: node -e "var p=JSON.parse(require('fs').readFileSync('package.json'));p.version=process.env.VERSION;require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
