@@ -33,6 +33,15 @@ jobs:
       - name: Bump package.json version
         run: node -e "var p=JSON.parse(require('fs').readFileSync('package.json'));p.version=process.env.VERSION;require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
 
+      # OpenTUI standalone exe（bun --compile，cross-compile 成 Windows 版放包根目錄，
+      # 使用者 npm i -g 後 playlist-admin tui 直接叫起，不需要裝 bun）。
+      - uses: oven-sh/setup-bun@v2
+      - name: Build OpenTUI standalone exe
+        working-directory: tui-opentui
+        run: |
+          bun install --frozen-lockfile
+          bun build --compile --target=bun-windows-x64 index.ts --outfile=../playlist-admin-tui.exe
+
       - name: Publish to npm
         run: |
           if npm view playlist-admin@$VERSION version 2>/dev/null; then

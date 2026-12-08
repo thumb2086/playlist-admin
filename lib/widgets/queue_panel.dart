@@ -96,8 +96,15 @@ class _QueueListState extends State<QueueList> {
     final cur = _ctrl.index;
     if (queue.isEmpty) {
       return const Center(
-          child: Text('佇列是空的',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 12)));
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.queue_music_rounded, size: 40, color: AppColors.borderLight),
+        SizedBox(height: 12),
+        Text('佇列是空的',
+            style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        SizedBox(height: 4),
+        Text('播放歌曲後，下一首會照順序排在這裡',
+            style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
+      ]));
     }
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
@@ -112,16 +119,34 @@ class _QueueListState extends State<QueueList> {
           dense: true,
           leading: ReorderableDragStartListener(
             index: i,
-            child: const Icon(Icons.drag_handle_rounded,
-                color: AppColors.textMuted, size: 18),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: CachedCover(
+                url: _ctrl.queueCoverAt(i),
+                width: 36,
+                height: 36,
+                radius: 8,
+                label: queue[i],
+              ),
+            ),
           ),
-          title: Text(queue[i],
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 12,
-                  color: isCur ? AppColors.accent : AppColors.text,
-                  fontWeight: isCur ? FontWeight.w600 : FontWeight.normal)),
+          title: Row(children: [
+            if (isCur) ...[
+              const Icon(Icons.play_arrow_rounded,
+                  color: AppColors.accent, size: 14),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+              child: Text(queue[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isCur ? AppColors.accent : AppColors.text,
+                      fontWeight:
+                          isCur ? FontWeight.w600 : FontWeight.normal)),
+            ),
+          ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (!isCur)
               IconButton(

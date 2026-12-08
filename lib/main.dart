@@ -8,7 +8,6 @@ import 'package:win32/win32.dart';
 import 'package:media_kit/media_kit.dart';
 import 'app.dart';
 import 'cli_main.dart' show runCli;
-import 'tui/tui_main.dart' show runTui;
 import 'services/config_service.dart';
 import 'services/groq_service.dart';
 import 'services/i18n.dart';
@@ -78,7 +77,7 @@ void main() async {
   final args = _cliArgs();
   if (args.isNotEmpty) {
     if (args.first == 'tui') {
-      await runTui();
+      io.stdout.writeln('TUI 已全面改用 OpenTUI，請執行：playlist-admin tui（npm 啟動器）或 bun run tui-opentui/index.ts');
       io.exit(0);
     }
     await runCli(args);

@@ -348,6 +348,53 @@ function runQuiet(cmd, cmdArgs) {
   }
 }
 
+/// OpenTUI 啟動器（全面取代舊 Dart TUI）：
+/// 1) 包內編譯好的 standalone exe（npm i -g 就有，CI 在 publish 前用 bun --compile 產出）
+/// 2) 開發樹 fallback：bun run tui-opentui/index.ts
+function runTui() {
+  const root = packageRoot();
+  const candidates = [
+    process.env.PA_TUI_EXE,
+    path.join(root, 'playlist-admin-tui.exe'),
+    path.join(root, 'tui-opentui', 'dist', 'playlist-admin-tui.exe'),
+  ].filter(Boolean);
+  const exe = candidates.find((c) => fs.existsSync(c));
+  if (exe) {
+    const child = spawn(exe, [], {
+      stdio: 'inherit',
+      windowsHide: false,
+      env: process.env,
+    });
+    child.on('exit', (code) => process.exit(code ?? 1));
+    child.on('error', (e) => {
+      console.error(`無法啟動 TUI: ${e.message}`);
+      process.exit(1);
+    });
+    return;
+  }
+  const srcDir = path.join(root, 'tui-opentui');
+  const entry = path.join(srcDir, 'index.ts');
+  if (fs.existsSync(entry)) {
+    const probe = spawnSync('bun', ['--version'], { encoding: 'utf8', windowsHide: true });
+    if (probe.status === 0) {
+      const child = spawn('bun', ['run', entry], {
+        stdio: 'inherit',
+        windowsHide: false,
+        cwd: srcDir,
+        env: process.env,
+      });
+      child.on('exit', (c) => process.exit(c ?? 1));
+      child.on('error', (e) => {
+        console.error(`無法啟動 bun: ${e.message}`);
+        process.exit(1);
+      });
+      return;
+    }
+  }
+  console.error('找不到 TUI 執行檔。請重新安裝：npm i -g playlist-admin@latest，或在專案內 bun run tui-opentui/index.ts');
+  process.exit(1);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
@@ -390,20 +437,7 @@ async function main() {
     return;
   }
   if (args[0] === 'tui') {
-    // Launch TUI mode
-    const root = projectRoot();
-    if (!root) {
-      console.error('找不到專案根目錄（pubspec.yaml）。請在專案內執行，或設定 PA_ROOT');
-      process.exit(1);
-    }
-    const exe = exePath(root);
-    if (!exe) {
-      console.error(`找不到 build 好的 exe。
-請先在專案內執行: flutter build windows --release
-或設定 PA_ROOT=<專案根目錄>`);
-      process.exit(1);
-    }
-    forward(exe, ['tui']);
+    runTui();
     return;
   }
 

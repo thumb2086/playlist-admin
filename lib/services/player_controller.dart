@@ -131,6 +131,14 @@ class PlayerController {
   int get index => _index;
   List<String> get queue => List.unmodifiable(_queue);
   List<String> get queueTitles => List.unmodifiable(_queueTitles);
+
+  /// 佇列第 i 首的封面；_queueItems 只在有 item 時加入、可能與
+  /// _queueTitles 長度不一致，不一致時回 null（不要錯位貼圖）。
+  String? queueCoverAt(int i) {
+    if (i < 0 || i >= _queueTitles.length) return null;
+    if (_queueItems.length != _queueTitles.length) return null;
+    return _queueItems[i].coverUrl;
+  }
   bool get hasTrack => _index >= 0 && _index < _queue.length;
   String get statusText => _statusText;
   DateTime? get sleepEndsAt => _sleepEndsAt;
