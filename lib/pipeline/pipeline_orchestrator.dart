@@ -21,6 +21,7 @@ import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
 import '../version.dart';
 import '../services/process_runner.dart';
+import '../services/fs_paths.dart';
 
 const int maxPath = 260;
 
@@ -513,7 +514,9 @@ class PipelineOrchestrator {
       }
     }
 
-    final unsortedPath = '${config.playlistsPath}\\Unsorted.m3u8';
+    // 統一用 _Unsorted.m3u8：本機 organizer（library_organizer）是權威，
+    // 全量重寫該檔；這裡舊版寫 Unsorted.m3u8 與 organizer 打架產生兩份分歧清單。
+    final unsortedPath = joinPath(config.playlistsPath, '_Unsorted.m3u8');
     final existingStems = <String>{};
     if (await File(unsortedPath).exists()) {
       try {
@@ -529,7 +532,7 @@ class PipelineOrchestrator {
       return !existingStems.contains(stem.toLowerCase());
     }).toList();
 
-    if (newUnsorted.isEmpty) {
+    if (newUnsorted.isEmpty || existingStems.isNotEmpty) {
       onLog('未分類歌曲共 ${unsortedFiles.length} 首，無新增');
       progress(100); return;
     }

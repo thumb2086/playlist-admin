@@ -500,7 +500,7 @@ class _NavItemData {
 /// 開本機歌單：m3u8 → items → 詳情頁（歌單卡原本 onTap 是空的死 UI）。
 /// audioQuery = 完整檔名 stem → _findLocalTrack 精準命中本機（含 未分類\）。
 /// 封面/時長由詳情頁背景補齊（需 spotifyUrl，這裡從 urlNames 反查帶過去）。
-void _openLocalPlaylist(BuildContext context, String name) {
+void _openLocalPlaylist(BuildContext context, String name, {String? coverUrl}) {
   final cfg = ConfigService.instance.config;
   final items =
       PlaylistParser.loadLocalItems(cfg.playlistsPath, name);
@@ -508,8 +508,11 @@ void _openLocalPlaylist(BuildContext context, String name) {
   try {
     url = cfg.urlNames.entries.firstWhere((e) => e.value == name).key;
   } catch (_) {}
+  // 先 dismiss 舊詳情：同型別 widget 在同位置會被 Flutter 重用同一個 State，
+  // _items 只在 initState 讀一次，不清掉會顯示上一張歌單的歌（切換歌單歌不變）。
+  MainShell.dismissDetail();
   MainShell.showDetail(
-      PlaylistDetailPage(title: name, spotifyUrl: url, items: items));
+      PlaylistDetailPage(title: name, spotifyUrl: url, items: items, coverUrl: coverUrl));
 }
 
 /// 側欄音樂庫的歌單項目。
@@ -775,7 +778,7 @@ class _SidebarState extends State<_Sidebar> {
                   return _PlaylistNavItem(
                     name: name,
                     coverUrl: _covers[entries[i].key],
-                    onTap: () => _openLocalPlaylist(context, name),
+                    onTap: () => _openLocalPlaylist(context, name, coverUrl: _covers[entries[i].key]),
                   );
                 },
               );

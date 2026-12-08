@@ -333,8 +333,11 @@ class LibraryPageState extends State<LibraryPage> {
     } catch (_) {}
     // 必須走 showDetail（shell 內的詳情層，header 會出現「返回」）。
     // 若用 Navigator.push 會蓋掉整個 shell（含側欄與 header）→ 進得去出不来。
+    // 先 dismiss 舊詳情：同型別 widget 在同位置會被 Flutter 重用同一個 State，
+    // _items 只在 initState 讀一次，不清掉會顯示上一張歌單的歌（切換歌單歌不變）。
+    MainShell.dismissDetail();
     MainShell.showDetail(PlaylistDetailPage(
-        title: name, spotifyUrl: url, items: items));
+        title: name, spotifyUrl: url, items: items, coverUrl: url != null ? _covers[url] : null));
   }
 
   @override

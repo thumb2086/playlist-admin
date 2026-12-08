@@ -98,7 +98,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   /// 斷網 → 靜默維持佔位圖，不報錯不洗畫面。
   Future<void> _enrichCovers() async {
     final gen = ++_coverGen;
-    if (_items.isEmpty || _items.every((e) => (e.coverUrl ?? '').isNotEmpty)) {
+    if (_items.isEmpty) return;
+    if (_headerCover == null) {
+      final first = _items
+          .map((e) => e.coverUrl)
+          .firstWhere((c) => c != null && c.isNotEmpty, orElse: () => null);
+      if (first != null) _headerCover = first;
+    }
+    if (_items.every((e) => (e.coverUrl ?? '').isNotEmpty)) {
       return;
     }
     var url = widget.spotifyUrl;
