@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
 import '../services/player_controller.dart';
+import 'process_runner.dart';
 
 /// Global semaphore to limit concurrent ffmpeg/ffprobe processes
 class _ProcessSemaphore {
@@ -300,8 +301,9 @@ class LufsService {
   /// 4000+ 檔等於把整庫 mp3 重編一次（慢 + 有損）。
   /// 改成先量，已在目標 ±1 dB 內就完全不動這個檔案。
   Future<double?> _measureLufs(String ffmpeg, String absPath) async {
+    Process? proc;
     try {
-      final proc = await Process.start(ffmpeg, [
+      proc = await Process.start(ffmpeg, [
         '-hide_banner', '-nostats', '-i', absPath,
         '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-',
       ]);
@@ -316,6 +318,7 @@ class LufsService {
       final v = double.tryParse(all.last.group(1)!);
       return v;
     } catch (_) {
+      proc?.kill(ProcessSignal.sigkill);
       return null;
     }
   }
@@ -604,7 +607,7 @@ class LufsService {
       final tmp = '${base}_tmp.mp3';
 
       try {
-        final result = await Process.run(ffmpeg, [
+        final result = await ProcessRunner.run(ffmpeg, [
           '-y', '-i', absPath,
           '-af', 'loudnorm=I=$target:TP=-1:LRA=7',
           '-c:a', 'libmp3lame', '-q:a', '2', tmp,

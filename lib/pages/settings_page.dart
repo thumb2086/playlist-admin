@@ -107,7 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final c = ConfigService.instance.config;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       child: ListView(children: [
         _Section(t('settings.general'), [
           _Field(t('settings.library_path'), _basePathCtrl, 'C:\\Users\\CPXru\\Music\\playlist-admin'),
@@ -229,7 +229,7 @@ class _SettingsPageState extends State<SettingsPage> {
             items: const [
               DropdownMenuItem(
                   value: 'router',
-                  child: Text('推薦 router — vercel-router-khaki.vercel.app')),
+                  child: Text('推薦 router（自架中轉）')),
               DropdownMenuItem(
                   value: 'official', child: Text('官方 api.groq.com')),
               DropdownMenuItem(
