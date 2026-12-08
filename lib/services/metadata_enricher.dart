@@ -6,6 +6,7 @@ import 'metadata_reader.dart';
 import 'artist_names.dart';
 import 'spotify_gql_client.dart';
 import 'spotify_session.dart';
+import 'process_runner.dart';
 
 /// ffmpeg / ffprobe 實際路徑：優先用設定裡的（desktop 的 bin/ffmpeg.exe
   /// 不在 PATH），退回 PATH 名稱。舊寫法直接用裸 'ffmpeg' → 找不到就是
@@ -678,23 +679,20 @@ if (title == null || title.isEmpty) {
       args.add(tmpPath);
 
       // runInShell: false：中文 artist 經 cmd.exe 會被引號吃掉
-      final r = await Process.run(_ffmpegPath(), args,
-          runInShell: false, stdoutEncoding: null);
+      final r = await ProcessRunner.run(_ffmpegPath(), args);
 
       if (r.exitCode != 0 || !await File(tmpPath).exists()) {
         // 帶封面失敗最常見是「dimensions not set」（PNG 封面或缺尺寸資訊的
         // JPEG），音訊本身沒事 → 退回只寫音訊：metadata 優先於封面。
         if (hadArt) {
           final out2 = File('$filePath.meta_tmp2.mp3');
-          final retry = await Process.run(
+          final retry = await ProcessRunner.run(
             _ffmpegPath(),
             [
               '-y', '-i', filePath, '-map', '0:a', '-c:a', 'copy',
               ..._tagArgs(title, artist, album, year),
               out2.path,
             ],
-            runInShell: false,
-            stdoutEncoding: null,
           );
           if (retry.exitCode == 0 && await out2.exists()) {
             await File(filePath).delete();
@@ -737,9 +735,9 @@ if (title == null || title.isEmpty) {
   /// 有沒有內嵌封面（ffprobe 找 image stream）。
   Future<bool> _hasArtwork(String path) async {
     try {
-      final r = await Process.run(_ffprobePath(), [
+      final r = await ProcessRunner.run(_ffprobePath(), [
         '-v', 'quiet', '-print_format', 'json', '-show_streams', path,
-      ], runInShell: false);
+      ]);
       final j = jsonDecode(r.stdout as String) as Map<String, dynamic>;
       final streams = j['streams'] as List<dynamic>? ?? [];
       return streams.any((s) =>

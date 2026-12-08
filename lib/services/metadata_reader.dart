@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
+import 'process_runner.dart';
 
 class TrackMetadata {
   final String? title;
@@ -16,13 +16,13 @@ class TrackMetadata {
 class MetadataReader {
   static Future<TrackMetadata> read(String filePath) async {
     try {
-      final result = await Process.run('ffprobe', [
+      final result = await ProcessRunner.run('ffprobe', [
         '-v', 'quiet',
         '-print_format', 'json',
         '-show_format',
         '-show_streams',
         filePath,
-      ], stdoutEncoding: null);
+      ], rawBytes: true);
       if (result.exitCode != 0) return TrackMetadata();
 
       final json =
@@ -55,14 +55,14 @@ class MetadataReader {
 
   static Future<Uint8List?> _extractArtwork(String filePath) async {
     try {
-      final result = await Process.run('ffmpeg', [
+      final result = await ProcessRunner.run('ffmpeg', [
         '-v', 'quiet',
         '-i', filePath,
         '-map', '0:v:0',
         '-f', 'image2',
         '-c', 'copy',
         'pipe:1',
-      ], stdoutEncoding: null);
+      ], rawBytes: true);
       if (result.exitCode == 0 && result.stdout is List<int>) {
         final bytes = result.stdout as List<int>;
         if (bytes.isNotEmpty) return Uint8List.fromList(bytes);

@@ -17,6 +17,7 @@ class ProcessRunner {
     String? workingDirectory,
     Map<String, String>? environment,
     bool includeParentEnvironment = true,
+    bool rawBytes = false,
   }) async {
     final proc = await Process.start(
       exe,
@@ -25,9 +26,14 @@ class ProcessRunner {
       environment: environment ?? const {},
       includeParentEnvironment: includeParentEnvironment,
     );
-    // stdout/stderr 以系統編碼解碼（與 Process.run 預設行為一致，給 ffmpeg/ffprobe 等文字輸出用）。
-    final outF = proc.stdout.transform(const SystemEncoding().decoder).join();
-    final errF = proc.stderr.transform(const SystemEncoding().decoder).join();
+    // 預設以系統編碼解碼文字（與 Process.run 預設行為一致）；
+    // rawBytes=true 時回傳 List<int> 原始位元組（給 metadata_reader 讀 JSON/封面 bytes 用）。
+    final Future<dynamic> outF = rawBytes
+        ? proc.stdout.fold<List<int>>(<int>[], (acc, c) => acc..addAll(c))
+        : proc.stdout.transform(const SystemEncoding().decoder).join();
+    final Future<dynamic> errF = rawBytes
+        ? proc.stderr.fold<List<int>>(<int>[], (acc, c) => acc..addAll(c))
+        : proc.stderr.transform(const SystemEncoding().decoder).join();
     try {
       final code = await proc.exitCode.timeout(timeout);
       return ProcessResult(proc.pid, code, await outF, await errF);

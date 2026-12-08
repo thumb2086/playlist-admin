@@ -6,6 +6,7 @@ import 'package:http/io_client.dart';
 import 'package:logger/logger.dart';
 import 'config_service.dart';
 import 'upload_budget.dart';
+import 'process_runner.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
 
@@ -715,7 +716,7 @@ static String transcribeUrl() {
   /// 用 ffprobe 取得音檔秒數
   Future<double> _getDuration(String filePath) async {
     try {
-      final result = await Process.run(_ffprobe, [
+      final result = await ProcessRunner.run(_ffprobe, [
         '-v', 'error',
         '-show_entries', 'format=duration',
         '-of', 'default=noprint_wrappers=1:nokey=1',
@@ -752,7 +753,7 @@ static String transcribeUrl() {
       // 「最後祝大家有個愉快的一週 拜拜」這種結尾語，150 bytes）。
       final segIdx = s ~/ _chunkDurationSec;
       final outPath = '${tempDir.path}\\chunk_${prefix}_$segIdx.mp3';
-      final result = await Process.run(_ffmpeg, [
+      final result = await ProcessRunner.run(_ffmpeg, [
         '-y', '-i', filePath,
         '-ss', '$s',
         '-t', '$_chunkDurationSec',
@@ -821,7 +822,7 @@ static String transcribeUrl() {
     final subChunks = <String>[];
     for (int ss = 0; ss < totalSec; ss += _subChunkDurationSec) {
       final outPath = '$tempDir\\chunk_${prefix}_${subChunks.length}.mp3';
-      final result = await Process.run(_ffmpeg, [
+      final result = await ProcessRunner.run(_ffmpeg, [
         '-y', '-i', filePath,
         '-ss', '${startSec + ss}',
         '-t', '$_subChunkDurationSec',
