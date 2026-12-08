@@ -13,6 +13,7 @@ import 'playlist_detail_page.dart';
 import 'spotify_library_page.dart';
 import 'sync_page.dart';
 import '../services/history_recorder.dart';
+import '../services/chinese_converter.dart';
 import '../services/library_organizer.dart';
 import '../widgets/dark_theme.dart';
 import '../services/spotify_gql_client.dart';
@@ -163,18 +164,33 @@ class LibraryPageState extends State<LibraryPage> {
     }
     if (version != _refreshVersion) return;
     // 合併 Spotify 訂閱（remote）與本機 m3u8（local-only），加來源標記
-    final remoteNames = cfg.urlNames.values.map((n) => n.toLowerCase()).toSet();
+    // 簡繁正規化後比對：舊管線曾寫出簡體檔名的同名歌單，會與遠端歌單重複顯示
+    if (!ChineseConverter.instance.isLoaded) {
+      try { await ChineseConverter.instance.load(); } catch (_) {}
+    }
+    if (version != _refreshVersion) return;
+    String normKey(String s) {
+      var t = s.trim().toLowerCase();
+      if (ChineseConverter.instance.isLoaded) {
+        t = ChineseConverter.instance.toTraditional(t);
+      }
+      return t;
+    }
+    final remoteNames = cfg.urlNames.values.map(normKey).toSet();
     final combined = <PlaylistConfig>[];
+    final seenKeys = <String>{};
     for (final e in cfg.urlNames.entries) {
+      if (!seenKeys.add(normKey(e.value))) continue;
       combined.add(PlaylistConfig(url: e.key, name: e.value));
     }
     final localNames = <String>[];
+    final seenLocal = <String>{};
     if (await plDir.exists()) {
       await for (final e in plDir.list()) {
         if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
           final base = File(e.path).uri.pathSegments.last.replaceAll('.m3u8', '');
           if (PlaylistParser.isInternalPlaylist(base + '.m3u8')) continue;
-          if (!remoteNames.contains(base.toLowerCase())) localNames.add(base);
+          if (!remoteNames.contains(normKey(base)) && seenLocal.add(normKey(base))) localNames.add(base);
         }
       }
     }

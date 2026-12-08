@@ -7,6 +7,7 @@ class PlaylistParser {
 
   static bool isInternalPlaylist(String name) {
     final n = name.toLowerCase();
+    if (n == 'unsorted.m3u8' || n == '_unsorted.m3u8') return true;
     if (n.contains('_removed songs')) return true;
     return _internalMarkers.any((m) => n.contains(m));
   }
