@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:logger/logger.dart';
+import 'process_runner.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
 
@@ -725,12 +726,10 @@ class YoutubeService {
 
     // 4) Last resort: use `where` command to find yt-dlp
     try {
-      final whereProc = await Process.start('where', ['yt-dlp'], runInShell: false);
-      final out = StringBuffer();
-      whereProc.stdout.transform(const SystemEncoding().decoder).transform(const LineSplitter()).listen(out.write);
-      final code = await whereProc.exitCode;
-      if (code == 0) {
-        final lines = out.toString().split('\n');
+      final whereResult = await ProcessRunner.run('where', ['yt-dlp'],
+          timeout: const Duration(seconds: 10));
+      if (whereResult.exitCode == 0) {
+        final lines = (whereResult.stdout as String).split('\n');
         for (final line in lines) {
           final trimmed = line.trim();
           if (trimmed.isNotEmpty && trimmed.endsWith('.exe')) {
