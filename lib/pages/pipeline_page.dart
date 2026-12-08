@@ -406,7 +406,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                 ),
               ]),
             ),
-          // 按鈕分三組（主要 / 逐步 / 工具），避免 10+ 顆平鋪看不出主次。
+          // 按鈕分主要 / 工具兩組；逐步執行已移除（改走 CLI pipeline --step N）。
           _BtnGroup('主要', children: [
             _PButton(t('pipeline.run_all'), Icons.play_arrow_rounded, () => _run(),
                 _musicRunning, isPrimary: true),
@@ -416,15 +416,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                 _ragRunning || _musicRunning, color: const Color(0xFF4DB6AC)),
           ]),
           const SizedBox(height: 10),
-          _BtnGroup('逐步執行', children: [
-            _PButton(t('pipeline.run_convert'), Icons.transform,
-                () => _run(fromStep: 0, toStep: 1), _musicRunning),
-            _PButton(t('pipeline.run_scrape'), Icons.cloud_download,
-                () => _run(fromStep: 1, toStep: 2), _musicRunning),
-            _PButton(t('pipeline.run_prune'), Icons.cleaning_services,
-                () => _run(fromStep: 2, toStep: 3), _musicRunning),
-          ]),
-          const SizedBox(height: 10),
           _BtnGroup('工具', children: [
             _PButton('補嵌封面', Icons.image_rounded, _runArtwork,
                 _artworkRunning || _musicRunning, color: const Color(0xFF80CBC4)),
@@ -432,12 +423,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                 color: const Color(0xFFFFB74D)),
             _PButton('下載與訂閱', Icons.download_outlined, _openDownload, false,
                 color: const Color(0xFF26C6DA)),
-            if (hasLogs)
-              _PButton(t('pipeline.clear_log'), Icons.delete_outline_rounded, () {
-                _musicLogs.clear();
-                _podcastLogs.clear();
-                setState(() {});
-              }, false, color: AppColors.textMuted),
           ]),
           if (_artworkRunning || _musicRunning || _podcastRunning) ...[
             const SizedBox(height: 10),

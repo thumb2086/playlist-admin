@@ -747,8 +747,8 @@ class PipelineOrchestrator {
         retry.add(file.path);
       }
 
-      // Polite delay：200ms 太密，實測全庫會把 LRCLib 打到 429（3674/5493 失敗）
-      await Future.delayed(const Duration(milliseconds: 350));
+      // Polite delay：全域 429 冷卻+重試佇列已兜底，350ms→250ms（全庫約省 7 分鐘）
+      await Future.delayed(const Duration(milliseconds: 250));
       // 進度日誌：每 50 檔一行。沒有這個，5520 檔的迴圈在 429 時
       // 會「0 個 lrc 又完全沒有輸出」，看起來跟卡死一模一樣。
       if ((i + 1) % 50 == 0 || i == 0 || i + 1 == files.length) {
