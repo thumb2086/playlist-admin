@@ -633,11 +633,10 @@ class AudioExtractorEngine {
   static void _setBelowNormal(int pid) {
     unawaited(Future(() async {
       try {
-        final p = await Process.start('powershell', [
+        await ProcessRunner.run('powershell', [
           '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
           '-Command', "(Get-Process -Id $pid).PriorityClass='BelowNormal'"
-        ], runInShell: false);
-        await p.exitCode;
+        ], timeout: const Duration(seconds: 30));
       } catch (_) {}
     }));
   }

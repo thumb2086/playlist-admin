@@ -437,15 +437,23 @@ class LufsService {
   }
 
   /// Run a process while polling for cancellation; returns null if cancelled.
-  Future<ProcessResult?> _runWithCancel(Process proc, bool Function()? isCancelled) async {
+  /// [timeout] 到期時強制結束行程並回 exit code -2（呼叫端既有的失敗檢查會接住）。
+  Future<ProcessResult?> _runWithCancel(Process proc, bool Function()? isCancelled,
+      {Duration timeout = const Duration(minutes: 15)}) async {
     final stderrBuf = <int>[];
     final outBuf = <int>[];
     proc.stderr.listen(stderrBuf.addAll);
     proc.stdout.listen(outBuf.addAll);
+    final deadline = DateTime.now().add(timeout);
     while (true) {
       if (isCancelled?.call() ?? false) {
         proc.kill(ProcessSignal.sigkill);
         return null;
+      }
+      if (DateTime.now().isAfter(deadline)) {
+        proc.kill(ProcessSignal.sigkill);
+        return ProcessResult(proc.pid, -2,
+            String.fromCharCodes(outBuf), String.fromCharCodes(stderrBuf));
       }
       final exited = await proc.exitCode.timeout(
         const Duration(milliseconds: 250),
@@ -547,7 +555,8 @@ class LufsService {
         '-af', 'loudnorm=print_format=json',
         '-f', 'null', '-', '-hide_banner', '-y',
       ]);
-      final result = await _runWithCancel(proc, isCancelled);
+      final result = await _runWithCancel(proc, isCancelled,
+          timeout: const Duration(minutes: 5));
       if (result == null) { onResult(-14.0); return; }
       if (result.exitCode != 0) { onResult(-14.0); return; }
 
