@@ -15,6 +15,8 @@ import 'sync_page.dart';
 import '../services/history_recorder.dart';
 import '../services/library_organizer.dart';
 import '../widgets/dark_theme.dart';
+import '../services/spotify_gql_client.dart';
+import '../services/spotify_session.dart';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key});
@@ -32,6 +34,8 @@ class LibraryPageState extends State<LibraryPage> {
   bool _loading = false;
   int _refreshVersion = 0;
   Timer? _refreshDebounce;
+  final Map<String, String> _covers = {};
+  final Set<String> _coverLoading = {};
 
   @override
   void dispose() {
@@ -177,7 +181,41 @@ class LibraryPageState extends State<LibraryPage> {
     for (final n in localNames) combined.add(PlaylistConfig(url: '', name: n));
 
     if (mounted) setState(() { _stats = stats; _playlists = combined; _loading = false; });
+    unawaited(_loadCovers(combined));
     HistoryRecorder.record().ignore();
+  }
+
+  /// 歌單真封面（Spotify URL -> parsePlaylistCover），只抓還沒有的，
+  /// 已在載入中的跳過；沒登入/失敗維持卡片漸層佔位。
+  Future<void> _loadCovers(List<PlaylistConfig> list) async {
+    if (!SpotifySession.instance.isLoggedIn) return;
+    final gql = SpotifyGqlClient();
+    final targets = list
+        .where((p) =>
+            p.url.isNotEmpty &&
+            !_covers.containsKey(p.url) &&
+            !_coverLoading.contains(p.url))
+        .toList();
+    if (targets.isEmpty) return;
+    await Future.wait(targets.map((p) async {
+      _coverLoading.add(p.url);
+      final id =
+          RegExp(r'playlist[/:]([A-Za-z0-9]+)').firstMatch(p.url)?.group(1);
+      if (id == null || id.isEmpty) {
+        _coverLoading.remove(p.url);
+        return;
+      }
+      try {
+        final data = await gql.fetchPlaylist(id, offset: 0, limit: 1);
+        final pc = SpotifyTrackItem.parsePlaylistCover(data);
+        if (pc != null && pc.isNotEmpty && mounted) {
+          setState(() => _covers[p.url] = pc);
+        }
+      } catch (_) {
+      } finally {
+        _coverLoading.remove(p.url);
+      }
+    }));
   }
 
   void _addUrl() {
@@ -419,6 +457,7 @@ class LibraryPageState extends State<LibraryPage> {
                       itemCount: playlists.length,
                       itemBuilder: (ctx, i) => _PlaylistCard(
                         playlist: playlists[i],
+                        coverUrl: _covers[playlists[i].url],
                         stats: _stats[playlists[i].name],
                         onTap: () => _openPlaylist(playlists[i].name),
                         onRemove: () {
@@ -479,8 +518,8 @@ class _Chip extends StatelessWidget {
 class _PlStats { final int total; final int matched; _PlStats(this.total, this.matched); }
 
 class _PlaylistCard extends StatelessWidget {
-  final PlaylistConfig playlist; final _PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap;
-  const _PlaylistCard({required this.playlist, this.stats, required this.onRemove, required this.onTap});
+  final PlaylistConfig playlist; final _PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap; final String? coverUrl;
+  const _PlaylistCard({required this.playlist, this.stats, this.coverUrl, required this.onRemove, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -508,15 +547,24 @@ class _PlaylistCard extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: 36, height: 36,
+                      width: 44, height: 44,
                       decoration: BoxDecoration(
-                        color: full ? AppColors.accentDim : AppColors.surfaceLight,
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: full
+                                ? AppColors.accent.withValues(alpha: 0.5)
+                                : AppColors.border),
                       ),
-                      child: Icon(
-                        full ? Icons.check_circle : Icons.playlist_play_rounded,
-                        color: full ? AppColors.accent : AppColors.textMuted,
-                        size: 20,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: CachedCover(
+                          url: coverUrl,
+                          width: 44,
+                          height: 44,
+                          radius: 10,
+                          label: playlist.name,
+                          icon: Icons.playlist_play_rounded,
+                        ),
                       ),
                     ),
                      if (playlist.url.isEmpty) ...[
