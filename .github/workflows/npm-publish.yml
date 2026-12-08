@@ -39,12 +39,14 @@ jobs:
       # 使用者 npm i -g 後 playlist-admin tui 直接叫起，不需要裝 bun）。
       - uses: oven-sh/setup-bun@v2
       - name: Build OpenTUI standalone exe
+        shell: bash
         working-directory: tui-opentui
         run: |
           bun install --frozen-lockfile
           bun build --compile --target=bun-windows-x64 index.ts --outfile=../playlist-admin-tui.exe
 
       - name: Publish to npm
+        shell: bash
         run: |
           if npm view playlist-admin@$VERSION version 2>/dev/null; then
             echo "playlist-admin@$VERSION already published, skipping"
@@ -53,6 +55,7 @@ jobs:
           fi
 
       - name: Smoke test
+        shell: bash
         run: |
           sleep 10
           npm install -g playlist-admin

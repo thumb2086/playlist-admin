@@ -20,6 +20,7 @@ import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
 import '../version.dart';
+import '../services/process_runner.dart';
 
 const int maxPath = 260;
 
@@ -272,7 +273,7 @@ class PipelineOrchestrator {
       onLog('  └──────────────────────────────────────────────────────────');
     }
     try {
-      final ver = await Process.run('yt-dlp', ['--version'], runInShell: false);
+      final ver = await ProcessRunner.run('yt-dlp', ['--version'], timeout: const Duration(seconds: 15));
       final v = (ver.stdout as String? ?? '').trim().split('\n').first.trim();
       if (v.isNotEmpty) onLog('  🔧 yt-dlp $v');
     } catch (_) {}

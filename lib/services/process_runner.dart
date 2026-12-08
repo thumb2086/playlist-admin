@@ -17,6 +17,7 @@ class ProcessRunner {
     String? workingDirectory,
     Map<String, String>? environment,
     bool includeParentEnvironment = true,
+    bool runInShell = false,
     bool rawBytes = false,
   }) async {
     final proc = await Process.start(
@@ -25,6 +26,7 @@ class ProcessRunner {
       workingDirectory: workingDirectory,
       environment: environment ?? const {},
       includeParentEnvironment: includeParentEnvironment,
+      runInShell: runInShell,
     );
     // 預設以系統編碼解碼文字（與 Process.run 預設行為一致）；
     // rawBytes=true 時回傳 List<int> 原始位元組（給 metadata_reader 讀 JSON/封面 bytes 用）。

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
+import 'process_runner.dart';
 
 // Port of 大拇哥實驗室 AudioExtractor — DeepFilterNet 降噪 only。
 // 三階段流水線: ffmpeg 抽出(平行) → 批次 deepFilter(一次載入模型) → ffmpeg 編碼(平行)。
@@ -195,10 +196,10 @@ class AudioExtractorEngine {
 
   static Future<VideoFile?> probe(String path) async {
     try {
-      final r = await Process.run(ffprobeExe(), [
+      final r = await ProcessRunner.run(ffprobeExe(), [
         '-v', 'quiet', '-print_format', 'json',
         '-show_entries', 'stream=index,codec_type,codec_name,channels,sample_rate,bit_rate:format=duration,size', path,
-      ]).timeout(const Duration(seconds: 30));
+      ], timeout: const Duration(seconds: 30));
       if (r.exitCode != 0) return null;
       final data = jsonDecode(r.stdout as String) as Map<String, dynamic>;
       final fmt = data['format'] as Map<String, dynamic>? ?? {};
@@ -233,9 +234,8 @@ class AudioExtractorEngine {
     if (cfg.deepFilterDevice == 'cuda') return 'cuda';
     if (cfg.deepFilterDevice == 'cpu') return 'cpu';
     try {
-      final r = await Process.run('nvidia-smi',
-          ['--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'])
-          .timeout(const Duration(seconds: 10));
+      final r = await ProcessRunner.run('nvidia-smi',
+          ['--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'], timeout: const Duration(seconds: 10));
       if (r.exitCode != 0) return 'cpu';
       final line = (r.stdout as String).trim();
       final parts = line.split(',');
@@ -275,10 +275,10 @@ class AudioExtractorEngine {
   static Future<List<String>> _maybeSplit(String wav, List<Process> active,
       bool Function()? cancelCheck) async {
     try {
-      final r = await Process.run(ffprobeExe(), [
+      final r = await ProcessRunner.run(ffprobeExe(), [
         '-v', 'error', '-show_entries', 'format=duration',
         '-of', 'default=noprint_wrappers=1:nokey=1', wav,
-      ]).timeout(const Duration(seconds: 20));
+      ], timeout: const Duration(seconds: 20));
       final dur = double.tryParse((r.stdout as String).trim()) ?? 0;
       if (dur <= 900) return [wav];
       final base = p.basenameWithoutExtension(wav);
@@ -337,10 +337,10 @@ class AudioExtractorEngine {
   static Future<String> _resolveMemoryMode(AudioExtractorConfig cfg) async {
     if (cfg.memoryMode != 'auto') return cfg.memoryMode;
     try {
-      final r = await Process.run('powershell', [
+      final r = await ProcessRunner.run('powershell', [
         '-NoProfile', '-NonInteractive', '-Command',
         "[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)"
-      ]).timeout(const Duration(seconds: 10));
+      ], timeout: const Duration(seconds: 10));
       final freeGb = double.tryParse((r.stdout as String).trim()) ?? 0;
       if (freeGb >= 18) return 'quality';
       if (freeGb >= 9) return 'balanced';

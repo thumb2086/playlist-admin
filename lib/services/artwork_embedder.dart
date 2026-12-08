@@ -6,6 +6,7 @@ import 'config_service.dart';
 import 'cover_cache.dart';
 import 'spotify_gql_client.dart';
 import 'spotify_session.dart';
+import 'process_runner.dart';
 
 /// 內嵌封面：YouTube 音源本來就沒圖（ffmpeg 下載還帶 -vn 主動丟掉），
 /// 所以下載鏈從不嵌圖，app 才會全靠 Spotify URL 封面。
@@ -40,7 +41,7 @@ class ArtworkEmbedder {
   /// 是否已有內嵌圖片（任一 video/image stream 或 attached_pic）。
   Future<bool> hasArtwork(String mp3path) async {
     try {
-      final r = await Process.run(_ffprobePath(), [
+      final r = await ProcessRunner.run(_ffprobePath(), [
         '-v', 'quiet', '-print_format', 'json', '-show_streams', mp3path,
       ]);
       if (r.exitCode != 0) return false;

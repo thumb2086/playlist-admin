@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'config_service.dart';
+import 'process_runner.dart';
 
 /// 下載網路用量估算（在真的下載之前先給數字）。
 ///
@@ -41,7 +42,7 @@ class TrafficEstimator {
       } else {
         return -1;
       }
-      final r = await Process.run(
+      final r = await ProcessRunner.run(
           'powershell',
           [
             '-NoProfile',
@@ -158,7 +159,7 @@ class TrafficEstimator {
       }
       final outFile = Directory.systemTemp.path + Platform.pathSeparator +
           'pa_podcast_missing.json';
-      final r = await Process.run('python', [script, outFile]);
+      final r = await ProcessRunner.run('python', [script, outFile]);
       if (r.exitCode != 0) {
         pyError = 'python exit ${r.exitCode}: '
             '${(r.stderr as String).trim().substring(0, (r.stderr as String).trim().length < 200 ? (r.stderr as String).trim().length : 200)}';

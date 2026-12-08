@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'process_runner.dart';
 
 class FfmpegInstaller {
   static const _downloadUrl =
@@ -7,8 +8,7 @@ class FfmpegInstaller {
 
   static Future<bool> isAvailable() async {
     try {
-      final r = await Process.run('ffmpeg', ['-version'],
-          runInShell: true).timeout(const Duration(seconds: 15));
+      final r = await ProcessRunner.run('ffmpeg', ['-version'], runInShell: true, timeout: const Duration(seconds: 15));
       return r.exitCode == 0;
     } catch (_) {
       return false;
@@ -22,8 +22,7 @@ class FfmpegInstaller {
           ? path
           : '${Directory.current.path}\\$path';
       if (!File(resolved).existsSync()) return false;
-      final r = await Process.run(resolved, ['-version'],
-          runInShell: true).timeout(const Duration(seconds: 15));
+      final r = await ProcessRunner.run(resolved, ['-version'], runInShell: true, timeout: const Duration(seconds: 15));
       return r.exitCode == 0;
     } catch (_) {
       return false;
@@ -78,10 +77,10 @@ class FfmpegInstaller {
       await Directory(exeDir).create(recursive: true);
 
       log('  解壓縮中…');
-      await Process.run('powershell', [
+      await ProcessRunner.run('powershell', [
         '-Command',
         'Expand-Archive -Path "$zipPath" -DestinationPath "${tempDir.path}\\extracted" -Force',
-      ], runInShell: true).timeout(const Duration(minutes: 5));
+      ], runInShell: true, timeout: const Duration(minutes: 5));
 
       // Find ffmpeg.exe
       final extracted = Directory('${tempDir.path}\\extracted');

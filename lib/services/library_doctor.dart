@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'config_service.dart';
 import 'groq_service.dart';
+import 'process_runner.dart';
 
 /// 逐字稿／音訊庫健康檢查（`playlist-admin doctor`）。
 ///
@@ -156,7 +157,7 @@ class LibraryDoctor {
       String path, bool skipProbe) async {
     final ffprobe = _ffprobePath();
     try {
-      final r = await Process.run(ffprobe, [
+      final r = await ProcessRunner.run(ffprobe, [
         '-v', 'error',
         '-select_streams', 'a:0',
         '-show_entries', 'format=duration',
@@ -210,7 +211,7 @@ class LibraryDoctor {
       }
       final f = File('${Directory.systemTemp.path}\\doctor_probe.mp3');
       if (!f.existsSync()) {
-        final r = await Process.run(
+        final r = await ProcessRunner.run(
             ConfigService.instance.config.resolvedFfmpegPath, [
           '-y', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono',
           '-t', '1', '-c:a', 'libmp3lame', '-b:a', '32k', f.path,

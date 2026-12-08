@@ -6,6 +6,7 @@ import '../services/config_service.dart';
 import '../services/spotify_session.dart';
 import '../services/youtube_service.dart';
 import 'dark_theme.dart';
+import '../services/process_runner.dart';
 
 /// 新手導引：首次啟動自動顯示（config.setupCompleted 旗標，複用既有死欄位），
 /// 設定 → 新手導引 可隨時重看。四頁：歡迎 → 環境檢查 → 功能地圖 → 完成。
@@ -33,7 +34,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
     if (!_mobile) {
       // 與 pipeline orchestrator 相同的檢查法。
       try {
-        final r = await Process.run('yt-dlp', ['--version'], runInShell: false);
+        final r = await ProcessRunner.run('yt-dlp', ['--version'], timeout: const Duration(seconds: 15));
         ytdlp = r.exitCode == 0;
       } catch (_) {}
     }

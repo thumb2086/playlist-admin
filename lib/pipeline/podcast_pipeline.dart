@@ -11,6 +11,7 @@ import '../services/upload_budget.dart';
 import '../services/chinese_converter.dart';
 import '../services/rag_service.dart';
 import '../version.dart';
+import '../services/process_runner.dart';
 
 class PodcastPipeline {
   static bool _s2tWarned = false;
@@ -825,7 +826,7 @@ static String? _firstAudio(String podDir, String stem) {
   /// N 秒的音訊至少該有 N 個字，不然就是轉寫只回了一小段。
   static Future<int> _audioDurationSec(String path) async {
     try {
-      final r = await Process.run(_ffprobePath, [
+      final r = await ProcessRunner.run(_ffprobePath, [
         '-v', 'quiet', '-print_format', 'json', '-show_format', path,
       ]);
       if (r.exitCode != 0) return 0;

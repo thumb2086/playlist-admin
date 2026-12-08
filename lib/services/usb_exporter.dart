@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'config_service.dart';
 import 'library_organizer.dart';
+import 'process_runner.dart';
 
 class UsbExportResult {
   final int copied;
@@ -102,8 +103,7 @@ class UsbExporter {
               ];
               try {
                 // runInShell:false：路徑含空格/& 不會被拆錯；單檔 300s timeout。
-                final r = await Process.run(cmd[0], cmd.sublist(1), runInShell: false)
-                    .timeout(const Duration(seconds: 300));
+                final r = await ProcessRunner.run(cmd[0], cmd.sublist(1), timeout: const Duration(seconds: 300));
                 if (r.exitCode == 0) {
                   finalSrc = tmpConverted;
                 } else {
