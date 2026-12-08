@@ -783,7 +783,12 @@ class _SidebarState extends State<_Sidebar> {
           ),
           if (_updateSvc.state == UpdateState.downloading)
             GestureDetector(
-              onTap: () => widget.onSelected(2),
+              onTap: () {
+                final i = widget.items.indexWhere(
+                    (e) => e.label == t('app.sidebar.settings'));
+                widget.onSelected(
+                    i >= 0 ? i : widget.items.length - 1);
+              },
               child: Container(
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Column(children: [
