@@ -73,6 +73,31 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     });
   }
 
+  // 同一 State 被重用時（showDetail 直接換 widget、dismiss+show 同幀合併），
+  // 只靠 initState 讀的 _items 不會更新 → 封面(參數)換了但歌曲沒換。
+  // title 或 items 引用變更就整份重置，_coverGen++ 作廢上一首的背景 enrich。
+  @override
+  void didUpdateWidget(PlaylistDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title == widget.title &&
+        identical(oldWidget.items, widget.items)) {
+      return;
+    }
+    _coverGen++;
+    _items = List.of(widget.items);
+    _headerCover = null;
+    _downloading.clear();
+    _downloaded.clear();
+    _progress.clear();
+    _localTracks = {};
+    _subscribed = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scanLocalTracks();
+      _enrichCovers();
+    });
+  }
+
   /// 頁面封面：補齊後的 header 封面 > 呼叫端給的 > null（佔位圖）。
   String? get _pageCover => _headerCover ?? widget.coverUrl;
 
