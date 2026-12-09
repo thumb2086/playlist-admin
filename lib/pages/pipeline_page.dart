@@ -331,6 +331,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
     required String title,
     required Color accentColor,
     bool empty = false,
+    VoidCallback? onCopy,
   }) {
     return Expanded(
       child: Column(
@@ -338,8 +339,20 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-              child: Text(title, style: TextStyle(
-                color: accentColor, fontSize: 12, fontWeight: FontWeight.w600)),
+              child: Row(children: [
+                Text(title, style: TextStyle(
+                  color: accentColor, fontSize: 12, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                if (onCopy != null && logs.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 14),
+                    color: AppColors.textMuted,
+                    tooltip: '複製日誌',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    onPressed: onCopy,
+                  ),
+              ]),
           ),
           Expanded(
             child: Container(
@@ -379,7 +392,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final hasLogs = _musicLogs.isNotEmpty || _podcastLogs.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
@@ -387,178 +399,128 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 下載用量預估（執行前先給數字，免得跑完才知道吃了多少流量）
-          if (_traffic.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceLight,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(children: [
-                const Icon(Icons.data_usage_rounded, size: 16, color: AppColors.textMuted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_traffic,
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                ),
-              ]),
+          // ── 執行區（卡片）：預估量 + 主操作 + 工具列 + 執行中控制 ──
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
             ),
-          // 按鈕分主要 / 工具兩組；逐步執行已移除（改走 CLI pipeline --step N）。
-          _BtnGroup('主要', children: [
-            _PButton(t('pipeline.run_all'), Icons.play_arrow_rounded, () => _run(),
-                _musicRunning, isPrimary: true),
-            _PButton(t('pipeline.run_podcast'), Icons.podcasts, _runPodcast,
-                _podcastRunning, color: const Color(0xFFCE93D8)),
-            _PButton(t('pipeline.run_rag'), Icons.auto_awesome, _runRagOnly,
-                _ragRunning || _musicRunning, color: const Color(0xFF4DB6AC)),
-          ]),
-          const SizedBox(height: 10),
-          _BtnGroup('工具', children: [
-            _PButton('補嵌封面', Icons.image_rounded, _runArtwork,
-                _artworkRunning || _musicRunning, color: const Color(0xFF80CBC4)),
-            _PButton('音軌抽取', Icons.audio_file_outlined, _openExtractor, false,
-                color: const Color(0xFFFFB74D)),
-            _PButton('下載與訂閱', Icons.download_outlined, _openDownload, false,
-                color: const Color(0xFF26C6DA)),
-          ]),
-          if (_artworkRunning || _musicRunning || _podcastRunning) ...[
-            const SizedBox(height: 10),
-            _BtnGroup('控制', children: [
-              if (_artworkRunning)
-                _PButton('取消補嵌封面', Icons.stop_rounded, () {
-                  _artworkState.cancel();
-                  _musicLog('正在取消補嵌封面…');
-                  setState(() {});
-                }, false, color: AppColors.error),
-              if (_musicRunning) ...[
-                _PButton(t('pipeline.pause'), Icons.pause_rounded, () {
-                  _musicState.pause();
-                  _musicLog('Pipeline 已暫停');
-                  setState(() {});
-                }, false, color: Colors.orange),
-                _PButton(t('pipeline.cancel'), Icons.stop_rounded, () {
-                  _musicState.cancel();
-                  _musicLog('正在取消 Pipeline…');
-                  setState(() {});
-                }, false, color: AppColors.error),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_traffic.isNotEmpty) ...[
+                  Row(children: [
+                    const Icon(Icons.data_usage_rounded,
+                        size: 16, color: AppColors.textMuted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(_traffic,
+                          style: const TextStyle(
+                              fontSize: 11, color: AppColors.textSecondary)),
+                    ),
+                  ]),
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: AppColors.border),
+                  const SizedBox(height: 14),
+                ],
+                Row(children: [
+                  _PButton(t('pipeline.run_all'), Icons.play_arrow_rounded,
+                      () => _run(), _musicRunning, isPrimary: true),
+                  const SizedBox(width: 10),
+                  _PButton(t('pipeline.run_podcast'), Icons.podcasts,
+                      _runPodcast, _podcastRunning),
+                  const SizedBox(width: 10),
+                  _PButton(t('pipeline.run_rag'), Icons.auto_awesome,
+                      _runRagOnly, _ragRunning || _musicRunning),
+                ]),
+                const SizedBox(height: 14),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  _PButton('補嵌封面', Icons.image_rounded, _runArtwork,
+                      _artworkRunning || _musicRunning),
+                  _PButton('音軌抽取', Icons.audio_file_outlined,
+                      _openExtractor, false),
+                  _PButton('下載與訂閱', Icons.download_outlined,
+                      _openDownload, false),
+                ]),
+                if (_artworkRunning || _musicRunning || _podcastRunning) ...[
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: AppColors.border),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (_artworkRunning)
+                      _PButton('取消補嵌封面', Icons.stop_rounded, () {
+                        _artworkState.cancel();
+                        _musicLog('正在取消補嵌封面…');
+                        setState(() {});
+                      }, false, color: AppColors.error),
+                    if (_musicRunning) ...[
+                      _PButton(t('pipeline.pause'), Icons.pause_rounded, () {
+                        _musicState.pause();
+                        _musicLog('Pipeline 已暫停');
+                        setState(() {});
+                      }, false),
+                      _PButton(t('pipeline.cancel'), Icons.stop_rounded, () {
+                        _musicState.cancel();
+                        _musicLog('正在取消 Pipeline…');
+                        setState(() {});
+                      }, false, color: AppColors.error),
+                    ],
+                    if (_podcastRunning) ...[
+                      _PButton('暫停 Podcast', Icons.pause_rounded, () {
+                        _podcastState.pause();
+                        _podcastLog('Podcast Pipeline 已暫停');
+                        setState(() {});
+                      }, false),
+                      _PButton('取消 Podcast', Icons.stop_rounded, () {
+                        _podcastState.cancel();
+                        _podcastLog('正在取消 Podcast Pipeline…');
+                        setState(() {});
+                      }, false, color: AppColors.error),
+                    ],
+                  ]),
+                ],
               ],
-              if (_podcastRunning) ...[
-                _PButton('暫停 Podcast', Icons.pause_rounded, () {
-                  _podcastState.pause();
-                  _podcastLog('Podcast Pipeline 已暫停');
-                  setState(() {});
-                }, false, color: Colors.orange),
-                _PButton('取消 Podcast', Icons.stop_rounded, () {
-                  _podcastState.cancel();
-                  _podcastLog('正在取消 Podcast Pipeline…');
-                  setState(() {});
-                }, false, color: AppColors.error),
-              ],
-            ]),
-          ],
-          if (hasLogs && _musicLogs.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _BtnGroup('日誌', children: [
-              _PButton('複製音樂日誌', Icons.copy_rounded, () {
-                Clipboard.setData(ClipboardData(text: _musicLogs.join('\n')));
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('已複製'), duration: Duration(seconds: 1)));
-                }
-              }, false, color: AppColors.textSecondary),
-              if (_podcastLogs.isNotEmpty)
-                _PButton('複製 Podcast 日誌', Icons.copy_rounded, () {
-                  Clipboard.setData(
-                      ClipboardData(text: _podcastLogs.join('\n')));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('已複製'), duration: Duration(seconds: 1)));
-                  }
-                }, false, color: AppColors.textSecondary),
-            ]),
-          ],
-          const SizedBox(height: 20),
+            ),
+          ),
+          const SizedBox(height: 16),
           AnimatedSize(duration: const Duration(milliseconds: 300), curve: Curves.easeOut,
             child: (_musicRunning || _musicProgress > 0 || _podcastRunning || _podcastProgress > 0 || _ragRunning || _ragProgress > 0 || _artworkRunning || _artworkProgress > 0)
-                ? Column(children: [
-                    if (_artworkRunning || _artworkProgress > 0) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _artworkProgress, backgroundColor: AppColors.surfaceLight,
-                          valueColor: const AlwaysStoppedAnimation(Color(0xFF80CBC4)), minHeight: 7,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Text('補嵌封面  (${(_artworkProgress * 100).toStringAsFixed(0)}%)',
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                        const Spacer(),
-                        if (_artworkRunning)
-                          const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
-                      ]),
-                      const SizedBox(height: 16),
-                    ],
-                    if (_musicRunning || _musicProgress > 0) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _musicProgress, backgroundColor: AppColors.surfaceLight,
-                          valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 7,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Text('${_stepLabel(_musicStep)}  (${(_musicProgress * 100).toStringAsFixed(0)}%)',
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                        const Spacer(),
-                        if (_musicRunning)
-                          const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
-                      ]),
-                      const SizedBox(height: 16),
-                    ],
-                    if (_podcastRunning || _podcastProgress > 0) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _podcastProgress, backgroundColor: AppColors.surfaceLight,
-                          valueColor: const AlwaysStoppedAnimation(Color(0xFFCE93D8)), minHeight: 7,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Text('Podcast  (${(_podcastProgress * 100).toStringAsFixed(0)}%)',
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                        const Spacer(),
-                        if (_podcastRunning)
-                          const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
-                      ]),
-                    ],
-                    if (_ragRunning || _ragProgress > 0) ...[
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _ragProgress, backgroundColor: AppColors.surfaceLight,
-                          valueColor: const AlwaysStoppedAnimation(Color(0xFF4DB6AC)), minHeight: 7,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Text('RAG 向量索引  (${(_ragProgress * 100).toStringAsFixed(0)}%)',
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                        const Spacer(),
-                        if (_ragRunning)
-                          const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
-                      ]),
-                    ],
-                  ])
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(children: [
+                      if (_artworkRunning || _artworkProgress > 0) ...[
+                        _progressRow('補嵌封面', _artworkProgress,
+                            AppColors.accent, _artworkRunning),
+                        const SizedBox(height: 10),
+                      ],
+                      if (_musicRunning || _musicProgress > 0) ...[
+                        _progressRow(_stepLabel(_musicStep), _musicProgress,
+                            AppColors.accent, _musicRunning),
+                        const SizedBox(height: 10),
+                      ],
+                      if (_podcastRunning || _podcastProgress > 0) ...[
+                        _progressRow('Podcast', _podcastProgress,
+                            AppColors.accent, _podcastRunning),
+                        const SizedBox(height: 10),
+                      ],
+                      if (_ragRunning || _ragProgress > 0) ...[
+                        _progressRow('RAG 向量索引', _ragProgress,
+                            AppColors.accent, _ragRunning),
+                      ],
+                    ]),
+                  )
                 : const SizedBox.shrink(),
           ),
-          if (_musicRunning || _musicProgress > 0 || _podcastRunning || _podcastProgress > 0) const SizedBox(height: 16),
+          if (_musicRunning || _musicProgress > 0) const SizedBox(height: 16),
           if (_musicRunning || _musicProgress > 0)
             Row(
               children: List.generate(_stepLabels.length, (i) {
@@ -592,19 +554,39 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
               child: Text('Podcast Pipeline 執行中…',
                   style: TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildLogPanel(
                   logs: _musicLogs, scrollCtrl: _musicScrollCtrl,
-                  title: '🎵 音樂 Pipeline', accentColor: AppColors.accent,
+                  title: '音樂 Pipeline', accentColor: AppColors.accent,
+                  onCopy: _musicLogs.isNotEmpty
+                      ? () {
+                          Clipboard.setData(
+                              ClipboardData(text: _musicLogs.join('\n')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('已複製'),
+                                  duration: Duration(seconds: 1)));
+                        }
+                      : null,
                 ),
                 const SizedBox(width: 12),
                 _buildLogPanel(
                   logs: _podcastLogs, scrollCtrl: _podcastScrollCtrl,
-                  title: '🎙️ Podcast Pipeline', accentColor: const Color(0xFFCE93D8),
+                  title: 'Podcast Pipeline', accentColor: AppColors.accent,
+                  onCopy: _podcastLogs.isNotEmpty
+                      ? () {
+                          Clipboard.setData(
+                              ClipboardData(text: _podcastLogs.join('\n')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('已複製'),
+                                  duration: Duration(seconds: 1)));
+                        }
+                      : null,
                 ),
               ],
             ),
@@ -616,28 +598,30 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
   }
 }
 
-/// 按鈕分組：小標題 + 一列 Wrap。讓 10+ 顆按鈕有主次，而不是全部平鋪。
-class _BtnGroup extends StatelessWidget {
-  final String title;
-  final List<Widget> children;
-  const _BtnGroup(this.title, {required this.children});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title,
-            style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textMuted)),
-        const SizedBox(height: 6),
-        Wrap(spacing: 8, runSpacing: 8, children: children),
-      ],
-    );
+/// 單列進度：標籤 + 百分比 + 細條（音樂/Podcast/RAG/補封面共用）。
+  Widget _progressRow(String label, double value, Color color, bool running) {
+    return Column(children: [
+      Row(children: [
+        Text(label,
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+        const SizedBox(width: 8),
+        Text('${(value * 100).toStringAsFixed(0)}%',
+            style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        const Spacer(),
+        if (running)
+          const SizedBox(width: 12, height: 12,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+      ]),
+      const SizedBox(height: 6),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: value, backgroundColor: AppColors.surfaceLight,
+          valueColor: AlwaysStoppedAnimation(color), minHeight: 6,
+        ),
+      ),
+    ]);
   }
-}
 
 class _PButton extends StatelessWidget {
   final String label; final IconData icon; final VoidCallback onPressed;
