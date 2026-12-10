@@ -149,16 +149,19 @@ class _SyncPageState extends State<SyncPage> {
       _busy = true;
       _missing = [];
     });
-    _say('抓電腦清單、掃本機…');
+    _say('抓電腦歌單、掃本機…');
     try {
-      final remote = await SyncClient.fetchTracks(h);
+      // 只處理歌單上的歌：先彙總全部歌單的歌曲集合，再從電腦清單交集。
+      final stems = await SyncClient.fetchPlaylistStems(h);
+      final remoteAll = await SyncClient.fetchTracks(h);
+      final remote = SyncClient.onlyPlaylistTracks(remoteAll, stems);
       final local = await SyncClient.localIndex();
       final missing = SyncClient.diff(remote, local);
       if (!mounted) return;
       setState(() => _missing = missing);
       _say(missing.isEmpty
-          ? '已經完全同步，不缺歌。'
-          : '手機缺 ${missing.length} 首，按「一鍵同步」。');
+          ? '歌單上的歌已經完全同步，不缺歌。'
+          : '歌單共 ${remote.length} 首（不含未分類），手機缺 ${missing.length} 首，按「一鍵同步」。');
     } catch (e) {
       _say('比對失敗：$e');
     } finally {

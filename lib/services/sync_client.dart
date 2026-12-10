@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'config_service.dart';
 import 'sync_server.dart';
 import 'audio_exts.dart';
+import 'playlist_parser.dart';
 
 /// 區網同步客戶端（手機端）：從電腦把 mp3 拉下來，全程區網、不耗行動數據。
 ///
@@ -137,6 +138,74 @@ class SyncClient {
         .map((e) => SyncPlaylist.fromJson(e as Map<String, dynamic>))
         .where((p) => p.name.isNotEmpty)
         .toList();
+  }
+
+  /// 從 m3u8 內容解析歌曲 stem（小寫、去副檔名），與 diff 的比對鍵一致。
+  static Set<String> playlistStemsFromContent(String content) {
+    final out = <String>{};
+    for (final raw in content.split('\n')) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      var name = line.split(RegExp(r'[\\/]')).last.trim();
+      try {
+        name = Uri.decodeComponent(name);
+      } catch (_) {}
+      final stem = name.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase();
+      if (stem.isNotEmpty) out.add(stem);
+    }
+    return out;
+  }
+
+  /// 只保留歌單上的歌（依 stem），同 stem 只留第一首（避免未分類複本重複下載）。
+  static List<SyncTrack> onlyPlaylistTracks(
+      List<SyncTrack> remote, Set<String> stems) {
+    final seen = <String>{};
+    final out = <SyncTrack>[];
+    for (final t in remote) {
+      final stem = t.path
+          .split('/')
+          .last
+          .replaceAll(RegExp(r'\.\w+$'), '')
+          .toLowerCase();
+      if (!stems.contains(stem) || !seen.add(stem)) continue;
+      out.add(t);
+    }
+    return out;
+  }
+
+  /// 抓電腦端全部（非內部）歌單內容，彙總歌曲 stem 集合。
+  /// 全部抓不到時直接拋錯：寧可停手，也不能退回搬整個歌庫。
+  static Future<Set<String>> fetchPlaylistStems(SyncHost host) async {
+    final lists = await fetchPlaylists(host);
+    final out = <String>{};
+    var gotAny = false;
+    for (final p in lists) {
+      if (PlaylistParser.isInternalPlaylist(p.name)) continue;
+      final text = await fetchPlaylistText(host, p.name);
+      if (text != null) {
+        gotAny = true;
+        out.addAll(playlistStemsFromContent(text));
+      }
+    }
+    if (!gotAny) throw Exception('抓不到電腦歌單內容');
+    return out;
+  }
+
+  /// 下單一歌單的 m3u8 原文（不寫檔）。失敗回 null。
+  static Future<String?> fetchPlaylistText(SyncHost host, String name) async {
+    try {
+      final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      if (safe.isEmpty || safe.contains('..')) return null;
+      final req = await _http
+          .getUrl(Uri.parse(
+              '${host.baseUrl}/playlist/${Uri.encodeComponent(safe)}'))
+          .timeout(const Duration(seconds: 15));
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      if (resp.statusCode != 200) return null;
+      return await resp.transform(utf8.decoder).join();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 保證本機歌單目錄存在（`<base>/playlists`，與桌面同結構）。
