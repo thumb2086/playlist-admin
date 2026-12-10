@@ -190,6 +190,7 @@ class _SyncPageState extends State<SyncPage> {
       setState(() => _plsTotal = remote.length);
       var ok = 0;
       var urlAdded = 0;
+      var covers = 0;
       for (final p in remote) {
         if (!mounted) break;
         final good = await SyncClient.downloadPlaylist(h, p.name);
@@ -201,10 +202,11 @@ class _SyncPageState extends State<SyncPage> {
             await ConfigService.registerSpotifyUrl(p.url, p.name);
             urlAdded++;
           }
+          if (await SyncClient.downloadPlaylistCover(h, p.name)) covers++;
         }
         if (mounted) setState(() => _plsDone = ok);
       }
-      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL）');
+      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL，封面 $covers 張）');
     } catch (e) {
       _say('歌單同步失敗：$e');
     } finally {

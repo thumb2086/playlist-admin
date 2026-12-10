@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -324,6 +326,8 @@ class CoverPlaceholder extends StatelessWidget {
 /// 無圖／載入中／失敗時一律用 [CoverPlaceholder]，不再出現空灰方塊。
 class CachedCover extends StatelessWidget {
   final String? url;
+  /// 本機已同步的封面檔（例如手機從電腦同步來的歌單封面）；有檔案時優先於 [url]。
+  final String? filePath;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -337,6 +341,7 @@ class CachedCover extends StatelessWidget {
   const CachedCover({
     super.key,
     this.url,
+    this.filePath,
     this.width,
     this.height,
     this.fit = BoxFit.cover,
@@ -358,6 +363,26 @@ class CachedCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 本機同步來的封面優先（離線也看得到；不存在就退回網路圖）
+    if (filePath != null && filePath!.isNotEmpty) {
+      final f = File(filePath!);
+      if (f.existsSync()) {
+        final px = ((width ?? 0) * MediaQuery.devicePixelRatioOf(context)).round();
+        return ClipRRect(
+          borderRadius: radius != null
+              ? BorderRadius.circular(radius!)
+              : BorderRadius.zero,
+          child: Image.file(
+            f,
+            width: width,
+            height: height,
+            fit: fit,
+            cacheWidth: px > 0 ? px : null,
+            errorBuilder: (_, __, ___) => _blank,
+          ),
+        );
+      }
+    }
     if (url == null || url!.isEmpty) return _blank;
     final px = ((width ?? 0) * MediaQuery.devicePixelRatioOf(context)).round();
     return CachedNetworkImage(

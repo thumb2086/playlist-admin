@@ -106,13 +106,14 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final c = ConfigService.instance.config;
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       child: ListView(children: [
         _Section(t('settings.general'), [
-          _Field(t('settings.library_path'), _basePathCtrl, 'C:\\Users\\CPXru\\Music\\playlist-admin'),
-          _Field(t('settings.thread_count'), _workersCtrl, '4'),
-          _Field(t('settings.ffmpeg_path'), _ffmpegCtrl, 'bin/ffmpeg.exe'),
+          if (!isMobile) _Field(t('settings.library_path'), _basePathCtrl, 'C:\\Users\\CPXru\\Music\\playlist-admin'),
+          if (!isMobile) _Field(t('settings.thread_count'), _workersCtrl, '4'),
+          if (!isMobile) _Field(t('settings.ffmpeg_path'), _ffmpegCtrl, 'bin/ffmpeg.exe'),
           // Language（同時決定 Spotify 回傳的 artist/專輯名語言：
           // 選繁中 → Spotify 回「周杰倫」；選 English → 回「Jay Chou」）
           _DropdownLabel(t('settings.language')),
@@ -142,7 +143,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 4),
           _Toggle(t('settings.debug_mode'), c.debugMode, (v) { c.debugMode = v; LogManager.instance.debugEnabled = v; _saveQuiet(); setState(() {}); }),
-          _Toggle(t('settings.metadata_enrich'), c.enableMetadataEnrichment, (v) { c.enableMetadataEnrichment = v; _saveQuiet(); setState(() {}); }),
+          if (!isMobile) _Toggle(t('settings.metadata_enrich'), c.enableMetadataEnrichment, (v) { c.enableMetadataEnrichment = v; _saveQuiet(); setState(() {}); }),
           _Toggle('播放時預取歌詞', c.enableRetroactiveLyrics, (v) { c.enableRetroactiveLyrics = v; _saveQuiet(); setState(() {}); }),
           _Toggle(t('settings.auto_update_check'), c.autoUpdateCheck, (v) { c.autoUpdateCheck = v; _saveQuiet(); setState(() {}); }),
           _Toggle('自動下載更新', c.autoDownloadUpdate, (v) { c.autoDownloadUpdate = v; _saveQuiet(); setState(() {}); }),
@@ -185,7 +186,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ]),
           const SizedBox(height: 4),
-          Row(children: [
+          if (!isMobile) Row(children: [
             const Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('opencode Skill（RAG 知識檢索）', style: TextStyle(fontSize: 13)),
@@ -215,6 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _Field(t('settings.lyrics_folder'), _lyricsFolderCtrl, 'Lyrics'),
         ]),
         const SizedBox(height: 12),
+        if (!isMobile)
         _Section('Groq API (Podcast 轉錄)', [
           _Field('API Key (多個用逗號分隔)', _groqApiKeyCtrl, 'gsk_xxx,gsk_yyy'),
           const SizedBox(height: 4),
@@ -266,6 +268,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 12),
         _LibraryHealthPanel(basePath: c.basePath),
         const SizedBox(height: 12),
+        if (!isMobile)
         _Section('Discord Rich Presence', [
           _Field('Discord Application ID', _discordAppIdCtrl, '到 discord.com/developers 申請'),
           _Toggle('Discord Presence', c.discordPresenceEnabled, (v) {

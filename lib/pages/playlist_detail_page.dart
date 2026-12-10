@@ -16,6 +16,7 @@ import '../services/podcast_service.dart';
 import '../services/artwork_embedder.dart';
 import '../services/audio_exts.dart';
 import '../services/fs_paths.dart';
+import '../services/sync_client.dart';
 
 /// Unified detail page for music playlists AND podcast shows.
 /// Supports per-track download with checkmarks for already-downloaded items.
@@ -676,6 +677,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         children: [
           CachedCover(
             url: _pageCover,
+            filePath: SyncClient.localPlaylistCoverPath(widget.title),
             width: 140,
             height: 140,
             radius: 12,

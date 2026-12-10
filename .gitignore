@@ -43,3 +43,8 @@ tui-opentui/node_modules/
 tui-opentui/bun.lock
 playlist-admin-tui.exe
 tui-opentui/dist/
+
+# Android signing (never commit)
+key.properties
+*.keystore
+*.jks

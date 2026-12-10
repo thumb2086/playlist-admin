@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../app.dart';
@@ -272,6 +275,34 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildLoginPrompt() {
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    if (isMobile) {
+      // 手機是電腦的離線分身：不跳 Spotify 登入（WebView2 登入在手機用不了），
+      // 改指引用戶去歌單庫同步；原本的快速操作列在手機上多半是死按鈕，一併移除。
+      return Expanded(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            const SizedBox(height: 48),
+            Center(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.sync_rounded, size: 56, color: AppColors.textMuted),
+                const SizedBox(height: 16),
+                const Text('從電腦同步你的音樂庫',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text('到下方「歌單庫」頁，點右上角同步圖示，即可從電腦拉歌單、封面與歌曲（離線也能播）。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted.withValues(alpha: 0.8))),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      );
+    }
     return Expanded(
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),

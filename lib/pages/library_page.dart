@@ -18,6 +18,7 @@ import '../services/library_organizer.dart';
 import '../widgets/dark_theme.dart';
 import '../services/spotify_gql_client.dart';
 import '../services/spotify_session.dart';
+import '../services/sync_client.dart';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key});
@@ -364,7 +365,7 @@ class LibraryPageState extends State<LibraryPage> {
             ),
             child: Row(
               children: [
-                Expanded(
+                if (!isMobile) Expanded(
                   child: TextField(
                     controller: _urlCtrl,
                     decoration: InputDecoration(
@@ -377,9 +378,9 @@ class LibraryPageState extends State<LibraryPage> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                _GradientBtn(t('library.add_btn'), Icons.add, _addUrl),
+                if (!isMobile) _GradientBtn(t('library.add_btn'), Icons.add, _addUrl),
                 const SizedBox(width: 8),
-                IconButton(
+                if (!isMobile) IconButton(
                   onPressed: () => MainShell.showDetail(const SpotifyLibraryPage()),
                   icon: const Icon(Icons.spa_rounded),
                   tooltip: 'Spotify 官方音樂庫（登入 PKCE）',
@@ -396,7 +397,7 @@ class LibraryPageState extends State<LibraryPage> {
                 ),
                 const SizedBox(width: 4),
                 const SizedBox(width: 4),
-                IconButton(
+                if (!isMobile) IconButton(
                   onPressed: _organizing ? null : _organize,
                   icon: _organizing
                       ? const SizedBox(
@@ -578,6 +579,7 @@ class _PlaylistCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                         child: CachedCover(
                           url: coverUrl,
+                          filePath: SyncClient.localPlaylistCoverPath(playlist.name),
                           width: 44,
                           height: 44,
                           radius: 10,

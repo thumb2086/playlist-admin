@@ -4,6 +4,7 @@ import 'dart:io';
 import 'config_service.dart';
 import 'stream_server.dart';
 import 'audio_exts.dart';
+import 'spotify_gql_client.dart';
 
 /// 區網同步伺服器（電腦端）：手機一鍵把電腦的 mp3 拉過去，全程走區網、不耗網路流量。
 ///
@@ -16,6 +17,7 @@ import 'audio_exts.dart';
 /// - `GET /api/playlists` → `[{n,u}]`（n = 歌單名，u = Spotify URL 或空；
 ///   手機拿去長歌單卡＋開詳情；內部歌單（_Unsorted 等）照給，手機整理用得到）
 /// - `GET /playlist/<name>.m3u8` → 歌單檔位元組
+/// - `GET /cover/<name>` → 歌單封面圖位元組（電腦端用已登入的 Spotify 解析後轉發並快取）
 ///
 /// 只讀 music/ 內的音訊（見 audio_exts）與 playlists/ 內的 .m3u8；
 /// 路徑含 `..` 一律拒絕（防目錄穿越）。
@@ -192,6 +194,89 @@ class SyncServer {
     return n;
   }
 
+  final Map<String, String> _coverUrlCache = {};
+  final Map<String, List<int>> _coverBytesCache = {};
+
+  String _safeCoverName(String name) =>
+      name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+
+  Directory _coverCacheDir() => Directory(
+      '${ConfigService.instance.config.cachePath}${Platform.pathSeparator}playlist_covers');
+
+  /// 用歌單名找 Spotify URL，取歌單層級封面網址（只打 limit=1，結果記住）。
+  Future<String?> _resolvePlaylistCoverUrl(String name) async {
+    final hit = _coverUrlCache[name];
+    if (hit != null) return hit;
+    final urlNames = ConfigService.instance.config.urlNames;
+    String? spotifyUrl;
+    for (final e in urlNames.entries) {
+      if (e.value == name || _safeCoverName(e.value) == name) {
+        spotifyUrl = e.key;
+        break;
+      }
+    }
+    if (spotifyUrl == null || spotifyUrl.isEmpty) return null;
+    final id =
+        RegExp(r'playlist[/:]([A-Za-z0-9]+)').firstMatch(spotifyUrl)?.group(1);
+    if (id == null || id.isEmpty) return null;
+    try {
+      final gql = SpotifyGqlClient();
+      final data = await gql.fetchPlaylist(id, offset: 0, limit: 1);
+      final pc = SpotifyTrackItem.parsePlaylistCover(data);
+      if (pc != null && pc.isNotEmpty) _coverUrlCache[name] = pc;
+      return pc;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<int>?> _loadCoverFromDisk(String stem) async {
+    try {
+      final f = File(
+          '${_coverCacheDir().path}${Platform.pathSeparator}$stem.img');
+      if (await f.exists()) return await f.readAsBytes();
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _saveCoverToDisk(String stem, List<int> bytes) async {
+    try {
+      final dir = _coverCacheDir();
+      await dir.create(recursive: true);
+      await File('${dir.path}${Platform.pathSeparator}$stem.img')
+          .writeAsBytes(bytes, flush: true);
+    } catch (_) {}
+  }
+
+  Future<List<int>?> _downloadCoverBytes(String url) async {
+    try {
+      final client = HttpClient();
+      try {
+        final req = await client
+            .getUrl(Uri.parse(url))
+            .timeout(const Duration(seconds: 15));
+        final resp =
+            await req.close().timeout(const Duration(seconds: 30));
+        if (resp.statusCode != 200) return null;
+        final bytes =
+            await resp.fold<List<int>>([], (p, c) => p..addAll(c));
+        if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) return null;
+        return bytes;
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _coverContentType(List<int> b) {
+    if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8) return 'image/jpeg';
+    if (b.length >= 4 && b[0] == 0x89 && b[1] == 0x50) return 'image/png';
+    if (b.length >= 12 && b[0] == 0x52 && b[1] == 0x49) return 'image/webp';
+    return 'image/jpeg';
+  }
+
   Future<void> _handle(HttpRequest req) async {
     try {
       final segs = req.uri.pathSegments;
@@ -333,6 +418,47 @@ class SyncServer {
         req.response.headers.contentType = ContentType('text', 'plain');
         req.response.headers.set('Content-Length', len);
         await req.response.addStream(file.openRead());
+        await req.response.close();
+        return;
+      }
+      // 歌單封面：手機同步時順便拉（電腦已登入 Spotify，手機不用登入也有圖）。
+      if (segs[0] == 'cover' && segs.length == 2) {
+        var name = segs[1];
+        try {
+          name = Uri.decodeComponent(name);
+        } catch (_) {}
+        if (name.isEmpty ||
+            name.contains('..') ||
+            name.contains('/') ||
+            name.contains('\\')) {
+          req.response.statusCode = HttpStatus.forbidden;
+          await req.response.close();
+          return;
+        }
+        final stem = _safeCoverName(name.replaceAll(
+            RegExp(r'\.(img|jpg|jpeg|png|webp)$', caseSensitive: false), ''));
+        var bytes = _coverBytesCache[stem] ?? await _loadCoverFromDisk(stem);
+        if (bytes == null) {
+          final url = await _resolvePlaylistCoverUrl(stem);
+          if (url == null) {
+            req.response.statusCode = HttpStatus.notFound;
+            await req.response.close();
+            return;
+          }
+          bytes = await _downloadCoverBytes(url);
+          if (bytes == null) {
+            req.response.statusCode = HttpStatus.badGateway;
+            await req.response.close();
+            return;
+          }
+          _coverBytesCache[stem] = bytes;
+          await _saveCoverToDisk(stem, bytes);
+        }
+        final data = bytes;
+        req.response.headers.contentType =
+            ContentType.parse(_coverContentType(data));
+        req.response.headers.set('Content-Length', data.length);
+        req.response.add(data);
         await req.response.close();
         return;
       }

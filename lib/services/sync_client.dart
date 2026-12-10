@@ -240,6 +240,43 @@ class SyncClient {
     }
   }
 
+  static String _safeFileName(String n) =>
+      n.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+
+  /// 本機歌單封面檔路徑（同步時從電腦拉下來的圖）；basePath 未定時回 null。
+  static String? localPlaylistCoverPath(String name) {
+    final base = ConfigService.instance.config.basePath;
+    if (base.isEmpty) return null;
+    return '$base${Platform.pathSeparator}cache${Platform.pathSeparator}playlist_covers${Platform.pathSeparator}${_safeFileName(name)}.img';
+  }
+
+  /// 下單一歌單封面圖（電腦端解析 Spotify 歌單圖後轉發位元組）。失敗回 false。
+  static Future<bool> downloadPlaylistCover(SyncHost host, String name) async {
+    try {
+      final safe = _safeFileName(name);
+      if (safe.isEmpty || safe.contains('..')) return false;
+      final req = await _http
+          .getUrl(Uri.parse(
+              '${host.baseUrl}/cover/${Uri.encodeComponent(safe)}'))
+          .timeout(const Duration(seconds: 15));
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      if (resp.statusCode != 200) return false;
+      final bytes = await resp.fold<List<int>>(
+          [], (prev, chunk) => prev..addAll(chunk));
+      if (bytes.isEmpty) return false;
+      await ensureLocalLibrary();
+      final dir = Directory(
+          '${ConfigService.instance.config.cachePath}${Platform.pathSeparator}playlist_covers');
+      await dir.create(recursive: true);
+      final target =
+          File('${dir.path}${Platform.pathSeparator}$safe.img');
+      await target.writeAsBytes(bytes, flush: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 保證本機音樂庫目錄存在（手機首次 basePath 是空的 → 指到 app 文件夾）。
   /// 一律回傳 `<base>/music`（musicPath 在目錄不存在時會退回 basePath，
   /// 不能直接拿來用）。

@@ -82,6 +82,26 @@ jobs:
         if: github.ref_type != 'tag'
         run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
 
+      - name: Prepare stable signing (release keystore from secrets)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/release.keystore
+            {
+              echo "storeFile=release.keystore"
+              echo "storePassword=$ANDROID_STORE_PASSWORD"
+              echo "keyAlias=$ANDROID_KEY_ALIAS"
+              echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            } > android/key.properties
+            echo "Stable signing prepared (alias=$ANDROID_KEY_ALIAS)"
+          else
+            echo "No signing secret found; falling back to debug signing"
+          fi
+
       - name: Build APK (release, universal single package)
         # 只打一包 universal（app-release.apk）：手機直接裝、in-app 更新鏈也吃它。
         # split-per-abi 三包已砍（舊機型本來就沒人用，多包只會讓人裝錯）。
