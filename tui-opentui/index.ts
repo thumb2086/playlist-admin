@@ -41,7 +41,7 @@ const root = new BoxRenderable(renderer, {
   height: "100%",
   backgroundColor: BG,
 });
-renderer.add(root);
+renderer.root.add(root);
 
 function bar(height = 1, bg?: string) {
   const t = new TextRenderable(renderer, { content: "", fg: FG, backgroundColor: bg ?? BG });
@@ -94,6 +94,7 @@ root.add(inputBar);
 let sel = 0;
 let mode: "browse" | "search" = "browse";
 let renderedLogs = 0;
+const logNodes: any[] = [];
 let lastListSig = "";
 let lastDetailId = "";
 let lastStatusSig = "";
@@ -107,7 +108,7 @@ function colorFor(line: string): string {
 }
 
 function destroyChildren(box: BoxRenderable) {
-  for (const child of [...(box as any).children]) {
+  for (const child of [...box.getChildren()]) {
     try {
       box.remove(child);
     } catch {}
@@ -184,15 +185,22 @@ function renderDetail() {
 
 function appendLogs() {
   if (state.logs.length < renderedLogs) {
-    try {
-      logScroll.remove(...((logScroll as any).children ?? []));
-    } catch {}
+    for (const n of logNodes) {
+      try {
+        logScroll.remove(n);
+      } catch {}
+      try {
+        n.destroy?.();
+      } catch {}
+    }
+    logNodes.length = 0;
     renderedLogs = 0;
   }
   while (renderedLogs < state.logs.length) {
     const line = state.logs[renderedLogs++];
     const t = new TextRenderable(renderer, { content: line, fg: colorFor(line) });
     logScroll.add(t);
+    logNodes.push(t);
   }
   try {
     logScroll.scrollTo(Number.POSITIVE_INFINITY);
