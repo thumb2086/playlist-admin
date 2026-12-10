@@ -645,7 +645,7 @@ class _SidebarState extends State<_Sidebar> {
           ),
           const Divider(indent: 20, endIndent: 20),
           const SizedBox(height: 4),
-          ...List.generate(widget.items.length, (i) {
+          ...List.generate(widget.items.length - 1, (i) {
             final item = widget.items[i];
             final selected = !widget.detailOpen && i == widget.selectedIndex;
             return Container(
@@ -786,6 +786,56 @@ class _SidebarState extends State<_Sidebar> {
               );
             }),
           ),
+          // 設定固定在歌單庫下方（索引不變，只是顯示位置搬移）
+          Builder(builder: (_) {
+            final i = widget.items.length - 1;
+            final item = widget.items[i];
+            final selected = !widget.detailOpen && i == widget.selectedIndex;
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.accentDim : null,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => widget.onSelected(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected ? item.activeIcon : item.icon,
+                          color: selected ? AppColors.accent : AppColors.textMuted,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          item.label,
+                          style: TextStyle(
+                            color: selected ? AppColors.text : AppColors.textSecondary,
+                            fontSize: 12,
+                            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (selected)
+                          Container(
+                            width: 3, height: 16,
+                            decoration: const BoxDecoration(
+                              color: AppColors.accent,
+                              borderRadius: BorderRadius.all(Radius.circular(2)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
           if (_updateSvc.state == UpdateState.downloading)
             GestureDetector(
               onTap: () {
