@@ -99,8 +99,7 @@ Future<void> runCli(List<String> args) async {
   if (args.isEmpty) {
     print('''playlist-admin CLI
 Usage:
-  dart cli_main.dart pipeline                   Run full pipeline
-  dart cli_main.dart pipeline --step N          Run single step
+  dart cli_main.dart pipeline                   Run full pipeline（單步 --step 已停用）
   dart cli_main.dart podcast                    Run podcast pipeline
   dart cli_main.dart status                     Show status
   dart cli_main.dart play <歌曲名>               播放（本機庫優先，找不到走串流）
@@ -131,7 +130,14 @@ Usage:
 
   switch (cmd) {
     case 'pipeline':
-      final fromStep = _getFlag(args, '--step');
+      // 單步執行（--step）已停用：步驟之間有相依性（例如先抓取才能下載、
+      // 先下載才能建清單），單跑一步容易留下不一致的半成品狀態。
+      // 各步驟本身都是增量/可重跑，直接執行完整 pipeline 即可。
+      if (args.any((a) => a == '--step' || a.startsWith('--step='))) {
+        print('錯誤: pipeline 單步執行（--step）已停用。');
+        print('請直接執行 playlist-admin pipeline 跑完整流程（各步驟皆為增量、可重跑）。');
+        exit(1);
+      }
       final state = PipelineState();
       final orch = PipelineOrchestrator(
         config: cfg,
@@ -139,7 +145,7 @@ Usage:
         onProgress: (c, t, s) {},
         state: state,
       );
-      await orch.run(fromStep: fromStep);
+      await orch.run();
       break;
 
     case 'podcast':
@@ -359,7 +365,7 @@ Downloaded: ${cfg.lastUpdated.length}''');
       final limit = _getFlag(args, '--limit');
       print('批次下載全庫歌詞（LRCLib）→ 存 .lrc 到 lyrics/ 資料夾');
       if (limit > 0) print('限制: $limit 首');
-      final lyricsDir = Directory('${cfg.basePath}${Platform.pathSeparator}${cfg.lyricsFolderName ?? 'Lyrics'}');
+      final lyricsDir = Directory('${cfg.basePath}${Platform.pathSeparator}${cfg.lyricsFolderName}');
       if (!lyricsDir.existsSync()) lyricsDir.createSync(recursive: true);
 
       final libDir = Directory(cfg.libraryPath);

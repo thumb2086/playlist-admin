@@ -14,6 +14,7 @@ const HELP = `playlist-admin CLI
   Runs the same engine as the GUI app (shared Dart code).
 
 Usage:
+  playlist-admin                            開啟 OpenTUI 互動介面（無參數）
   playlist-admin -v | --version | version   Show CLI + GUI 版本，並檢查有沒有新版
   playlist-admin -h | --help | help         顯示這份說明
   playlist-admin update| upgrade             更新 CLI（npm）並提示 GUI 更新方式
@@ -21,7 +22,7 @@ Usage:
   playlist-admin doctor [--fast] [--verbose] [--no-stt]
                                             音訊庫健康檢查（覆蓋率/損毀/品質/語言/額度）
 
-  playlist-admin pipeline [--step N]     Run full pipeline (or from step N)
+  playlist-admin pipeline                  Run full pipeline（單步 --step 已停用）
   playlist-admin podcast                 Run podcast pipeline
   playlist-admin podcast add <name> <rssUrl>   Add podcast subscription
   playlist-admin podcast remove <name>   Remove podcast subscription
@@ -339,9 +340,22 @@ function cmdVersion() {
   }
 }
 
+/// 在 Windows 上跑 npm：npm 是 npm.cmd 批次檔，Node 直接 spawn 會被
+/// EINVAL 擋下（Sonar/CVE-2024-27980 後的行為），必須經 cmd.exe 轉發。
+/// 這裡的參數都是固定字串（install -g / view / version），沒有使用者輸入。
+function spawnNpm(args, opts = {}) {
+  if (process.platform === 'win32') {
+    return spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm', ...args], opts);
+  }
+  return spawnSync('npm', args, opts);
+}
+
 function runQuiet(cmd, cmdArgs) {
   try {
-    const r = spawnSync(cmd, cmdArgs, { encoding: 'utf8', windowsHide: true });
+    const r =
+      cmd === 'npm'
+        ? spawnNpm(cmdArgs, { encoding: 'utf8', windowsHide: true })
+        : spawnSync(cmd, cmdArgs, { encoding: 'utf8', windowsHide: true });
     return (r.stdout || '').trim().split('\n').pop();
   } catch {
     return null;
@@ -398,6 +412,12 @@ function runTui() {
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
+    // 無參數 + 真人終端機 → 直接開 OpenTUI；被管線/腳本呼叫（非 TTY）
+    // 則印 HELP，不要在非互動環境硬起 TUI。
+    if (process.stdin.isTTY && process.stdout.isTTY) {
+      runTui();
+      return;
+    }
     console.log(HELP);
     return;
   }
@@ -459,14 +479,21 @@ async function main() {
 /// 更新 CLI 與 GUI。
 function cmdUpdate() {
   console.log('更新 CLI (npm)...');
-  const r = spawnSync('npm', ['install', '-g', 'playlist-admin@latest'], {
+  const r = spawnNpm(['install', '-g', 'playlist-admin@latest'], {
     stdio: 'inherit',
     windowsHide: true,
   });
-  if (r.status !== 0) {
-    console.error('npm 更新失敗，試試用系統管理員權限重跑');
+  if (r.error) {
+    console.error(`啟動 npm 失敗: ${r.error.message}`);
+    console.error('也可以手動執行: npm install -g playlist-admin@latest');
     process.exit(1);
   }
+  if (r.status !== 0) {
+    console.error(`npm 更新失敗（exit ${r.status ?? '?'}），試試用系統管理員權限重跑`);
+    process.exit(1);
+  }
+  console.log('');
+  console.log('CLI 更新完成。重新開一個終端機後跑 playlist-admin -v 確認版本。');
   console.log('');
   console.log('更新 GUI...');
   console.log('GUI 是獨立安裝檔，請下載最新的 Setup 執行檔：');
