@@ -96,7 +96,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   child: Text(
                       WhatsNew.cleanReleaseNotes(widget.info.releaseNotes!)
                           .map((e) => e.startsWith('__H__')
-                              ? e.substring(4)
+                              ? e.substring(5)
                               : '• $e')
                           .join('\n'),
                       style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4)),

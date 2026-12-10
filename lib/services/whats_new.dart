@@ -240,7 +240,7 @@ class WhatsNew {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (t.startsWith('__H__'))
-                                Text(t.substring(4),
+                                Text(t.substring(5),
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold))
                               else
