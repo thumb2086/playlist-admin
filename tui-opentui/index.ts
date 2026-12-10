@@ -27,6 +27,12 @@ const BORDER = "#21262d";
 const BG = "#0b0f14";
 const PANEL = "#0d1117";
 
+// 非 TTY（管線/測試）不要建 renderer，否則會卡在事件迴圈不退出
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error("OpenTUI 需要互動式終端機（TTY）。請在終端機視窗執行 playlist-admin。");
+  process.exit(1);
+}
+
 const renderer: any = await createCliRenderer({ exitOnCtrlC: false });
 
 const root = new BoxRenderable(renderer, {

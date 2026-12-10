@@ -15,6 +15,7 @@ import '../services/playlist_parser.dart';
 import '../services/artwork_embedder.dart';
 import '../services/lufs_service.dart';
 import '../services/lyrics_service.dart';
+import '../plugins/providers/lyrics_provider.dart';
 import '../services/metadata_reader.dart';
 import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
@@ -633,7 +634,7 @@ class PipelineOrchestrator {
       return;
     }
     onLog('Downloading lyrics for library tracks...');
-    final lyricsDir = Directory('${config.basePath}${Platform.pathSeparator}${config.lyricsFolderName ?? "Lyrics"}');
+    final lyricsDir = Directory('${config.basePath}${Platform.pathSeparator}${config.lyricsFolderName}');
     if (!lyricsDir.existsSync()) lyricsDir.createSync(recursive: true);
 
     final libDir = Directory(config.libraryPath);
@@ -671,9 +672,11 @@ class PipelineOrchestrator {
       final stem = p.basenameWithoutExtension(file.path);
       // stem is already decoded via p.basenameWithoutExtension
       final lrcPath = '${lyricsDir.path}${Platform.pathSeparator}$stem.lrc';
+      // 純歌詞寫 .txt（不是假裝同步的 .lrc），存在任一即跳過
+      final txtPath = '${lyricsDir.path}${Platform.pathSeparator}$stem.txt';
 
       // Already exists? skip
-      if (File(lrcPath).existsSync()) {
+      if (File(lrcPath).existsSync() || File(txtPath).existsSync()) {
         skipped++;
         progress((i / files.length * 100).toDouble());
         continue;
@@ -699,7 +702,7 @@ class PipelineOrchestrator {
         final parts = stem.split(' - ');
         if (parts.length >= 2) {
           if (artist.isEmpty) artist = parts[0].trim();
-          if (track.isEmpty) track = parts[1].trim();
+          if (track.isEmpty) track = parts.sublist(1).join(' - ').trim();
         } else if (artist.isEmpty) {
           artist = stem;
           track = '';
@@ -717,13 +720,15 @@ class PipelineOrchestrator {
           await File(lrcPath).writeAsString(result.syncedLyrics!, flush: true);
           success++;
         } else if (result != null && result.hasPlain) {
-          await File(lrcPath).writeAsString(result.plainLyrics!, flush: true);
+          await File(txtPath).writeAsString(result.plainLyrics!, flush: true);
           success++;
         } else {
           // Fallback: try search API when direct fetch fails
           final searchResults = await LyricsService.instance.search('$artist $track', limit: 3);
-          if (searchResults.isNotEmpty) {
-            final best = searchResults.first;
+          // 評分取最佳候選，未達門檻不要盲取第一筆（live/remix 會誤配寫死）
+          final best = LyricsService.bestMatch(searchResults, artist, track,
+              album: album.isNotEmpty ? album : null);
+          if (best != null) {
             final searchResult = await LyricsService.instance.fetch(
               best.artist, best.track,
               album: best.album.isNotEmpty ? best.album : null,
@@ -733,7 +738,7 @@ class PipelineOrchestrator {
               await File(lrcPath).writeAsString(searchResult.syncedLyrics!, flush: true);
               success++;
             } else if (searchResult != null && searchResult.hasPlain) {
-              await File(lrcPath).writeAsString(searchResult.plainLyrics!, flush: true);
+              await File(txtPath).writeAsString(searchResult.plainLyrics!, flush: true);
               success++;
             } else {
               failed++;
@@ -761,16 +766,25 @@ class PipelineOrchestrator {
       progress((i / files.length * 100).toDouble());
     }
 
-    // 重試：429 冷卻（預設 60s）後再跑一次，只跑沒拿到歌詞的那批
+    // 重試：等到 LRCLib 實際冷卻結束（不是寫死 60s）再跑，只跑沒拿到歌詞的那批
     if (retry.isNotEmpty) {
-      onLog('等待 60s 讓 LRCLib 冷卻，重試 ${retry.length} 首…');
-      await Future.delayed(const Duration(seconds: 60));
+      var waitSec = 60;
+      final blockedUntil = LrclibLyricsProvider.blockedUntil;
+      if (blockedUntil != null) {
+        waitSec =
+            blockedUntil.difference(DateTime.now()).inSeconds + 2;
+        if (waitSec < 5) waitSec = 5;
+        if (waitSec > 180) waitSec = 180;
+      }
+      onLog('等待 ${waitSec}s 讓 LRCLib 冷卻，重試 ${retry.length} 首…');
+      await Future.delayed(Duration(seconds: waitSec));
       var recovered = 0;
       for (final path in retry) {
         if (state.isCancelled) return;
         final stem0 = p.basenameWithoutExtension(path);
         final lrc0 = '${lyricsDir.path}${Platform.pathSeparator}$stem0.lrc';
-        if (File(lrc0).existsSync()) { recovered++; continue; }
+        final txt0 = '${lyricsDir.path}${Platform.pathSeparator}$stem0.txt';
+        if (File(lrc0).existsSync() || File(txt0).existsSync()) { recovered++; continue; }
         String a = '', t = '';
         try {
           final meta = await MetadataReader.read(path);
@@ -779,18 +793,18 @@ class PipelineOrchestrator {
         } catch (_) {}
         if (a.isEmpty || t.isEmpty) {
           final parts = stem0.split(' - ');
-          if (parts.length >= 2) { a = a.isEmpty ? parts[0].trim() : a; t = t.isEmpty ? parts[1].trim() : t; }
+          if (parts.length >= 2) { a = a.isEmpty ? parts[0].trim() : a; t = t.isEmpty ? parts.sublist(1).join(' - ').trim() : t; }
         }
         if (a.isEmpty || t.isEmpty) continue;
         try {
           final r = await LyricsService.instance
-              .fetch(a, t)
+              .fetch(a, t, bypassNegativeCache: true)
               .timeout(const Duration(seconds: 15));
           if (r != null && r.hasSynced) {
             await File(lrc0).writeAsString(r.syncedLyrics!, flush: true);
             recovered++; success++; failed--;
           } else if (r != null && r.hasPlain) {
-            await File(lrc0).writeAsString(r.plainLyrics!, flush: true);
+            await File(txt0).writeAsString(r.plainLyrics!, flush: true);
             recovered++; success++; failed--;
           }
         } catch (_) {}

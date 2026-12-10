@@ -439,6 +439,18 @@ class PlayerController {
     }
   }
 
+  /// 目前本機檔案對應的 .lrc 路徑（歌詞服務先讀它，抓到再回寫）。
+  String? _localLyricsPath() {
+    final cp = currentPlayingPath;
+    if (cp == null) return null;
+    final stem = cp
+        .split(RegExp(r'[\\/]'))
+        .last
+        .replaceAll(RegExp(r'\.\w+$'), '');
+    if (stem.isEmpty) return null;
+    return '${ConfigService.instance.config.lyricsPath}${Platform.pathSeparator}$stem.lrc';
+  }
+
   /// 歌詞預熱（設定「播放時預取歌詞」開才做）：開歌同時背景抓歌詞進快取，
   /// 打開歌詞頁直接顯示，不用等。Podcast 單集不抓（LRCLib 沒有 podcast）。
   /// LRCLib 有內建記憶體快取（200 首 LRU），重複開歌不重打。
@@ -452,7 +464,13 @@ class PlayerController {
     final artist = _artist.trim();
     final title = _title.trim();
     if (artist.isEmpty || title.isEmpty) return;
-    LyricsService.instance.fetch(artist, title).catchError((_) => null);
+    LyricsService.instance
+        .fetch(artist, title,
+            album: _album.isNotEmpty ? _album : null,
+            durationSec: _duration.inSeconds > 0 ? _duration.inSeconds : null,
+            interactive: true,
+            localLrcPath: _localLyricsPath())
+        .catchError((_) => null);
   }
 
   /// Smart play: local file if path exists, otherwise search music library, then stream.
@@ -1370,13 +1388,14 @@ class PlayerController {
 
   String _titleFromPath(String path) {
     final stem = File(path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-    if (stem.contains(' - ')) return stem.split(' - ').first.trim();
+    // 檔名慣例是「Artist - Title」（與 pipeline 一致），標題取第一段之後
+    if (stem.contains(' - ')) return stem.split(' - ').sublist(1).join(' - ').trim();
     return stem;
   }
 
   String _artistFromPath(String path) {
     final stem = File(path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-    if (stem.contains(' - ')) return stem.split(' - ').sublist(1).join(' - ').trim();
+    if (stem.contains(' - ')) return stem.split(' - ').first.trim();
     return '';
   }
 

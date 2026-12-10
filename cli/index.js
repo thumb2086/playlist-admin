@@ -367,6 +367,11 @@ function runQuiet(cmd, cmdArgs) {
 /// 1) 包內編譯好的 standalone exe（npm i -g 就有，CI 在 publish 前用 bun --compile 產出）
 /// 2) 開發樹 fallback：bun run tui-opentui/index.ts
 function runTui() {
+  // 非 TTY（管線/腳本/測試）不要硬起 TUI：renderer 會卡在事件迴圈不退出。
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error('TUI 需要互動式終端機。請在終端機視窗直接執行，或用 playlist-admin --help 看指令清單。');
+    process.exit(1);
+  }
   const root = packageRoot();
   const candidates = [
     process.env.PA_TUI_EXE,

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../services/lyrics_service.dart';
+import '../../version.dart';
 import 'lyrics_provider.dart';
 
 /// Lyrics.ovh 歌詞供應商（第二來源，非中國服務）。
@@ -30,15 +31,16 @@ class LyricsOvhProvider implements LyricsProvider {
 
   @override
   Future<LyricsResult?> fetch(String artist, String track,
-      {String? album, int? durationSec}) async {
+      {String? album, int? durationSec, bool interactive = false}) async {
     final a = artist.trim();
     final t = track.trim();
     if (a.isEmpty || t.isEmpty) return null;
     try {
       final uri = Uri.parse('$_base/${Uri.encodeComponent(a)}/${Uri.encodeComponent(t)}');
-      final resp = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 12));
+      final resp = await http.get(uri, headers: {
+        'Accept': 'application/json',
+        'User-Agent': 'playlist-admin/$appVersion',
+      }).timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       final lyrics = (data['lyrics'] as String?)?.trim() ?? '';
