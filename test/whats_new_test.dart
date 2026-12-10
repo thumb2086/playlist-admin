@@ -1,49 +1,38 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playlist_admin/services/whats_new.dart';
 
-/// 更新說明只跳一次的邏輯。
-///
-/// 2026-10-16 一天發了 20 個版本，如果每次啟動都跳（或都不跳）都沒有意義，
-/// 所以這裡把「只在版本變新時跳一次」釘死。
 void main() {
-  group('WhatsNew 顯示條件', () {
-    setUp(() {
-      final f = File(
-          '${Directory.systemTemp.path}\\whats_new_test_store.json');
-      if (f.existsSync()) f.deleteSync();
+  group('cleanReleaseNotes', () {
+    test('CI 產出的更新內容格式轉成條列', () {
+      const body = '## 更新內容\n\n### 新增\n* 歌單封面同步\n\n'
+          '### 修正\n* Gradle 簽名段落補上 import\n';
+      expect(WhatsNew.cleanReleaseNotes(body), [
+        '__H__更新內容',
+        '__H__新增',
+        '歌單封面同步',
+        '__H__修正',
+        'Gradle 簽名段落補上 import',
+      ]);
     });
 
-    test('開發版（-dev）不跳', () {
-      // 目前 build 是 -dev → 應該回 null
-      expect(WhatsNew.pendingNotes(), isNull,
-          reason: '開發版不該跳更新說明');
+    test('GitHub 自動產生格式去掉 attribution 與貢獻者段', () {
+      const body = "## What's Changed\n"
+          '* feat(sync): 拉封面 by @thumb2086 in '
+          'https://github.com/thumb2086/playlist-admin/commit/abc123\n'
+          '* fix(cli): 修版本比對 by @thumb2086 in #42\n'
+          '## New Contributors\n'
+          '* @someone made their first contribution in #7\n'
+          '**Full Changelog**: '
+          'https://github.com/thumb2086/playlist-admin/compare/v1...v2\n';
+      expect(WhatsNew.cleanReleaseNotes(body), [
+        'feat(sync): 拉封面',
+        'fix(cli): 修版本比對',
+      ]);
     });
 
-    test('notes 涵蓋的版本都有非空內容', () {
-      for (final e in WhatsNew.notes.entries) {
-        expect(e.value, isNotEmpty, reason: '${e.key} 的說明是空的');
-        for (final line in e.value) {
-          expect(line.trim(), isNotEmpty);
-        }
-      }
-    });
-
-    test('版本鍵格式正確（純數字 x.y.z）', () {
-      for (final k in WhatsNew.notes.keys) {
-        expect(RegExp(r'^\d+\.\d+\.\d+$').hasMatch(k), isTrue,
-            reason: '版本鍵應為 x.y.z，實際 $k');
-      }
-    });
-
-    test('每個版本的第一條是標題（__H__ 前綴）', () {
-      for (final e in WhatsNew.notes.entries) {
-        final first = e.value.first;
-        // 第一條必須是粗體標題（__H__ 前綴），否則顯示層級不明
-        expect(first.startsWith('__H__'), isTrue,
-            reason: '${e.key} 第一條應為 __H__ 標題');
-      }
+    test('空內文回空清單', () {
+      expect(WhatsNew.cleanReleaseNotes(''), isEmpty);
+      expect(WhatsNew.cleanReleaseNotes('  \n\n '), isEmpty);
     });
   });
 }

@@ -23,6 +23,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # rag/ 是唯一真相來源：release 打包的是 assets/tools/rag/，
       # 每次 build 前強制同步，歷史分叉不再發生。
@@ -102,6 +104,10 @@ jobs:
             echo "No signing secret found; falling back to debug signing"
           fi
 
+      - name: Require release-notes block in tagged commit (blocks if missing)
+        if: github.ref_type == 'tag'
+        run: python tools/gen_release_notes.py --out release_notes.md
+
       - name: Build APK (release, universal single package)
         # 只打一包 universal（app-release.apk）：手機直接裝、in-app 更新鏈也吃它。
         # split-per-abi 三包已砍（舊機型本來就沒人用，多包只會讓人裝錯）。
@@ -120,6 +126,10 @@ jobs:
         with:
           name: "playlist-admin v${{ env.APP_VERSION }}"
           prerelease: ${{ env.PRERELEASE }}
+          # 更新說明：建置前已從 tagged commit 擷取「更新說明」區塊產出
+          # release_notes.md，缺區塊時該步會失敗阻擋發行；
+          # App 更新後抓這份 body 跳出說明，不用手動再附一次。
+          body_path: release_notes.md
           files: build/app/outputs/flutter-apk/*.apk
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -135,6 +145,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # rag/ 是唯一真相來源：release 打包的是 assets/tools/rag/，
       # 每次 build 前強制同步，歷史分叉不再發生。
@@ -183,6 +195,10 @@ jobs:
         if: github.ref_type != 'tag'
         run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
 
+      - name: Require release-notes block in tagged commit (blocks if missing)
+        if: github.ref_type == 'tag'
+        run: python tools/gen_release_notes.py --out release_notes.md
+
       - name: Build Windows
         if: github.ref_type == 'tag'
         run: flutter build windows --release --dart-define=APP_VERSION=$env:APP_VERSION
@@ -212,6 +228,7 @@ jobs:
         with:
           name: "playlist-admin v${{ env.APP_VERSION }}"
           prerelease: ${{ env.PRERELEASE }}
+          body_path: release_notes.md
           files: installer\playlist-admin-Setup-*.exe
         env:
           GITHUB_TOKEN: ${{ github.token }}

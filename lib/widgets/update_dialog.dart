@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/i18n.dart';
 import '../services/update_service.dart';
+import '../services/whats_new.dart';
 import '../services/version_checker.dart';
 import 'dark_theme.dart';
 
@@ -92,7 +93,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 height: 120, padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)),
                 child: SingleChildScrollView(
-                  child: Text(widget.info.releaseNotes!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4)),
+                  child: Text(
+                      WhatsNew.cleanReleaseNotes(widget.info.releaseNotes!)
+                          .map((e) => e.startsWith('__H__')
+                              ? e.substring(4)
+                              : '• $e')
+                          .join('\n'),
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4)),
                 ),
               ),
             ],

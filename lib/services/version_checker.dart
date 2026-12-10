@@ -71,6 +71,29 @@ class VersionChecker {
     ConfigService.instance.save();
   }
 
+  /// 依 tag 抓單一 Release 的說明內文（更新後跳出說明用）。
+  /// 抓不到（離線、尚無 Release、HTTP 非 200）回 null，由呼叫端決定稍後再試。
+  static Future<String?> fetchReleaseBody(String tag) async {
+    try {
+      final token = ConfigService.instance.config.githubToken;
+      final headers = <String, String>{'User-Agent': 'playlist-admin/2.0'};
+      if (token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
+      final resp = await http
+          .get(
+            Uri.parse(
+                'https://api.github.com/repos/$_owner/$_repo/releases/tags/$tag'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) return null;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final body = (data['body'] as String?)?.trim() ?? '';
+      return body.isEmpty ? null : body;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<VersionInfo> checkForUpdate() async {
     try {
       final token = ConfigService.instance.config.githubToken;

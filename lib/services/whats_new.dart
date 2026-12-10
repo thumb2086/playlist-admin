@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../version.dart';
 import 'config_service.dart';
+import 'version_checker.dart';
 
 /// 首次啟動新版本時顯示一次「這次更新了什麼」。
 ///
@@ -14,6 +15,11 @@ import 'config_service.dart';
 ///
 /// 每個版本只跳一次：把看過的版本號記在 cache/whats_new.json，
 /// 下次啟動若版本相同就不再跳。
+///
+/// 說明來源（依序）：程式內建 [notes]（舊版本手寫）→ GitHub Release
+/// body（CI 從 tagged commit 的「更新說明」區塊擷取，缺區塊就阻擋發行，
+/// 所以 Release body 必然有內容，不用另外手動附一次）。
+/// 抓不到說明時記下「已嘗試」時間，24 小時內不重抓，避免每次啟動都打 API。
 class WhatsNew {
   WhatsNew._();
 
@@ -73,46 +79,89 @@ class WhatsNew {
     return File('${dir.path}whats_new.json');
   }
 
-  /// 讀出上次看過的版本號（沒有則回 null）。
-  static String? _lastSeen() {
+  static Map<String, dynamic> _readStore() {
     try {
       final f = _store;
-      if (!f.existsSync()) return null;
-      final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
-      return j['last_seen'] as String?;
+      if (!f.existsSync()) return {};
+      return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
     } catch (_) {
-      return null;
+      return {};
     }
   }
 
-  static void _markSeen(String v) {
+  static void _writeStore(Map<String, dynamic> j) {
     try {
-      _store.writeAsStringSync(jsonEncode({'last_seen': v, 'at': DateTime.now().toIso8601String()}));
+      _store.writeAsStringSync(jsonEncode(j));
     } catch (_) {}
   }
 
-  /// 判斷要不要顯示，並順便記錄「已看過」。
-  ///
-  /// 規則：
-  /// - 版本必須比上次看過的新（字串比大小寫無關的數字序）
-  /// - 該版本要有 [notes] 才有東西可顯示
-  /// - 開發版（-dev）不跳，避免自己改一版就被提醒
-  static String? pendingNotes() {
-    final cur = _current;
-    if (cur.contains('-dev')) return null;
+  /// 讀出上次看過的版本號（沒有則回 null）。
+  static String? _lastSeen() => _readStore()['last_seen'] as String?;
 
-    final notesForCur = notes[cur];
-    if (notesForCur == null || notesForCur.isEmpty) {
-      // 沒有更新說明也要記錄，否則每次啟動都會重新比對舊版本
-      final last = _lastSeen();
-      if (last == null || _cmp(cur, last) > 0) _markSeen(cur);
-      return null;
+  static void _markSeen(String v) {
+    final j = _readStore();
+    j['last_seen'] = v;
+    j['at'] = DateTime.now().toIso8601String();
+    _writeStore(j);
+  }
+
+  /// 這個版本 24 小時內已經抓過說明了嗎（抓不到時避免每次啟動重抓）。
+  static bool _checkedRecently(String v) {
+    final j = _readStore();
+    if (j['checked_version'] != v) return false;
+    final at = DateTime.tryParse(j['checked_at'] as String? ?? '');
+    if (at == null) return false;
+    return DateTime.now().difference(at) < const Duration(hours: 24);
+  }
+
+  static void _markChecked(String v) {
+    final j = _readStore();
+    j['checked_version'] = v;
+    j['checked_at'] = DateTime.now().toIso8601String();
+    _writeStore(j);
+  }
+
+  /// 把 GitHub Release body（Markdown）清成對話框可顯示的條列。
+  /// 標題回 `__H__` 前綴（與內建 notes 同慣例）；`* 項目 by @user in URL`
+  /// 這類自動產生格式會去掉尾巴的 attribution 與連結，只留內容文字。
+  static List<String> cleanReleaseNotes(String body) {
+    final out = <String>[];
+    var skipSection = false;
+    final headingRe = RegExp(r'^#{1,6}\s+(.*)$');
+    final bulletRe = RegExp(r'^[-*+]\s+(.*)$');
+    for (final raw in body.split('\n')) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (RegExp(r'^(-{3,}|\*{3,}|_{3,})$').hasMatch(line)) continue;
+      if (line.startsWith('**Full Changelog**')) continue;
+      final h = headingRe.firstMatch(line);
+      if (h != null) {
+        final title = h.group(1)!.replaceAll('**', '').trim();
+        final lower = title.toLowerCase();
+        if (lower.contains("what's changed")) {
+          skipSection = false;
+          continue;
+        }
+        if (lower.contains('new contributors')) {
+          skipSection = true;
+          continue;
+        }
+        skipSection = false;
+        out.add('__H__$title');
+        continue;
+      }
+      if (skipSection) continue;
+      final b = bulletRe.firstMatch(line);
+      var text = (b != null ? b.group(1)! : line).trim();
+      text = text.replaceAll(RegExp(r'\s+by\s+@[\w-]+(?:\s+in\s+.*)?$'), '');
+      text = text.replaceAll(RegExp(r'\s+in\s+https?://\S+.*$'), '');
+      text = text.replaceAll(RegExp(r'\s+in\s+#\d+.*$'), '');
+      text = text.replaceAll('**', '').replaceAll('`', '').trim();
+      if (text.isEmpty) continue;
+      out.add(text);
+      if (out.length >= 40) break;
     }
-
-    final last = _lastSeen();
-    if (last != null && _cmp(cur, last) <= 0) return null;
-    _markSeen(cur);
-    return cur;
+    return out;
   }
 
   /// 純數字序比較（忽略非數字前綴，例如 v2.15.72）。
@@ -137,9 +186,32 @@ class WhatsNew {
 
   /// 顯示更新說明對話框。
   static Future<void> show(BuildContext context) async {
-    final version = pendingNotes();
-    if (version == null) return;
-    final items = notes[version] ?? const <String>[];
+    final cur = _current;
+    if (cur.contains('-dev')) return;
+    final last = _lastSeen();
+    if (last != null && _cmp(cur, last) <= 0) return;
+
+    final bundled = notes[cur];
+    if (bundled != null && bundled.isNotEmpty) {
+      _markSeen(cur);
+      await _showDialog(context, cur, bundled);
+      return;
+    }
+
+    // 沒有內建說明 → 抓 CI 自動產生的 Release body（依 tag）
+    if (_checkedRecently(cur)) return;
+    final body = await VersionChecker.fetchReleaseBody('v$cur');
+    _markChecked(cur);
+    final items =
+        body == null ? const <String>[] : cleanReleaseNotes(body);
+    if (items.isEmpty) return;
+    _markSeen(cur);
+    if (!context.mounted) return;
+    await _showDialog(context, cur, items);
+  }
+
+  static Future<void> _showDialog(
+      BuildContext context, String version, List<String> items) async {
 
     await showDialog<void>(
       context: context,
