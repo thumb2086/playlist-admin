@@ -331,7 +331,8 @@ function cmdVersion() {
   const gv = guiVersion(exe);
   console.log(`CLI ${cli}`);
   console.log(gv ? `GUI ${gv}  (${exe})` : 'GUI （找不到安裝中的 GUI）');
-  if (gv && !gv.startsWith('(') && gv !== cli) {
+  const gvClean = gv ? gv.replace(/^v/, '') : gv;
+  if (gvClean && !gvClean.startsWith('(') && gvClean !== cli) {
     console.log('⚠️  CLI 與 GUI 版本不一致 → 先更新 GUI 再用 CLI');
   }
   const latest = runQuiet('npm', ['view', 'playlist-admin', 'version']);
