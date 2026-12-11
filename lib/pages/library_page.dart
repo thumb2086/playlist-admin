@@ -357,13 +357,18 @@ class LibraryPageState extends State<LibraryPage> {
         children: [
           // URL input
           Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
+            // 手機版：不畫桌面那個大空框，只留右側兩個圖示鈕。
+            padding: isMobile ? EdgeInsets.zero : const EdgeInsets.all(16),
+            decoration: isMobile
+                ? null
+                : BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
             child: Row(
+              mainAxisAlignment:
+                  isMobile ? MainAxisAlignment.end : MainAxisAlignment.start,
               children: [
                 if (!isMobile) Expanded(
                   child: TextField(
@@ -377,9 +382,9 @@ class LibraryPageState extends State<LibraryPage> {
                     onSubmitted: (_) => _addUrl(),
                   ),
                 ),
-                const SizedBox(width: 10),
+                if (!isMobile) const SizedBox(width: 10),
                 if (!isMobile) _GradientBtn(t('library.add_btn'), Icons.add, _addUrl),
-                const SizedBox(width: 8),
+                if (!isMobile) const SizedBox(width: 8),
                 if (!isMobile) IconButton(
                   onPressed: () => MainShell.showDetail(const SpotifyLibraryPage()),
                   icon: const Icon(Icons.spa_rounded),
@@ -468,15 +473,23 @@ class LibraryPageState extends State<LibraryPage> {
                     onRefresh: () => _refresh(cleanOrphans: true),
                     child: GridView.builder(
                       padding: const EdgeInsets.only(bottom: 24),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 240,
-                        mainAxisExtent: 190,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
-                      ),
+                      gridDelegate: isMobile
+                          ? const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
+                              childAspectRatio: 0.9,
+                            )
+                          : const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 240,
+                              mainAxisExtent: 190,
+                              crossAxisSpacing: 14,
+                              mainAxisSpacing: 14,
+                            ),
                       itemCount: playlists.length,
                       itemBuilder: (ctx, i) => _PlaylistCard(
                         playlist: playlists[i],
+                        isMobile: isMobile,
                         coverUrl: _covers[playlists[i].url],
                         stats: _stats[playlists[i].name],
                         onTap: () => _openPlaylist(playlists[i].name),
@@ -507,7 +520,10 @@ class LibraryPageState extends State<LibraryPage> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(children: [
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(children: [
         _Chip(Icons.playlist_play, '${playlists.length}', t('library.stats_playlists')),
         const SizedBox(width: 20),
         _Chip(Icons.music_note, '$totalTracks', t('library.stats_songs')),
@@ -517,7 +533,8 @@ class LibraryPageState extends State<LibraryPage> {
           const SizedBox(width: 20),
           _Chip(Icons.trending_up, totalTracks > 0 ? '${(totalMatched / totalTracks * 100).toStringAsFixed(0)}%' : '0%', t('library.stats_completion')),
         ],
-      ]),
+        ]),
+      ),
     );
   }
 }
@@ -538,8 +555,8 @@ class _Chip extends StatelessWidget {
 class _PlStats { final int total; final int matched; _PlStats(this.total, this.matched); }
 
 class _PlaylistCard extends StatelessWidget {
-  final PlaylistConfig playlist; final _PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap; final String? coverUrl;
-  const _PlaylistCard({required this.playlist, this.stats, this.coverUrl, required this.onRemove, required this.onTap});
+  final PlaylistConfig playlist; final _PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap; final String? coverUrl; final bool isMobile;
+  const _PlaylistCard({required this.playlist, this.stats, this.coverUrl, required this.onRemove, required this.onTap, this.isMobile = false});
 
   @override
   Widget build(BuildContext context) {
@@ -547,6 +564,111 @@ class _PlaylistCard extends StatelessWidget {
     final matched = stats?.matched ?? 0;
     final pct = total > 0 ? matched / total : 0.0;
     final full = total > 0 && matched >= total;
+
+    if (isMobile) {
+      // 手機卡：大封面橫幅 + 標題 + 進度（桌面管理用的標籤/× 不出現）。
+      return Container(
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color: full
+                  ? AppColors.accent.withValues(alpha: 0.3)
+                  : AppColors.border),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(14)),
+                  child: SizedBox(
+                    height: 104,
+                    child: CachedCover(
+                      url: coverUrl,
+                      filePath:
+                          SyncClient.localPlaylistCoverPath(playlist.name),
+                      width: double.infinity,
+                      height: 104,
+                      radius: 0,
+                      label: playlist.name,
+                      icon: Icons.playlist_play_rounded,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(playlist.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 13)),
+                        const SizedBox(height: 6),
+                        if (total > 0) ...[
+                          Row(children: [
+                            Text('$matched/$total ${t('library.stats_songs')}',
+                                style: const TextStyle(
+                                    color: AppColors.textMuted, fontSize: 11)),
+                            const Spacer(),
+                            Text('${(pct * 100).toStringAsFixed(0)}%',
+                                style: TextStyle(
+                                    color: full
+                                        ? AppColors.accent
+                                        : AppColors.textMuted,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600)),
+                          ]),
+                          const SizedBox(height: 6),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: pct),
+                            duration: const Duration(milliseconds: 800),
+                            curve: Curves.easeOutCubic,
+                            builder: (ctx, v, _) => ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: LinearProgressIndicator(
+                                value: v,
+                                backgroundColor: AppColors.surfaceLight,
+                                valueColor: AlwaysStoppedAnimation(
+                                    full
+                                        ? AppColors.accent
+                                        : AppColors.textMuted
+                                            .withValues(alpha: 0.4)),
+                                minHeight: 5,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          Row(children: [
+                            Icon(Icons.cloud_download_outlined,
+                                size: 12,
+                                color: AppColors.textMuted
+                                    .withValues(alpha: 0.5)),
+                            const SizedBox(width: 4),
+                            Text('尚未同步',
+                                style: TextStyle(
+                                    color: AppColors.textMuted
+                                        .withValues(alpha: 0.5),
+                                    fontSize: 11)),
+                          ]),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(

@@ -53,6 +53,10 @@ class MetadataReader {
     }
   }
 
+  /// 只抽嵌入圖（不跑 ffprobe）：同步單曲封面小批量時用，省一次程序呼叫。
+  static Future<Uint8List?> extractArtwork(String filePath) =>
+      _extractArtwork(filePath);
+
   static Future<Uint8List?> _extractArtwork(String filePath) async {
     try {
       final result = await ProcessRunner.run('ffmpeg', [

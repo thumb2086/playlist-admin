@@ -89,10 +89,10 @@ void main() async {
   }
 
   WidgetsFlutterBinding.ensureInitialized();
-  // 手機版沉浸模式：系統狀態列與手勢列自動隱藏，從邊緣滑出才暫時顯示
-  //（immersiveSticky），桌面版不套用。
+  // 手機版沉浸模式：狀態列與手勢列（含白色 pill）都藏，從邊緣往內滑
+  // 才暫時顯示（immersive，sticky 在部分機型會留手勢線），桌面版不套用。
   if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
   }
   // Android 系統媒體控制面板（通知欄/鎖屏）：接上 audio_service。
   await MediaSessionService.init();

@@ -194,6 +194,8 @@ class _SearchPageState extends State<SearchPage> {
             controller: _searchCtrl,
             decoration: const InputDecoration(
               hintText: '搜尋歌單、歌曲…',
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
               border: InputBorder.none,
               icon: Icon(Icons.search_rounded,
                   color: AppColors.textMuted, size: 18),
@@ -373,6 +375,8 @@ class _SearchPageState extends State<SearchPage> {
                   autofocus: false,
                   decoration: const InputDecoration(
                     hintText: '搜尋歌曲、藝人、專輯…',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 10),
                     border: InputBorder.none,
                     icon: Icon(Icons.search_rounded,
                         color: AppColors.textMuted, size: 18),

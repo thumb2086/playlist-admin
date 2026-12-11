@@ -259,13 +259,23 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   /// 補單曲封面：本地還沒有圖檔的 stem 才打端點（404 會留空標記不再重打）。
+  /// 4 路並行（伺服器端每首要抽圖，逐首等會太久），過程顯示進度。
   Future<int> _backfillTrackCovers(SyncHost h, List<String> stems) async {
     var added = 0;
-    for (final stem in stems) {
+    var processed = 0;
+    for (var i = 0; i < stems.length; i += 4) {
       if (!mounted) break;
-      final local = SyncClient.localTrackCoverPath(stem);
-      if (local != null && File(local).existsSync()) continue;
-      if (await SyncClient.downloadTrackCover(h, stem)) added++;
+      final batch = stems.skip(i).take(4).toList();
+      final results = await Future.wait(batch.map((stem) async {
+        final local = SyncClient.localTrackCoverPath(stem);
+        if (local != null && File(local).existsSync()) return false;
+        return SyncClient.downloadTrackCover(h, stem);
+      }));
+      added += results.where((e) => e).length;
+      processed += batch.length;
+      if (processed < stems.length) {
+        _say('補單曲封面中… $processed/${stems.length}');
+      }
     }
     return added;
   }

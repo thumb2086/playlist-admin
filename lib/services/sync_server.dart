@@ -282,6 +282,35 @@ class SyncServer {
 
   final Map<String, List<int>> _trackCoverBytesCache = {};
 
+  Map<String, String>? _trackPathByStem;
+  DateTime? _trackPathByStemAt;
+
+  /// stem -> 檔案路徑索引（快取 60 秒）：避免每首歌都重掃整個音樂庫。
+  Future<Map<String, String>> _trackPathIndex() async {
+    final hit = _trackPathByStem;
+    final at = _trackPathByStemAt;
+    if (hit != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 1)) {
+      return hit;
+    }
+    final out = <String, String>{};
+    try {
+      final dir = _musicDir();
+      if (await dir.exists()) {
+        await for (final f
+            in dir.list(recursive: true, followLinks: false)) {
+          if (f is File && isAudioFile(f.path)) {
+            out[_stemOfPath(f.path).toLowerCase()] = f.path;
+          }
+        }
+      }
+    } catch (_) {}
+    _trackPathByStem = out;
+    _trackPathByStemAt = DateTime.now();
+    return out;
+  }
+
   Directory _trackCoverCacheDir() => Directory(
       '${ConfigService.instance.config.cachePath}${Platform.pathSeparator}track_covers');
 
@@ -310,23 +339,15 @@ class SyncServer {
   /// 檔名拆解時兩種順序都試（Artist - Title / Title - Artist 都有）。
   Future<List<int>?> _resolveTrackCoverBytes(String safeStem) async {
     final want = safeStem.toLowerCase();
-    String? foundPath;
-    try {
-      final dir = _musicDir();
-      if (await dir.exists()) {
-        await for (final f
-            in dir.list(recursive: true, followLinks: false)) {
-          if (f is File &&
-              isAudioFile(f.path) &&
-              _stemOfPath(f.path).toLowerCase() == want) {
-            foundPath = f.path;
-            break;
-          }
-        }
-      }
-    } catch (_) {}
+    final index = await _trackPathIndex();
+    final foundPath = index[want];
     if (foundPath == null) return null;
 
+    // 先直接抽嵌入圖（省一次 ffprobe）；沒有才讀標籤走搜圖備援。
+    try {
+      final art = await MetadataReader.extractArtwork(foundPath);
+      if (art != null && art.isNotEmpty) return art;
+    } catch (_) {}
     var meta = TrackMetadata();
     try {
       meta = await MetadataReader.read(foundPath);
