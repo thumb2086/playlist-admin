@@ -68,7 +68,7 @@ class _LyricsPageState extends State<LyricsPage> {
     return '${ConfigService.instance.config.lyricsPath}${Platform.pathSeparator}$stem.lrc';
   }
 
-  Future<void> _fetchLyrics() async {
+  Future<void> _fetchLyrics({bool retry = false}) async {
     if (mounted && !_loading) setState(() => _loading = true);
     try {
       final result = await LyricsService.instance.fetch(
@@ -77,6 +77,7 @@ class _LyricsPageState extends State<LyricsPage> {
         durationSec: widget.durationSec,
         interactive: true,
         localLrcPath: _localLyricsPath(),
+        bypassNegativeCache: retry,
       ).timeout(const Duration(seconds: 20));
       if (!mounted) return;
       setState(() {
@@ -137,10 +138,15 @@ class _LyricsPageState extends State<LyricsPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const ColoredBox(
+        color: AppColors.bg,
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     if (_result == null || !_result!.hasAny) {
-      return Center(
+      return ColoredBox(
+        color: AppColors.bg,
+        child: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -150,17 +156,20 @@ class _LyricsPageState extends State<LyricsPage> {
                 style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _fetchLyrics,
+              onPressed: () => _fetchLyrics(retry: true),
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('重試'),
             ),
           ]),
         ),
+      ),
       );
     }
 
     final showSynced = _showSynced && _result!.hasSynced;
-    return Column(
+    return ColoredBox(
+      color: AppColors.bg,
+      child: Column(
       children: [
         // 標題列（取代 AppBar）
         Container(
@@ -242,6 +251,7 @@ class _LyricsPageState extends State<LyricsPage> {
           child: showSynced ? _buildSyncedList() : _buildPlainView(),
         ),
       ],
+      ),
     );
   }
 

@@ -154,6 +154,36 @@ class LyricsService {
         }
       } catch (_) {}
     }
+
+    // 精確查詢落空時走搜尋備援：藝人名變體（如 Ocean Bomb）要靠它；
+    // 搜尋後以評分挑最佳候選，再用候選欄位向 LRCLib 重查一次。
+    try {
+      final results = await search('$artist $track');
+      final best = bestMatch(results, artist, track,
+          durationSec: durationSec, album: album);
+      if (best != null) {
+        final r = await LrclibLyricsProvider().fetch(best.artist, best.track,
+            album: best.album.isNotEmpty ? best.album : album,
+            durationSec: best.durationSec > 0 ? best.durationSec : durationSec,
+            interactive: interactive);
+        if (r != null && r.hasAny) {
+          _missAt.remove(key);
+          _cachePut(key, r);
+          if (r.hasSynced && lp != null) {
+            try {
+              final f = File(lp);
+              if (!await f.exists()) {
+                await f.parent.create(recursive: true);
+                await f.writeAsString(r.syncedLyrics!, flush: true);
+              }
+            } catch (_) {}
+          }
+          _log.i('Lyrics via lrclib-search: $artist - $track');
+          return r;
+        }
+      }
+    } catch (_) {}
+
     _missAt[key] = DateTime.now();
     return null;
   }
