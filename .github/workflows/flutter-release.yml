@@ -120,19 +120,8 @@ jobs:
           name: playlist-admin-apk-${{ env.CHANNEL }}
           path: build/app/outputs/flutter-apk/*.apk
 
-      - name: Attach APK to GitHub Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          name: "playlist-admin v${{ env.APP_VERSION }}"
-          prerelease: ${{ env.PRERELEASE }}
-          # 更新說明：建置前已從 tagged commit 擷取「更新說明」區塊產出
-          # release_notes.md，缺區塊時該步會失敗阻擋發行；
-          # App 更新後抓這份 body 跳出說明，不用手動再附一次。
-          body_path: release_notes.md
-          files: build/app/outputs/flutter-apk/*.apk
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      # 不在這裡建 Release：等 android/build 兩個 job 都完成後，
+      # 由最後的 release job 一次建立（避免手機先收到半套更新）。
 
   # =====================================================================
   # Windows 桌面版
@@ -222,13 +211,47 @@ jobs:
           name: playlist-admin-Setup-${{ env.CHANNEL }}
           path: installer\playlist-admin-Setup-*.exe
 
-      - name: Release
-        if: github.ref_type == 'tag'
+  # =====================================================================
+  # 建立 Release（等 Windows + Android 雙邊完成才建立，資產一次齊全；
+  # 之前任一 job 先完成就建 Release，手機會先收到半套更新通知）
+  # =====================================================================
+  release:
+    name: Create Release
+    if: github.ref_type == 'tag'
+    needs: [build, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get version & channel
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ -n "$version" ] || version=3.0.0-beta.1
+          if echo "$version" | grep -qi "beta\|alpha\|rc\|dev"; then
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Require release-notes block in tagged commit (blocks if missing)
+        run: python tools/gen_release_notes.py --out release_notes.md
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "playlist-admin v${{ env.APP_VERSION }}"
           prerelease: ${{ env.PRERELEASE }}
           body_path: release_notes.md
-          files: installer\playlist-admin-Setup-*.exe
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.apk
         env:
           GITHUB_TOKEN: ${{ github.token }}
