@@ -248,4 +248,17 @@ void main() {
     expect(SyncClient.baseOf('https://sync.example.com/'),
         'https://sync.example.com');
   });
+
+  test('舊版只有最後連線位址時 connectBest 也能續連', () async {
+    ConfigService.instance.config.syncServerToken = 'test-token-1234567890';
+    await SyncServer.instance.start();
+    final port = SyncServer.instance.port;
+    // 模擬升級前：沒有區網清單與遠端網址，只有 lastSyncHost。
+    ConfigService.instance.config.syncLanHosts = [];
+    ConfigService.instance.config.syncRemoteUrl = '';
+    ConfigService.instance.config.lastSyncHost = '127.0.0.1:$port';
+    final h = await SyncClient.connectBest(tryDiscover: false);
+    expect(h, isNotNull);
+    expect(h!.kindLabel, '區網直連');
+  });
 }

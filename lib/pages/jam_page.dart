@@ -75,18 +75,18 @@ class _JamPageState extends State<JamPage> {
     return Center(
       child: SingleChildScrollView(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: BoxConstraints(maxWidth: 460),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.groups_rounded, size: 64, color: AppColors.accent),
-              const SizedBox(height: 12),
-              const Text('一起聽',
+              Icon(Icons.groups_rounded, size: 64, color: AppColors.accent),
+              SizedBox(height: 12),
+              Text('一起聽',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('免費版 Spotify Jam — 任何網路、不用輸入 IP',
+              SizedBox(height: 4),
+              Text('免費版 Spotify Jam — 任何網路、不用輸入 IP',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
               const SizedBox(height: 24),
@@ -104,7 +104,7 @@ class _JamPageState extends State<JamPage> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Row(children: [
                   Expanded(child: Divider()),
@@ -141,7 +141,7 @@ class _JamPageState extends State<JamPage> {
               ],
               _howToCard(),
               const SizedBox(height: 20),
-              const Text('🔒 免費・免註冊・免 IP — 只要同個代碼就能一起聽',
+              Text('🔒 免費・免註冊・免 IP — 只要同個代碼就能一起聽',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
             ],
@@ -154,24 +154,24 @@ class _JamPageState extends State<JamPage> {
   /// 一起聽操作步驟卡（新手導引的一部分）。
   Widget _howToCard() {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surfaceLight,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Row(children: [
+        Row(children: [
           Icon(Icons.help_outline_rounded, size: 16, color: AppColors.accent),
           SizedBox(width: 6),
           Text('怎麼玩',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
         ]),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         _step('1', '你開房間 → 拿到 6 位代碼或掃 QR'),
         _step('2', '朋友輸入代碼加入（不用同一個網路也行）'),
         _step('3', '大家一起加歌、投票、聊天 → 播放自動同步'),
-        const SizedBox(height: 6),
-        const Text('註：房主（建議用電腦）負責解析音訊；手機當成員完全免設定',
+        SizedBox(height: 6),
+        Text('註：房主（建議用電腦）負責解析音訊；手機當成員完全免設定',
             style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
       ]),
     );
@@ -267,7 +267,7 @@ class _JamPageState extends State<JamPage> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(jam.isHost ? '我是房主' : '我是成員',
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
             const SizedBox(height: 2),
             Text(jam.roomCode,
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 4)),
@@ -336,7 +336,7 @@ class _JamPageState extends State<JamPage> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t == null ? '尚未播放' : '現在播放',
-                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted, letterSpacing: 1)),
+                  style: TextStyle(fontSize: 10, color: AppColors.textMuted, letterSpacing: 1)),
               const SizedBox(height: 4),
               Text(
                 t == null ? '—' : (t['title'] as String? ?? ''),
@@ -349,7 +349,7 @@ class _JamPageState extends State<JamPage> {
                 t == null ? '' : (t['artist'] as String? ?? ''),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
             ]),
           ),
@@ -384,13 +384,13 @@ class _JamPageState extends State<JamPage> {
         ),
         const SizedBox(height: 4),
         Row(children: [
-          Text(_fmt(pos), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          Text(_fmt(pos), style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
           const Spacer(),
           if (jam.skipNeeded > 0)
             Text('跳過 ${jam.skipVotes}/${jam.skipNeeded}',
-                style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
           const Spacer(),
-          Text(_fmt(dur), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          Text(_fmt(dur), style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
         ]),
       ]),
     );
@@ -405,7 +405,7 @@ class _JamPageState extends State<JamPage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Icon(Icons.search_rounded, size: 18, color: AppColors.textMuted),
+          Icon(Icons.search_rounded, size: 18, color: AppColors.textMuted),
           const SizedBox(width: 6),
           const Text('加歌', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const Spacer(),
@@ -456,7 +456,7 @@ class _JamPageState extends State<JamPage> {
           style: const TextStyle(fontSize: 12)),
       subtitle: Text(artists,
           maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
       trailing: IconButton(
         tooltip: '加入佇列',
         icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.accent, size: 20),
@@ -492,14 +492,14 @@ class _JamPageState extends State<JamPage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Icon(Icons.queue_music_rounded, size: 18, color: AppColors.accent),
-          const SizedBox(width: 6),
+          Icon(Icons.queue_music_rounded, size: 18, color: AppColors.accent),
+          SizedBox(width: 6),
           Text('播放佇列（${jam.queue.length}）',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
         ]),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         if (jam.queue.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(12),
             child: Text('歌單空空的，用上面「加歌」搜尋加入吧！',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
@@ -540,7 +540,7 @@ class _JamPageState extends State<JamPage> {
                             fontWeight: isCurrent ? FontWeight.w700 : FontWeight.normal)),
                     Text('$artist · $addedBy · $kind',
                         maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
                   ]),
                 ),
                 Column(children: [
@@ -564,7 +564,7 @@ class _JamPageState extends State<JamPage> {
                 if (jam.isHost)
                   IconButton(
                     tooltip: '移除',
-                    icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
+                    icon: Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
                     onPressed: () => JamService.instance.removeTrack(t['id'] as String? ?? ''),
                   ),
               ]),

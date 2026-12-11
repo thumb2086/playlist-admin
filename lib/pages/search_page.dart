@@ -192,7 +192,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           child: TextField(
             controller: _searchCtrl,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: '搜尋歌單、歌曲…',
               isDense: true,
               contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -200,16 +200,16 @@ class _SearchPageState extends State<SearchPage> {
               icon: Icon(Icons.search_rounded,
                   color: AppColors.textMuted, size: 18),
             ),
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13),
           ),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: 16),
         Expanded(
           child: ListView(children: [
-            const Text('歌單', style: sectionStyle),
-            const SizedBox(height: 8),
+            Text('歌單', style: sectionStyle),
+            SizedBox(height: 8),
             if (pls.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(bottom: 12),
                 child: Text('尚無歌單。到「歌單庫」點右上角同步圖示，從電腦拉歌單。',
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
@@ -238,7 +238,7 @@ class _SearchPageState extends State<SearchPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text('找不到「${_searchCtrl.text.trim()}」的歌曲',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12, color: AppColors.textMuted)),
                 ),
               for (final e in tracks.take(100))
@@ -334,13 +334,13 @@ class _SearchPageState extends State<SearchPage> {
     final loggedIn = SpotifySession.instance.isLoggedIn;
     if (_isMobile) return _buildMobileLocalSearch();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (!loggedIn)
           Expanded(
             child: Center(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.search_rounded, size: 56, color: AppColors.textMuted),
+                Icon(Icons.search_rounded, size: 56, color: AppColors.textMuted),
                 const SizedBox(height: 16),
                 const Text('搜尋需要 Spotify 登入', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 12),
@@ -373,7 +373,7 @@ class _SearchPageState extends State<SearchPage> {
                 child: TextField(
                   controller: _searchCtrl,
                   autofocus: false,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: '搜尋歌曲、藝人、專輯…',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -399,20 +399,20 @@ class _SearchPageState extends State<SearchPage> {
                       SpotifySession.instance.lastError != null
                           ? AppColors.error
                           : AppColors.text,
-                  side: const BorderSide(color: AppColors.border),
+                  side: BorderSide(color: AppColors.border),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                      EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                 ),
               ),
             ),
           ]),
-          const SizedBox(height: 12),
+          SizedBox(height: 12),
           if (_searching)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
+            Expanded(child: Center(child: CircularProgressIndicator()))
           else if (_error.isNotEmpty)
-            Expanded(child: Center(child: Text('搜尋失敗: $_error', style: const TextStyle(color: AppColors.error))))
+            Expanded(child: Center(child: Text('搜尋失敗: $_error', style: TextStyle(color: AppColors.error))))
           else if (_tracks.isEmpty && _albums.isEmpty && _artists.isEmpty)
-            const Expanded(
+            Expanded(
               child: Center(child: Text('輸入關鍵字開始搜尋', style: TextStyle(color: AppColors.textMuted))),
             )
           else
@@ -462,7 +462,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget _buildSearchResults() {
     if (_filter == 'albums') {
       if (_albums.isEmpty) {
-        return const Center(child: Text('無專輯結果', style: TextStyle(color: AppColors.textMuted)));
+        return Center(child: Text('無專輯結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView.builder(
         itemCount: _albums.length,
@@ -473,8 +473,8 @@ class _SearchPageState extends State<SearchPage> {
             leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 4, label: a.name, subtitle: a.artists.join(', '), icon: Icons.album_rounded),
             title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             subtitle: Text(a.artists.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            trailing: const Icon(Icons.search_rounded, size: 16, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+            trailing: Icon(Icons.search_rounded, size: 16, color: AppColors.textMuted),
             onTap: () => _searchByName(a.name),
           );
         },
@@ -482,7 +482,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (_filter == 'artists') {
       if (_artists.isEmpty) {
-        return const Center(child: Text('無藝人結果', style: TextStyle(color: AppColors.textMuted)));
+        return Center(child: Text('無藝人結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView.builder(
         itemCount: _artists.length,
@@ -492,7 +492,7 @@ class _SearchPageState extends State<SearchPage> {
             dense: true,
             leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 20, label: a.name, icon: Icons.person_rounded),
             title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.search_rounded, size: 16, color: AppColors.textMuted),
+            trailing: Icon(Icons.search_rounded, size: 16, color: AppColors.textMuted),
             onTap: () => _searchByName(a.name),
           );
         },
@@ -500,7 +500,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (_filter == 'podcasts') {
       if (_podcastShows.isEmpty && _podcastEpisodes.isEmpty) {
-        return const Center(child: Text('無 Podcast 結果', style: TextStyle(color: AppColors.textMuted)));
+        return Center(child: Text('無 Podcast 結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView(
         children: [
@@ -509,12 +509,12 @@ class _SearchPageState extends State<SearchPage> {
             leading: CachedCover(url: s.coverUrl, width: 40, height: 40, radius: 4, label: s.name, subtitle: s.publisher, icon: Icons.podcasts_rounded),
             title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             subtitle: Text(s.publisher, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+            trailing: Icon(Icons.open_in_new_rounded, size: 16, color: AppColors.textMuted),
             onTap: () => _openSpotify(s.uri),
           )),
           if (_podcastEpisodes.isNotEmpty) ...[
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(4, 8, 4, 4),
               child: Text('單集', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             ),
@@ -523,8 +523,8 @@ class _SearchPageState extends State<SearchPage> {
               leading: CachedCover(url: e.coverUrl, width: 40, height: 40, radius: 4, label: e.name, subtitle: e.showName, icon: Icons.mic_rounded),
               title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
               subtitle: Text('${e.showName}${e.durationMs > 0 ? '  ·  ${(e.durationMs ~/ 60000)} 分鐘' : ''}',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-              trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: AppColors.textMuted),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+              trailing: Icon(Icons.open_in_new_rounded, size: 16, color: AppColors.textMuted),
               onTap: () => _openSpotify(e.uri),
             )),
           ],
@@ -532,7 +532,7 @@ class _SearchPageState extends State<SearchPage> {
       );
     }
     if (_tracks.isEmpty) {
-      return const Center(child: Text('無歌曲結果', style: TextStyle(color: AppColors.textMuted)));
+      return Center(child: Text('無歌曲結果', style: TextStyle(color: AppColors.textMuted)));
     }
     return ListView.builder(
       itemCount: _tracks.length,
@@ -557,7 +557,7 @@ class _SearchPageState extends State<SearchPage> {
               )
             else
               IconButton(
-                icon: const Icon(Icons.cloud_upload_outlined, color: AppColors.textMuted, size: 18),
+                icon: Icon(Icons.cloud_upload_outlined, color: AppColors.textMuted, size: 18),
                 onPressed: () => _play(t),
                 tooltip: '串流播放',
               ),

@@ -4,20 +4,32 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 class AppColors {
-  // Dark theme colors
-  static const bg = Color(0xFF0D0D0D);
-  static const surface = Color(0xFF1A1A1A);
-  static const surfaceLight = Color(0xFF242424);
-  static const card = Color(0xFF1E1E1E);
-  static const cardHover = Color(0xFF2A2A2A);
-  static const border = Color(0xFF2E2E2E);
-  static const borderLight = Color(0xFF3A3A3A);
+  // 目前亮暗：由 app.dart 在建 MaterialApp 前依設定寫入（預設深色）。
+  // 全 App 的畫面都讀這組語意色票，淺色模式因此整套一起切換，
+  // 不會出現白底配深色卡片的半套畫面。強調色兩種模式共用。
+  static Brightness brightness = Brightness.dark;
+  static bool get _light => brightness == Brightness.light;
+
+  static Color get bg => _light ? bgLight : const Color(0xFF0D0D0D);
+  static Color get surface => _light ? surfaceLightBg : const Color(0xFF1A1A1A);
+  static Color get surfaceLight =>
+      _light ? surfaceElementLight : const Color(0xFF242424);
+  static Color get card => _light ? cardLight : const Color(0xFF1E1E1E);
+  static Color get cardHover =>
+      _light ? surfaceElementLight : const Color(0xFF2A2A2A);
+  static Color get border =>
+      _light ? borderLightBg : const Color(0xFF2E2E2E);
+  static Color get borderLight =>
+      _light ? const Color(0xFFD9D9D9) : const Color(0xFF3A3A3A);
   static const accent = Color(0xFF1DB954);
   static const accentHover = Color(0xFF1ED760);
-  static Color get accentDim => const Color(0xFF1DB954).withValues(alpha: 0.15);
-  static const text = Color(0xFFFFFFFF);
-  static const textSecondary = Color(0xFFB3B3B3);
-  static const textMuted = Color(0xFF6A6A6A);
+  static Color get accentDim =>
+      const Color(0xFF1DB954).withValues(alpha: _light ? 0.12 : 0.15);
+  static Color get text => _light ? textLight : const Color(0xFFFFFFFF);
+  static Color get textSecondary =>
+      _light ? textSecondaryLight : const Color(0xFFB3B3B3);
+  static Color get textMuted =>
+      _light ? textMutedLight : const Color(0xFF6A6A6A);
   static const error = Color(0xFFE22134);
   static const warning = Color(0xFFF59B23);
   static const success = Color(0xFF1DB954);
@@ -38,14 +50,14 @@ ThemeData buildDarkTheme() {
     brightness: Brightness.dark,
     scaffoldBackgroundColor: AppColors.bg,
     primaryColor: AppColors.accent,
-    colorScheme: const ColorScheme.dark(
+    colorScheme: ColorScheme.dark(
       primary: AppColors.accent,
       secondary: AppColors.accent,
       surface: AppColors.surface,
       error: AppColors.error,
     ),
     fontFamily: 'Segoe UI',
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.bg,
       elevation: 0,
       centerTitle: false,
@@ -61,7 +73,7 @@ ThemeData buildDarkTheme() {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border, width: 1),
+        side: BorderSide(color: AppColors.border, width: 1),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -70,18 +82,18 @@ ThemeData buildDarkTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: AppColors.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: AppColors.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
       ),
-      hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 13),
-      labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+      hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
+      labelStyle: TextStyle(color: AppColors.textSecondary, fontSize: 13),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -100,21 +112,21 @@ ThemeData buildDarkTheme() {
         foregroundColor: AppColors.accent,
       ),
     ),
-    dividerTheme: const DividerThemeData(
+    dividerTheme: DividerThemeData(
       color: AppColors.border,
       thickness: 1,
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: AppColors.surfaceLight,
-      contentTextStyle: const TextStyle(color: AppColors.text),
+      contentTextStyle: TextStyle(color: AppColors.text),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       behavior: SnackBarBehavior.floating,
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
+    progressIndicatorTheme: ProgressIndicatorThemeData(
       color: AppColors.accent,
       linearTrackColor: AppColors.border,
     ),
-    textTheme: const TextTheme(
+    textTheme: TextTheme(
       headlineLarge: TextStyle(color: AppColors.text, fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: -0.5),
       headlineMedium: TextStyle(color: AppColors.text, fontSize: 22, fontWeight: FontWeight.w600),
       titleLarge: TextStyle(color: AppColors.text, fontSize: 18, fontWeight: FontWeight.w600),

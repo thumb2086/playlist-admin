@@ -66,6 +66,23 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
+  /// 長期配對：按同步動作時若還沒連線，先自動選路續連（區網優先、隧道備援），
+  /// 連得上就直接繼續，不用回去重掃 QR。
+  Future<SyncHost?> _ensureHost() async {
+    final cur = _host;
+    if (cur != null) return cur;
+    if (_busy) return null;
+    _say('自動連線中…');
+    final h = await SyncClient.connectBest();
+    if (!mounted) return null;
+    if (h == null) {
+      _say('連不上電腦：同區網會自動直連，不在區網走遠端隧道；都連不上請確認電腦同步開關已開，必要時重掃設定頁配對 QR。');
+      return null;
+    }
+    await _connect(h);
+    return h;
+  }
+
   @override
   void dispose() {
     _ipCtrl.dispose();
@@ -148,8 +165,10 @@ class _SyncPageState extends State<SyncPage> {
     setState(() => _busy = true);
     _say('QR 掃到 $trimmed，連線中…');
     try {
+      // Token 欄位空白時用設定存的長期 Token（null 才會自動帶入）。
+      final fieldToken = _tokenCtrl.text.trim();
       final h = await SyncClient.pingBaseUrl(trimmed,
-          token: _tokenCtrl.text.trim());
+          token: fieldToken.isEmpty ? null : fieldToken);
       if (!mounted) return;
       if (h == null) {
         _say('連不上（電腦同步沒開？不在同區網且隧道未就緒？重看電腦配對 QR）');
@@ -219,7 +238,11 @@ class _SyncPageState extends State<SyncPage> {
 
   Future<void> _connectManual() async {
     final raw = _ipCtrl.text.trim();
-    final token = _tokenCtrl.text.trim();
+    // Token 欄位留空時自動用設定存的長期 Token，不用重填。
+    final fieldToken = _tokenCtrl.text.trim();
+    final token = fieldToken.isNotEmpty
+        ? fieldToken
+        : ConfigService.instance.config.syncServerToken;
     if (raw.contains('/auth/connect/')) {
       await _connectFromPairLink(raw);
       return;
@@ -268,8 +291,9 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   Future<void> _diff() async {
-    final h = _host;
-    if (h == null || _busy) return;
+    if (_busy) return;
+    final h = await _ensureHost();
+    if (h == null || !mounted) return;
     setState(() {
       _busy = true;
       _missing = [];
@@ -327,8 +351,9 @@ class _SyncPageState extends State<SyncPage> {
   /// 歌單同步：清單→逐一下載 m3u8→urlNames 補上缺的（音樂庫卡片靠它長出來）。
   /// 覆寫本機同名歌單（電腦是唯一真相來源）。
   Future<void> _syncPlaylists() async {
-    final h = _host;
-    if (h == null || _busy) return;
+    if (_busy) return;
+    final h = await _ensureHost();
+    if (h == null || !mounted) return;
     setState(() {
       _busy = true;
       _plsDone = 0;
@@ -570,11 +595,11 @@ class _SyncPageState extends State<SyncPage> {
         backgroundColor: AppColors.bg,
       ),
       body: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('掃電腦配對 QR 一鍵連線：同區網自動直連，不在區網走遠端隧道。電腦端先開「設定 → 手機同步」。',
+            Text('掃電腦配對 QR 一鍵連線：同區網自動直連，不在區網走遠端隧道。電腦端先開「設定 → 手機同步」。',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 12),
             Row(children: [
@@ -621,7 +646,7 @@ class _SyncPageState extends State<SyncPage> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(children: [
-                        const Icon(Icons.computer_rounded,
+                        Icon(Icons.computer_rounded,
                             size: 16, color: AppColors.textMuted),
                         const SizedBox(width: 8),
                         Expanded(
@@ -639,7 +664,7 @@ class _SyncPageState extends State<SyncPage> {
             // 手動連線收進進階區：主流程是掃 QR 配對，手輸只當備援。
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('手動連線（進階）',
+              title: Text('手動連線（進階）',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               children: [
                 Row(children: [
@@ -695,7 +720,7 @@ class _SyncPageState extends State<SyncPage> {
             const SizedBox(height: 12),
             if (_status.isNotEmpty)
               Text(_status,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 8),
             if (h != null) ...[
@@ -764,7 +789,7 @@ class _SyncPageState extends State<SyncPage> {
                 Text('$_done/$_total${_failed > 0 ? '（失敗 $_failed）' : ''} · $_current',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 11, color: AppColors.textMuted)),
                 const SizedBox(height: 4),
                 TextButton.icon(

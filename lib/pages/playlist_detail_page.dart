@@ -716,7 +716,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       style: TextStyle(fontSize: 12, color: AppColors.textMuted.withValues(alpha: 0.8))),
                 ],
                 const SizedBox(height: 8),
-                Text('$totalCount 首', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text('$totalCount 首', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 const SizedBox(height: 12),
                 Row(children: [
                   ElevatedButton.icon(
@@ -736,7 +736,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     label: const Text('隨機'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.text,
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: AppColors.border),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     ),
                   ),
@@ -749,7 +749,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       label: Text(_alreadySubscribed ? '已訂閱' : '訂閱'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: _alreadySubscribed ? AppColors.textMuted : AppColors.accent,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
                     ),
@@ -763,7 +763,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       label: Text(_downloadingAll ? '取消下載' : (localCount > 0 ? '下載 ($localCount/$totalCount)' : '下載全部')),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.text,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
                     ),
@@ -778,17 +778,17 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   Widget _buildColumnHeader() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      decoration: const BoxDecoration(
+      padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
       ),
       child: Row(children: [
-        const SizedBox(width: 32, child: Text('#', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
+        SizedBox(width: 32, child: Text('#', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
         const SizedBox(width: 48),
-        const Expanded(flex: 5, child: Text('標題', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
+        Expanded(flex: 5, child: Text('標題', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
         if (!widget.isPodcast)
-          const Expanded(flex: 3, child: Text('專輯', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
-        const SizedBox(width: 50, child: Text('時長', textAlign: TextAlign.right,
+          Expanded(flex: 3, child: Text('專輯', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
+        SizedBox(width: 50, child: Text('時長', textAlign: TextAlign.right,
             style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
         const SizedBox(width: 32),
         const SizedBox(width: 32),
@@ -817,7 +817,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             child: isDownloading
                 ? const Icon(Icons.downloading_rounded, size: 16, color: AppColors.accent)
                 : Text('${index + 1}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ),
           // Cover thumbnail (rowCover computed above).
           CachedCover(
@@ -843,7 +843,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         color: isLocal ? AppColors.accent : AppColors.text)),
                 if (item.artist.isNotEmpty)
                   Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
               ],
             ),
           ),
@@ -854,7 +854,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           SizedBox(
             width: 50,
             child: Text(item.durationText, textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontFamily: 'Consolas')),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontFamily: 'Consolas')),
           ),
           // Favorite star
           SizedBox(
@@ -887,7 +887,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                               constraints: const BoxConstraints(minWidth: 32),
                             )
                           : IconButton(
-                              icon: const Icon(Icons.download_rounded, size: 18, color: AppColors.textMuted),
+                              icon: Icon(Icons.download_rounded, size: 18, color: AppColors.textMuted),
                               onPressed: () => _downloadTrack(index),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(minWidth: 32),
@@ -895,7 +895,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             )
           else
             IconButton(
-              icon: const Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.textMuted),
+              icon: Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.textMuted),
               onPressed: () => _playTrack(context, index),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32),

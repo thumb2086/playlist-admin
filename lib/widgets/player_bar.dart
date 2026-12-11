@@ -134,7 +134,7 @@ class _PlayerBarState extends State<PlayerBar> {
 
     return Container(
       height: 72,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.card,
         border: Border(top: BorderSide(color: AppColors.border, width: 0.5)),
       ),
@@ -169,7 +169,7 @@ class _PlayerBarState extends State<PlayerBar> {
                       Text(_ctrl.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                       Text(_ctrl.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
                     ],
                   ),
                 ),
@@ -254,7 +254,7 @@ class _PlayerBarState extends State<PlayerBar> {
         // --- Seek bar ---
         Expanded(
           child: Row(children: [
-            Text(_fmt(pos), style: const TextStyle(fontSize: 10, fontFamily: 'Consolas', color: AppColors.textMuted)),
+            Text(_fmt(pos), style: TextStyle(fontSize: 10, fontFamily: 'Consolas', color: AppColors.textMuted)),
             Expanded(
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
@@ -274,13 +274,13 @@ class _PlayerBarState extends State<PlayerBar> {
                 ),
               ),
             ),
-            Text(_fmt(dur), style: const TextStyle(fontSize: 10, fontFamily: 'Consolas', color: AppColors.textMuted)),
+            Text(_fmt(dur), style: TextStyle(fontSize: 10, fontFamily: 'Consolas', color: AppColors.textMuted)),
           ]),
         ),
 
         // --- Volume ---
-        const SizedBox(width: 4),
-        const Icon(Icons.volume_up_rounded, size: 16, color: AppColors.textMuted),
+        SizedBox(width: 4),
+        Icon(Icons.volume_up_rounded, size: 16, color: AppColors.textMuted),
         SizedBox(
           width: 110,
           child: SliderTheme(
@@ -378,7 +378,7 @@ class _PlayerBarState extends State<PlayerBar> {
         const Padding(padding: EdgeInsets.all(14), child: Text('睡眠定時器', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
         ...const [15, 30, 60, 120].map((m) => ListTile(
           dense: true,
-          leading: const Icon(Icons.timer_outlined, color: AppColors.textMuted, size: 18),
+          leading: Icon(Icons.timer_outlined, color: AppColors.textMuted, size: 18),
           title: Text('$m 分鐘', style: const TextStyle(fontSize: 13)),
           onTap: () { Navigator.pop(ctx); _ctrl.setSleepTimer(Duration(minutes: m)); },
         )),
@@ -434,7 +434,7 @@ class _TrackDetailSheetState extends State<_TrackDetailSheet> {
         SizedBox(
             width: 56,
             child: Text(label,
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted))),
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
         Expanded(
             child: Text(value,
                 style: const TextStyle(fontSize: 12, fontFamily: 'Consolas'))),
@@ -507,22 +507,22 @@ class _TrackDetailSheetState extends State<_TrackDetailSheet> {
                       const SizedBox(height: 6),
                       if (c.artist.isNotEmpty)
                         Text(c.artist, maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
                       if (c.album.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text('專輯：${c.album}', maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                            style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                       ],
                       const SizedBox(height: 4),
                       Text('${_fmt(c.position)} / ${_fmt(c.duration)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12, fontFamily: 'Consolas',
                               color: AppColors.textMuted)),
                     ]),
               ),
             ]),
-            const SizedBox(height: 16),
-            const Divider(height: 1, color: AppColors.border),
+            SizedBox(height: 16),
+            Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 12),
             const Text('品質', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
@@ -571,9 +571,9 @@ class _QueueDrawerState extends State<_QueueDrawer> {
       height: (queue.length * 48.0 + 70).clamp(200.0, 560.0),
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+          padding: EdgeInsets.fromLTRB(20, 14, 12, 4),
           child: Row(children: [
-            const Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
+            Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
             const SizedBox(width: 8),
             Text('播放佇列 (${queue.length})', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             const Spacer(),
@@ -586,7 +586,7 @@ class _QueueDrawerState extends State<_QueueDrawer> {
               },
             ),
             IconButton(
-              icon: const Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
+              icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
               onPressed: () => Navigator.of(context).pop(),
             ),
           ]),
@@ -777,7 +777,7 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 14,
                             color: AppColors.textMuted,
                             decoration: TextDecoration.underline)),
@@ -819,13 +819,13 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                 ),
                 Row(children: [
                   Text(_fmt(pos),
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textMuted,
                           fontFamily: 'Consolas')),
                   const Spacer(),
                   Text(_fmt(dur),
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textMuted,
                           fontFamily: 'Consolas')),

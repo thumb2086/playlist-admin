@@ -463,9 +463,9 @@ class LibraryPageState extends State<LibraryPage> {
                       children: [
                         Icon(Icons.library_music_outlined, size: 64, color: AppColors.textMuted.withValues(alpha: 0.3)),
                         const SizedBox(height: 12),
-                        Text(t('library.empty_title'), style: const TextStyle(color: AppColors.textMuted, fontSize: 15)),
+                        Text(t('library.empty_title'), style: TextStyle(color: AppColors.textMuted, fontSize: 15)),
                         const SizedBox(height: 4),
-                        Text(t('library.empty_subtitle'), style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                        Text(t('library.empty_subtitle'), style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
                       ],
                     ),
                   )
@@ -548,7 +548,7 @@ class _Chip extends StatelessWidget {
     const SizedBox(width: 6),
     Text(value, style: TextStyle(color: color ?? AppColors.text, fontWeight: FontWeight.bold, fontSize: 13)),
     const SizedBox(width: 4),
-    Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+    Text(label, style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
   ]);
 }
 
@@ -571,10 +571,6 @@ class _PlaylistCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.card,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-              color: full
-                  ? AppColors.accent.withValues(alpha: 0.3)
-                  : AppColors.border),
         ),
         child: Material(
           color: Colors.transparent,
@@ -616,7 +612,7 @@ class _PlaylistCard extends StatelessWidget {
                         if (total > 0) ...[
                           Row(children: [
                             Text('$matched/$total ${t('library.stats_songs')}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: AppColors.textMuted, fontSize: 11)),
                             const Spacer(),
                             Text('${(pct * 100).toStringAsFixed(0)}%',
@@ -674,7 +670,6 @@ class _PlaylistCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: full ? AppColors.accent.withValues(alpha: 0.3) : AppColors.border),
       ),
       child: Material(
         color: Colors.transparent,
@@ -692,10 +687,6 @@ class _PlaylistCard extends StatelessWidget {
                       width: 44, height: 44,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                            color: full
-                                ? AppColors.accent.withValues(alpha: 0.5)
-                                : AppColors.border),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(10),
@@ -715,7 +706,7 @@ class _PlaylistCard extends StatelessWidget {
                        Container(
                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                          decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(6)),
-                         child: const Text('本機', style: TextStyle(fontSize: 9, color: AppColors.textMuted)),
+                         child: Text('本機', style: TextStyle(fontSize: 9, color: AppColors.textMuted)),
                        ),
                      ] else ...[
                        const SizedBox(width: 4),
@@ -731,7 +722,7 @@ class _PlaylistCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(6),
                       child: Container(
                         padding: const EdgeInsets.all(4),
-                        child: const Icon(Icons.close, color: AppColors.textMuted, size: 14),
+                        child: Icon(Icons.close, color: AppColors.textMuted, size: 14),
                       ),
                     ),
                   ],
@@ -743,7 +734,7 @@ class _PlaylistCard extends StatelessWidget {
                 if (total > 0) ...[
                   Row(
                     children: [
-                      Text('$matched/$total ${t('library.stats_songs')}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                      Text('$matched/$total ${t('library.stats_songs')}', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
                       const Spacer(),
                       Text('${(pct * 100).toStringAsFixed(0)}%',
                           style: TextStyle(color: full ? AppColors.accent : AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),

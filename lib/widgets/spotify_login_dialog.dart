@@ -85,12 +85,12 @@ class _SpotifyLoginDialogState extends State<SpotifyLoginDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppColors.card,
-      title: const Text('Spotify 登入'),
+      title: Text('Spotify 登入'),
       content: SizedBox(
         width: 520,
         height: 480,
         child: Column(children: [
-          const Text('在下方視窗登入你的 Spotify 帳號，登入完成後會自動取得授權。',
+          Text('在下方視窗登入你的 Spotify 帳號，登入完成後會自動取得授權。',
               style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 10),
           Expanded(

@@ -364,7 +364,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
               clipBehavior: Clip.antiAlias,
               child: logs.isEmpty
                   ? Center(child: Text(empty ? '' : t('pipeline.log_placeholder'),
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12)))
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12)))
                   : SelectionArea(child: ListView.builder(
                       controller: scrollCtrl,
                       padding: const EdgeInsets.all(10),
@@ -413,17 +413,17 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
               children: [
                 if (_traffic.isNotEmpty) ...[
                   Row(children: [
-                    const Icon(Icons.data_usage_rounded,
+                    Icon(Icons.data_usage_rounded,
                         size: 16, color: AppColors.textMuted),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(_traffic,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 11, color: AppColors.textSecondary)),
                     ),
                   ]),
-                  const SizedBox(height: 14),
-                  const Divider(height: 1, color: AppColors.border),
+                  SizedBox(height: 14),
+                  Divider(height: 1, color: AppColors.border),
                   const SizedBox(height: 14),
                 ],
                 Row(children: [
@@ -446,8 +446,8 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                       _openDownload, false),
                 ]),
                 if (_artworkRunning || _musicRunning || _podcastRunning) ...[
-                  const SizedBox(height: 14),
-                  const Divider(height: 1, color: AppColors.border),
+                  SizedBox(height: 14),
+                  Divider(height: 1, color: AppColors.border),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     if (_artworkRunning)
@@ -603,7 +603,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
     return Column(children: [
       Row(children: [
         Text(label,
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(width: 8),
         Text('${(value * 100).toStringAsFixed(0)}%',
             style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),

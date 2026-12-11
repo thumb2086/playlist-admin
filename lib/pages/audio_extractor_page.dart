@@ -396,12 +396,12 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Text('音軌抽取', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(width: 8),
-          const Text('影片音軌 → m4a/wav/flac（DeepFilterNet 降噪）',
+          Text('音軌抽取', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          SizedBox(width: 8),
+          Text('影片音軌 → m4a/wav/flac（DeepFilterNet 降噪）',
               style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
           const Spacer(),
           IconButton(
@@ -446,23 +446,23 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
         ),
         if (_files.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: 8),
             child: Row(children: [
-              const Text('選取: ', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              Text('選取: ', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               _chip('全部', _selAll),
               _chip('無', _selNone),
               _chip('單音軌', () => _selN(1)),
               _chip('5 音軌', () => _selN(5)),
               const Spacer(),
               Text('${_files.length} 檔 | 已選 ${_sel.length}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             ]),
           ),
         Expanded(
           child: _files.isEmpty
               ? Center(
                   child: Text(_scanning ? '掃描中…' : '選擇資料夾後按「掃描」',
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
                 )
               : ListView.builder(
                   itemCount: _files.length,
@@ -565,7 +565,7 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
         Row(children: [
           Expanded(
             child: Text('輸出: ${_cfg.outputDir.isEmpty ? '(未設定)' : _cfg.outputDir}',
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted), overflow: TextOverflow.ellipsis),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted), overflow: TextOverflow.ellipsis),
           ),
           TextButton(onPressed: _running ? null : _pickOut, child: const Text('變更', style: TextStyle(fontSize: 11))),
         ]),
@@ -665,10 +665,10 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(f.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
               Text('${f.trackCount} tracks | ${f.sizeLabel} | ${f.durLabel}',
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
               if (f.trackCount > 0)
                 Text(f.tracks.map((t) => t.detail).join('  |  '),
-                    style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 10),
                     overflow: TextOverflow.ellipsis),
             ]),
           ),

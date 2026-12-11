@@ -161,15 +161,15 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
             onChanged: (v) { c.streamQuality = v; _saveQuiet(); setState(() {}); },
           ),
-          const SizedBox(height: 4),
-          const _UpdateCheckRow(),
-          const SizedBox(height: 4),
+          SizedBox(height: 4),
+          _UpdateCheckRow(),
+          SizedBox(height: 4),
           // 診斷匯出：當機/無聲抓不到現場時，把最新日誌分享出來（手機私有目錄
           // 檔案總管拿不到，只能走系統分享）。
-          const _ExportLogRow(),
-          const SizedBox(height: 4),
+          _ExportLogRow(),
+          SizedBox(height: 4),
           Row(children: [
-            const Expanded(
+            Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('新手導引', style: TextStyle(fontSize: 13)),
                 Text('重看首次啟動的介紹與環境檢查',
@@ -182,14 +182,14 @@ class _SettingsPageState extends State<SettingsPage> {
               label: const Text('開啟導引'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.text,
-                side: const BorderSide(color: AppColors.border),
+                side: BorderSide(color: AppColors.border),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
             ),
           ]),
-          const SizedBox(height: 4),
+          SizedBox(height: 4),
           if (!isMobile) Row(children: [
-            const Expanded(
+            Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('opencode Skill（RAG 知識檢索）', style: TextStyle(fontSize: 13)),
                 Text('安裝 podcast-knowledge 到全域 ~/.config/opencode/skills',
@@ -202,7 +202,7 @@ class _SettingsPageState extends State<SettingsPage> {
               label: const Text('安裝 Skill'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.text,
-                side: const BorderSide(color: AppColors.border),
+                side: BorderSide(color: AppColors.border),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
             ),
@@ -255,14 +255,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _Field('自訂 Base URL', _groqBaseUrlCtrl,
               '貼你的 router 網址，如 https://my-router.example.com（留空 = 官方）'),
-          const SizedBox(height: 4),
-          const Text(
+          SizedBox(height: 4),
+          Text(
             '用推薦 router 時，上面的 Key 填 router 給的 ak_ 開頭金鑰（或 ROUTER_TOKEN）；'
             '上游多把 Groq key 的輪替/冷卻由 router 負責，官方模式則用一般 gsk_ key。',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             '沒有 key 也能用，Podcast 會改用 YouTube 字幕',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
           ),
@@ -387,17 +387,17 @@ class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
               size: 18),
           label: Text(_running ? '檢查中...' : '檢查'),
           style: ElevatedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           ),
         ),
       ]),
       if (_running) ...[
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         LinearProgressIndicator(value: null),
-        const SizedBox(height: 4),
+        SizedBox(height: 4),
         Text(_progress,
             style:
-                const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                TextStyle(fontSize: 11, color: AppColors.textSecondary)),
       ],
       if (r != null && !_running) ...[
         const SizedBox(height: 10),
@@ -449,7 +449,7 @@ class _DropdownLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(padding: const EdgeInsets.only(bottom: 4), child:
-      Text(text, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)));
+      Text(text, style: TextStyle(color: AppColors.textSecondary, fontSize: 12)));
   }
 }
 
@@ -570,9 +570,9 @@ class _ExportLogRowState extends State<_ExportLogRow> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.symmetric(vertical: 4),
       child: Row(children: [
-        const Expanded(
+        Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('匯出診斷日誌', style: TextStyle(fontSize: 13)),
             Text('當機/無聲時把日誌分享出來抓現場',
@@ -652,7 +652,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('檢查更新', style: TextStyle(fontSize: 13)),
             Text('目前版本 ${VersionChecker.currentVersion}',
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ]),
         ),
         OutlinedButton.icon(
@@ -665,7 +665,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           label: Text(_checking ? '檢查中…' : '檢查更新'),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.text,
-            side: const BorderSide(color: AppColors.border),
+            side: BorderSide(color: AppColors.border),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
         ),
@@ -805,7 +805,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Expanded(
+          Expanded(
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -859,25 +859,25 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                               ? '啟動中…'
                               : '同步開啟時自動啟動；同區網時手機會自動改走區網直連')
                           : '此版本未打包橋接程式，只能用區網同步',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 11, color: AppColors.textMuted),
                     ),
                   ]),
             ),
             if (TunnelService.instance.isStarting)
-              const SizedBox(
+              SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2)),
           ]),
           if (TunnelService.instance.tunnelUrl != null) ...[
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             SelectableText(TunnelService.instance.tunnelUrl!,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.accent)),
-            const Text('手機掃下方配對 QR 即可，不用手填網址與 Token',
+            Text('手機掃下方配對 QR 即可，不用手填網址與 Token',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ],
         ],
@@ -908,7 +908,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             ),
           // 區網網址只留手動資訊（主流程統一掃下方配對 QR）。
           Row(children: [
-            const Text('區網網址：',
+            Text('區網網址：',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
             const SizedBox(width: 6),
             Expanded(
@@ -942,16 +942,16 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                 version: QrVersions.auto,
                 size: 120,
                 backgroundColor: Colors.white,
-                eyeStyle: const QrEyeStyle(color: Colors.black),
+                eyeStyle: QrEyeStyle(color: Colors.black),
                 dataModuleStyle:
-                    const QrDataModuleStyle(color: Colors.black),
+                    QrDataModuleStyle(color: Colors.black),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('手機掃這個 QR 一鍵配對：',
+                      Text('手機掃這個 QR 一鍵配對：',
                           style: TextStyle(
                               fontSize: 11, color: AppColors.textMuted)),
                       const SizedBox(height: 4),
@@ -961,9 +961,9 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                       const SizedBox(height: 4),
                       Text(
                           TunnelService.instance.tunnelUrl != null
-                              ? '只能用一次、5 分鐘過期（會自動換新）。配對後手機同區網自動直連，不在區網走遠端隧道。'
-                              : '只能用一次、5 分鐘過期（會自動換新）。遠端隧道還未就緒，這個 QR 目前只能在同區網掃；隧道好了會自動換上公開網址。',
-                          style: const TextStyle(
+                              ? '配對碼只能用一次、5 分鐘過期（QR 會自動換新），但配對成功後長期有效：手機之後自動連線，不用重掃。'
+                              : '配對碼只能用一次、5 分鐘過期（QR 會自動換新），但配對成功後長期有效。遠端隧道還未就緒，這個 QR 目前只能在同區網掃；隧道好了會自動換上公開網址。',
+                          style: TextStyle(
                               fontSize: 11, color: AppColors.textMuted)),
                     ]),
               ),

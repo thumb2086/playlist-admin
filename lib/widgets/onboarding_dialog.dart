@@ -86,11 +86,11 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
               else
                 TextButton(
                   onPressed: _finish,
-                  child: const Text('跳過', style: TextStyle(color: AppColors.textMuted)),
+                  child: Text('跳過', style: TextStyle(color: AppColors.textMuted)),
                 ),
               const Spacer(),
               Text('${_page + 1} / 4',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
               const SizedBox(width: 8),
               if (_page == 3)
                 TextButton(
@@ -185,7 +185,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
 
   // ── P4 完成 ──────────────────────────────────────────
   Widget _donePage() {
-    return const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(Icons.check_circle_rounded, color: AppColors.accent, size: 34),
       SizedBox(height: 8),
       Text('就這樣，可以開始了！', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
@@ -220,7 +220,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
               Text(hint,
-                  style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted, height: 1.3)),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.textMuted, height: 1.3)),
             ]),
           ),
         ]),
@@ -236,7 +236,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
               Text(hint,
-                  style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted, height: 1.3)),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.textMuted, height: 1.3)),
             ]),
           ),
         ]),

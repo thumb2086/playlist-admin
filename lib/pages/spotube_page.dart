@@ -242,7 +242,7 @@ class _SpotubePageState extends State<SpotubePage> {
               const SizedBox(width: 8),
               Text(_status, style: TextStyle(color: _running ? Colors.orange : AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w500)),
               const Spacer(),
-              if (_total > 0) Text('$_done/$_total', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+              if (_total > 0) Text('$_done/$_total', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
             ]),
             const SizedBox(height: 14),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -260,14 +260,14 @@ class _SpotubePageState extends State<SpotubePage> {
           decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
           clipBehavior: Clip.antiAlias,
           child: ConfigService.instance.config.lastUpdated.isEmpty
-              ? const Center(child: Text('尚無下載紀錄', style: TextStyle(color: AppColors.textMuted)))
+              ? Center(child: Text('尚無下載紀錄', style: TextStyle(color: AppColors.textMuted)))
               : ListView.builder(itemCount: ConfigService.instance.config.lastUpdated.length,
                   itemBuilder: (ctx, i) {
                     final e = ConfigService.instance.config.lastUpdated.entries.elementAt(i);
                     return ListTile(dense: true,
                       leading: const Icon(Icons.check_circle, color: AppColors.accent, size: 18),
                       title: Text(e.key, style: const TextStyle(fontSize: 13)),
-                      subtitle: Text(e.value, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                      subtitle: Text(e.value, style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
                     );
                   }),
         )),
@@ -278,11 +278,11 @@ class _SpotubePageState extends State<SpotubePage> {
           decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
           clipBehavior: Clip.antiAlias,
           child: _logs.isEmpty
-              ? const Center(child: Text('按下「一鍵補全」開始下載', style: TextStyle(color: AppColors.textMuted, fontSize: 12)))
+              ? Center(child: Text('按下「一鍵補全」開始下載', style: TextStyle(color: AppColors.textMuted, fontSize: 12)))
               : SelectionArea(child: ListView.builder(controller: _scrollCtrl, padding: const EdgeInsets.all(10),
                   itemCount: _logs.length, itemBuilder: (ctx, i) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 1),
-                    child: Text(_logs[i], style: const TextStyle(fontSize: 11, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4)),
+                    child: Text(_logs[i], style: TextStyle(fontSize: 11, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4)),
                   ))),
         )),
         const SizedBox(height: 16),

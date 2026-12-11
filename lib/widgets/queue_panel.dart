@@ -33,15 +33,15 @@ class _QueuePanelState extends State<QueuePanel> {
   Widget build(BuildContext context) {
     return Container(
       width: 300,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.card,
         border: Border(left: BorderSide(color: AppColors.border, width: 1)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
+          padding: EdgeInsets.fromLTRB(16, 14, 8, 4),
           child: Row(children: [
-            const Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
+            Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
             const SizedBox(width: 8),
             Text('播放佇列 (${_ctrl.queueTitles.length})',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
@@ -53,7 +53,7 @@ class _QueuePanelState extends State<QueuePanel> {
                 onPressed: _ctrl.clearQueue,
               ),
             IconButton(
-              icon: const Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
+              icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
               tooltip: '關閉面板',
               onPressed: widget.onClose,
             ),
@@ -95,7 +95,7 @@ class _QueueListState extends State<QueueList> {
     final queue = _ctrl.queueTitles;
     final cur = _ctrl.index;
     if (queue.isEmpty) {
-      return const Center(
+      return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.queue_music_rounded, size: 40, color: AppColors.borderLight),
         SizedBox(height: 12),
@@ -150,12 +150,12 @@ class _QueueListState extends State<QueueList> {
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (!isCur)
               IconButton(
-                icon: const Icon(Icons.play_arrow_rounded,
+                icon: Icon(Icons.play_arrow_rounded,
                     color: AppColors.textMuted, size: 18),
                 onPressed: () => _ctrl.jumpTo(i),
               ),
             IconButton(
-              icon: const Icon(Icons.close_rounded,
+              icon: Icon(Icons.close_rounded,
                   color: AppColors.textMuted, size: 18),
               onPressed: () => _ctrl.removeFromQueue(i),
             ),

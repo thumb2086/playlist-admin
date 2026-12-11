@@ -238,16 +238,16 @@ class _HomePageState extends State<HomePage> {
     }
     final showNew = _homeFilter != 'podcast' && _newReleases.isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (!loggedIn || isMobile)
           _buildLoginPrompt()
         else if (_loading)
-          const Expanded(child: Center(child: CircularProgressIndicator()))
+          Expanded(child: Center(child: CircularProgressIndicator()))
         else if (_error.isNotEmpty)
-          Expanded(child: Center(child: Text('載入失敗: $_error', style: const TextStyle(color: AppColors.error))))
+          Expanded(child: Center(child: Text('載入失敗: $_error', style: TextStyle(color: AppColors.error))))
         else if (_sections.isEmpty && _newReleases.isEmpty && _browse.isEmpty)
-          const Expanded(child: Center(child: Text('沒有可顯示的內容', style: TextStyle(color: AppColors.textMuted))))
+          Expanded(child: Center(child: Text('沒有可顯示的內容', style: TextStyle(color: AppColors.textMuted))))
         else
           Expanded(
             child: RefreshIndicator(
@@ -280,17 +280,17 @@ class _HomePageState extends State<HomePage> {
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (isMobile) {
       // 手機首頁直接是歌單庫（同步來的歌單卡），不再是一片黑的引導頁。
-      return const Expanded(child: LibraryPage());
+      return Expanded(child: LibraryPage());
     }
     return Expanded(
       child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: EdgeInsets.only(bottom: 24),
         children: [
-          const SizedBox(height: 20),
+          SizedBox(height: 20),
           // Spotify 登入區
           Center(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.music_note_rounded, size: 56, color: AppColors.textMuted),
+              Icon(Icons.music_note_rounded, size: 56, color: AppColors.textMuted),
               const SizedBox(height: 16),
               const Text('連接你的 Spotify 帳號', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),

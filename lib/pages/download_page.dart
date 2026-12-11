@@ -415,15 +415,15 @@ class _PodcastTabState extends State<_PodcastTab> {
                   height: 32,
                   child: Row(
                     children: [
-                      const Icon(Icons.history, size: 14, color: AppColors.textMuted),
+                      Icon(Icons.history, size: 14, color: AppColors.textMuted),
                       const SizedBox(width: 6),
                       Expanded(
                         child: DropdownButtonHideUnderline(
                           child: DropdownButton<String>(
                             value: null,
-                            hint: Text(t('download.podcast_history_hint'), style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                            hint: Text(t('download.podcast_history_hint'), style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                             isExpanded: true,
-                            style: const TextStyle(fontSize: 12, color: AppColors.text),
+                            style: TextStyle(fontSize: 12, color: AppColors.text),
                             items: _history.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.key, overflow: TextOverflow.ellipsis))).toList(),
                             onChanged: (v) { if (v != null) _loadFromHistory(v); },
                           ),
@@ -437,17 +437,17 @@ class _PodcastTabState extends State<_PodcastTab> {
               Row(
                 children: [
                   Expanded(child: TextField(controller: _searchCtrl,
-                    decoration: InputDecoration(hintText: t('download.podcast_search_hint'), prefixIcon: const Icon(Icons.search, size: 18), border: const OutlineInputBorder()),
-                    style: const TextStyle(fontSize: 13), onSubmitted: (_) => _searchPodcasts())),
-                  const SizedBox(width: 10),
+                    decoration: InputDecoration(hintText: t('download.podcast_search_hint'), prefixIcon: Icon(Icons.search, size: 18), border: OutlineInputBorder()),
+                    style: TextStyle(fontSize: 13), onSubmitted: (_) => _searchPodcasts())),
+                  SizedBox(width: 10),
                   _ActionBtn(t('download.search'), Icons.search, _searchPodcasts, _searching, isPrimary: true),
                 ],
               ),
-              const SizedBox(height: 6),
+              SizedBox(height: 6),
               GestureDetector(
                 onTap: () => setState(() => _showUrlInput = !_showUrlInput),
                 child: Row(children: [
-                  const Icon(Icons.link, size: 12, color: AppColors.textMuted),
+                  Icon(Icons.link, size: 12, color: AppColors.textMuted),
                   const SizedBox(width: 4),
                   Text(_showUrlInput ? t('download.hide_url_input') : t('download.use_rss_url'), style: const TextStyle(color: AppColors.accent, fontSize: 11)),
                 ]),
@@ -539,10 +539,10 @@ class _PodcastTabState extends State<_PodcastTab> {
                 child: ListTile(
                   dense: true,
                   leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)),
-                      child: const Icon(Icons.podcasts, size: 20, color: AppColors.textMuted)),
+                      child: Icon(Icons.podcasts, size: 20, color: AppColors.textMuted)),
                   title: Text(pod.title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(pod.author, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                  trailing: const Icon(Icons.chevron_right, size: 16, color: AppColors.textMuted),
+                  subtitle: Text(pod.author, style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                  trailing: Icon(Icons.chevron_right, size: 16, color: AppColors.textMuted),
                   onTap: () => _selectPodcast(pod),
                 ),
               );
@@ -585,7 +585,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                     _ActionBtn('${t('download.dl_selected')} (${_selected.length})', Icons.download, _downloadSelected, false, isPrimary: true),
                 ],
               ]),
-              Text('${_episodes.length} 集  · 顯示 ${_displayEpisodes.length} 集', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+              Text('${_episodes.length} 集  · 顯示 ${_displayEpisodes.length} 集', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
             ]),
           ),
         if (_episodes.isNotEmpty)
@@ -626,7 +626,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                         decoration: BoxDecoration(color: AppColors.accentDim, borderRadius: BorderRadius.circular(4)),
                         child: const Text('✓', style: TextStyle(color: AppColors.accent, fontSize: 9))),
                   ]),
-                  subtitle: ep.pubDate != null ? Text(ep.pubDate!, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)) : null,
+                  subtitle: ep.pubDate != null ? Text(ep.pubDate!, style: TextStyle(fontSize: 10, color: AppColors.textMuted)) : null,
                   trailing: isActive
                       ? Text('${(job!.progress * 100).toStringAsFixed(0)}%', style: const TextStyle(color: AppColors.accent, fontSize: 10))
                       : (alreadyDl ? const Icon(Icons.check_circle, size: 16, color: AppColors.accent)
@@ -640,7 +640,7 @@ class _PodcastTabState extends State<_PodcastTab> {
           Expanded(flex: 3, child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.podcasts, size: 48, color: AppColors.textMuted.withValues(alpha: 0.3)),
             const SizedBox(height: 8),
-            Text(t('download.podcast_search_empty'), style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+            Text(t('download.podcast_search_empty'), style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
           ]))),
         if (activeCount > 0) ...[
           const SizedBox(height: 6),
@@ -656,7 +656,7 @@ class _PodcastTabState extends State<_PodcastTab> {
           const SizedBox(height: 4),
           Text(
             '${_jobs.where((j) => j.done || j.failed).length}/${_jobs.length}  正在下載: ${activeJobs.firstOrNull?.title ?? ''}',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -701,10 +701,10 @@ class _PodcastTabState extends State<_PodcastTab> {
             decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
             clipBehavior: Clip.antiAlias,
             child: _logs.isEmpty
-                ? Center(child: Text(t('download.log_empty'), style: const TextStyle(color: AppColors.textMuted, fontSize: 11)))
+                ? Center(child: Text(t('download.log_empty'), style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
                 : ListView.builder(controller: _scrollCtrl, padding: const EdgeInsets.all(8), itemCount: _logs.length,
                     itemBuilder: (ctx, i) => Padding(padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: Text(_logs[i], style: const TextStyle(fontSize: 12, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4)))),
+                      child: Text(_logs[i], style: TextStyle(fontSize: 12, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4)))),
           )),
         ],
         const SizedBox(height: 12),
@@ -839,7 +839,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
             _ActionBtn(t('download.dl_song'), Icons.download, _startDownload, _running, isPrimary: true),
           ]),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: Text(t('download.or_enter_yt'), style: const TextStyle(color: AppColors.textMuted, fontSize: 11))),
+          SizedBox(width: double.infinity, child: Text(t('download.or_enter_yt'), style: TextStyle(color: AppColors.textMuted, fontSize: 11))),
           const SizedBox(height: 4),
           SizedBox(width: double.infinity, child: _ActionBtn(t('download.dl_yt_url'), Icons.link, _startYtDownload, _running)),
         ]),
@@ -849,7 +849,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
         ClipRRect(borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(value: _progress, backgroundColor: AppColors.surfaceLight, valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
         const SizedBox(height: 6),
-        Text('${(_progress * 100).toStringAsFixed(0)}%', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+        Text('${(_progress * 100).toStringAsFixed(0)}%', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
       ],
       const SizedBox(height: 16),
       // MP3 batch section
@@ -864,10 +864,10 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
           decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
           clipBehavior: Clip.antiAlias,
           child: _logs.isEmpty
-              ? Center(child: Text(t('download.log_empty'), style: const TextStyle(color: AppColors.textMuted, fontSize: 11)))
+              ? Center(child: Text(t('download.log_empty'), style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
               : ListView.builder(controller: _scrollCtrl, padding: const EdgeInsets.all(8), itemCount: _logs.length,
                   itemBuilder: (ctx, i) => Padding(padding: const EdgeInsets.symmetric(vertical: 1),
-                    child: Text(_logs[i], style: const TextStyle(fontSize: 12, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4))))),
+                    child: Text(_logs[i], style: TextStyle(fontSize: 12, fontFamily: 'Consolas', color: AppColors.textMuted, height: 1.4))))),
       ),
       const SizedBox(height: 12),
     ]));
@@ -898,27 +898,27 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
               backgroundColor: AppColors.surfaceLight, valueColor: AlwaysStoppedAnimation(color), minHeight: 6)),
           const SizedBox(height: 6),
           Text('$current / $total  $currentSong',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
         if (songs.isNotEmpty && !downloading) ...[
           const SizedBox(height: 10),
-          Text('${songs.length} 首歌曲缺少 $label', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+          Text('${songs.length} 首歌曲缺少 $label', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
           const SizedBox(height: 6),
           SizedBox(
             height: 120,
             child: ListView.separated(
               itemCount: songs.length.clamp(0, 20),
-              separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.border),
+              separatorBuilder: (_, __) => Divider(height: 1, color: AppColors.border),
               itemBuilder: (ctx, i) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Text('${i + 1}. ${songs[i].name}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
           ),
           if (songs.length > 20)
             Padding(padding: const EdgeInsets.only(top: 4),
-              child: Text('...還有 ${songs.length - 20} 首', style: const TextStyle(color: AppColors.textMuted, fontSize: 10))),
+              child: Text('...還有 ${songs.length - 20} 首', style: TextStyle(color: AppColors.textMuted, fontSize: 10))),
           const SizedBox(height: 10),
           SizedBox(width: double.infinity, child: _ActionBtn('下載全部 $label (${songs.length})', Icons.download,
               () => _startBatch(format), false, isPrimary: true)),

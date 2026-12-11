@@ -70,7 +70,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           width: 380,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const Text('目前版本: ', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              Text('目前版本: ', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
               Text(t('app.version'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
             ]),
             const SizedBox(height: 4),
@@ -86,7 +86,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
               const SizedBox(height: 6),
               Text('${_svc.progressLabel} 下載中…',
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
             ],
             if (!isReady && !isError && widget.info.releaseNotes != null && widget.info.releaseNotes!.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -102,7 +102,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               ? e.substring(5)
                               : '• $e')
                           .join('\n'),
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4)),
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4)),
                 ),
               ),
             ],

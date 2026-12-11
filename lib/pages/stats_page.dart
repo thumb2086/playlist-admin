@@ -304,7 +304,7 @@ class _StatsPageState extends State<StatsPage> {
               child: Row(children: [
                 Expanded(
                   child: Text(_shortTime(r['time'] as String? ?? ''),
-                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontFamily: 'Consolas')),
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontFamily: 'Consolas')),
                 ),
                 Text('${r['ok']}/${r['total']} (${r['success_rate']}%)',
                     style: const TextStyle(fontSize: 11)),
@@ -371,12 +371,12 @@ class _StatsPageState extends State<StatsPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(children: [
-                SizedBox(width: 24, child: Text('$i', style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontFamily: 'Consolas'))),
+                SizedBox(width: 24, child: Text('$i', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontFamily: 'Consolas'))),
                 Expanded(
                   child: Text('${t.title}${t.artist.isNotEmpty ? ' - ${t.artist}' : ''}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                 ),
-                Text('${t.count} 次', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                Text('${t.count} 次', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
               ]),
             );
           }),
@@ -390,15 +390,15 @@ class _StatsPageState extends State<StatsPage> {
                 child: Row(children: [
                   Expanded(
                     child: Text('${r.title}${r.artist.isNotEmpty ? ' - ${r.artist}' : ''}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                   ),
                   Text('${r.playedAt.month}/${r.playedAt.day} ${r.playedAt.hour}:${r.playedAt.minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                      style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
                 ]),
               )),
         ],
         if (ph.entries.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('尚無播放紀錄 — 播放歌曲超過一半時會自動記錄',
                 style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
@@ -419,7 +419,7 @@ class _StatsPageState extends State<StatsPage> {
         const SizedBox(width: 8),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+          Text(label, style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
         ]),
       ]),
     );
@@ -439,7 +439,7 @@ class _StatsPageState extends State<StatsPage> {
         getDrawingHorizontalLine: (_) => FlLine(color: AppColors.border.withValues(alpha: 0.2), strokeWidth: 1)),
       titlesData: FlTitlesData(
         leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 50,
-          getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(color: AppColors.textMuted, fontSize: 9)))),
+          getTitlesWidget: (v, _) => Text('${v.toInt()}', style: TextStyle(color: AppColors.textMuted, fontSize: 9)))),
         rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 20,
@@ -447,7 +447,7 @@ class _StatsPageState extends State<StatsPage> {
             final idx = v.toInt();
             if (idx < 0 || idx >= _history.length) return const SizedBox();
             return Text('${_history[idx].time.month}/${_history[idx].time.day}',
-                style: const TextStyle(color: AppColors.textMuted, fontSize: 9));
+                style: TextStyle(color: AppColors.textMuted, fontSize: 9));
           })),
       ),
       borderData: FlBorderData(show: false),
@@ -479,7 +479,7 @@ class _StatsPageState extends State<StatsPage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('📄 ${t('stats.format_breakdown')}',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w600)),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         ...items.map((e) {
           final pct = totalItems > 0 ? (e.value / totalItems * 100) : 0.0;
@@ -488,11 +488,11 @@ class _StatsPageState extends State<StatsPage> {
             child: Row(children: [
               SizedBox(
                 width: 40,
-                child: Text(e.key, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas')),
+                child: Text(e.key, style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas')),
               ),
               SizedBox(
                 width: 50,
-                child: Text('${e.value}', style: const TextStyle(color: AppColors.text, fontSize: 10, fontFamily: 'Consolas')),
+                child: Text('${e.value}', style: TextStyle(color: AppColors.text, fontSize: 10, fontFamily: 'Consolas')),
               ),
               Expanded(
                 child: ClipRRect(
@@ -508,14 +508,14 @@ class _StatsPageState extends State<StatsPage> {
               SizedBox(
                 width: 45,
                 child: Text('${pct.toStringAsFixed(1)}%',
-                    style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas'), textAlign: TextAlign.right),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas'), textAlign: TextAlign.right),
               ),
             ]),
           );
         }),
         const SizedBox(height: 4),
         Text('${t('stats.total_files')}: $totalItems',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas')),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontFamily: 'Consolas')),
       ]),
     );
   }
@@ -568,7 +568,7 @@ class _StatsPageState extends State<StatsPage> {
           ]),
           const SizedBox(height: 2),
           Text('平均 ${avg.toStringAsFixed(1)}  |  ${p10.toStringAsFixed(1)} ~ ${p90.toStringAsFixed(1)} (P10-P90)  |  ${minV.toStringAsFixed(1)} ~ ${maxV.toStringAsFixed(1)}',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
           const SizedBox(height: 10),
           SizedBox(
             height: 200,
@@ -590,7 +590,7 @@ class _StatsPageState extends State<StatsPage> {
                   showTitles: true, reservedSize: 32,
                   getTitlesWidget: (v, _) {
                     if (v == 0) return const SizedBox.shrink();
-                    return Text('${v.toInt()}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted));
+                    return Text('${v.toInt()}', style: TextStyle(fontSize: 12, color: AppColors.textMuted));
                   })),
                 rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -643,7 +643,7 @@ class _StatsPageState extends State<StatsPage> {
           getDrawingHorizontalLine: (_) => FlLine(color: AppColors.border.withValues(alpha: 0.2), strokeWidth: 1)),
         titlesData: FlTitlesData(
           leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 35,
-            getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(color: AppColors.textMuted, fontSize: 9)))),
+            getTitlesWidget: (v, _) => Text('${v.toInt()}', style: TextStyle(color: AppColors.textMuted, fontSize: 9)))),
           rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 20,
@@ -651,7 +651,7 @@ class _StatsPageState extends State<StatsPage> {
               final idx = v.toInt();
               if (idx < 0 || idx >= _history.length) return const SizedBox();
               return Text('${_history[idx].time.month}/${_history[idx].time.day}',
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 9));
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 9));
             })),
         ),
         borderData: FlBorderData(show: false),
@@ -674,7 +674,7 @@ class _StatsPageState extends State<StatsPage> {
           child: Row(children: [
             Container(width: 8, height: 8, decoration: BoxDecoration(color: colors[e.key % colors.length], shape: BoxShape.circle)),
             const SizedBox(width: 6),
-            Expanded(child: Text(e.value, style: const TextStyle(color: AppColors.textSecondary, fontSize: 9), overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(e.value, style: TextStyle(color: AppColors.textSecondary, fontSize: 9), overflow: TextOverflow.ellipsis)),
           ]),
         )).toList(),
       )),
@@ -686,12 +686,12 @@ class _StatsPageState extends State<StatsPage> {
     final maxRpm = rpm.fold<int>(0, (m, e) => e[1] > m ? e[1] : m);
     return _ChartCard('Groq RPM (最近60分鐘)', maxRpm, SizedBox(
       height: 140,
-      child: maxRpm == 0 ? const Center(child: Text('尚無 Groq 呼叫紀錄', style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
+      child: maxRpm == 0 ? Center(child: Text('尚無 Groq 呼叫紀錄', style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
       : LineChart(LineChartData(
         gridData: FlGridData(show: true, drawVerticalLine: false,
           horizontalInterval: (maxRpm > 4 ? (maxRpm / 4).ceilToDouble() : 1)),
-        titlesData: FlTitlesData(leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 24, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 8, color: AppColors.textMuted)))),
-          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 10, getTitlesWidget: (v, _) => Text('${-60 + v.toInt()}', style: const TextStyle(fontSize: 8, color: AppColors.textMuted)))),
+        titlesData: FlTitlesData(leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 24, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: TextStyle(fontSize: 8, color: AppColors.textMuted)))),
+          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 10, getTitlesWidget: (v, _) => Text('${-60 + v.toInt()}', style: TextStyle(fontSize: 8, color: AppColors.textMuted)))),
           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false))),
         borderData: FlBorderData(show: false),
@@ -722,7 +722,7 @@ class _ChartCard extends StatelessWidget {
         Row(children: [
           Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const Spacer(),
-          Text('目前 $currentValue', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+          Text('目前 $currentValue', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
         ]),
         const SizedBox(height: 12),
         SizedBox(height: 140, child: chart),
@@ -747,7 +747,7 @@ class _MetricCard extends StatelessWidget {
         Icon(icon, color: color, size: 20),
         const SizedBox(height: 10),
         Text(value, style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.bold)),
-        Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+        Text(label, style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
       ]),
     );
   }
@@ -762,7 +762,7 @@ class _Legend extends StatelessWidget {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
       const SizedBox(width: 6),
-      Text('$label ', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      Text('$label ', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
       Text(count, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
     ]);
   }

@@ -59,6 +59,8 @@ class _PlaylistAdminAppState extends State<PlaylistAdminApp> {
   @override
   Widget build(BuildContext context) {
     final isDark = ConfigService.instance.config.theme != 'light';
+    // 共用色票依亮暗切換（全 App 畫面讀 AppColors，須在建主題前寫入）。
+    AppColors.brightness = isDark ? Brightness.dark : Brightness.light;
     return MaterialApp(
       title: t('app.title'),
       navigatorKey: navigatorKey,
@@ -288,7 +290,7 @@ class _MainShellState extends State<MainShell> {
             ),
             InkWell(
               onTap: () => setState(() => _tourStep = -1),
-              child: const Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
+              child: Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
             ),
           ]),
           const SizedBox(height: 8),
@@ -308,7 +310,7 @@ class _MainShellState extends State<MainShell> {
           Row(children: [
             TextButton(
               onPressed: () => setState(() => _tourStep = -1),
-              child: const Text('跳過', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              child: Text('跳過', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
             ),
             const Spacer(),
             if (idx > 0)
@@ -527,7 +529,7 @@ class _MobileUpdateBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('更新下載中 ${svc.progressLabel}',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12, color: AppColors.textSecondary)),
                       const SizedBox(height: 6),
                       ClipRRect(
@@ -629,9 +631,9 @@ class _PlaylistNavItem extends StatelessWidget {
                   Text(name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: AppColors.textSecondary, fontSize: 12.5)),
-                  const Text('歌單',
+                  Text('歌單',
                       style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
                 ],
               ),
@@ -698,7 +700,7 @@ class _SidebarState extends State<_Sidebar> {
   Widget build(BuildContext context) {
     return Container(
       width: 220,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: Color(0xFF111111),
         border: Border(right: BorderSide(color: AppColors.border, width: 1)),
       ),
@@ -722,8 +724,8 @@ class _SidebarState extends State<_Sidebar> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(t('app.sidebar.playlist'), style: const TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.bold)),
-                    Text(t('app.sidebar.admin'), style: const TextStyle(color: AppColors.textMuted, fontSize: 10, letterSpacing: 1.2)),
+                    Text(t('app.sidebar.playlist'), style: TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.bold)),
+                    Text(t('app.sidebar.admin'), style: TextStyle(color: AppColors.textMuted, fontSize: 10, letterSpacing: 1.2)),
                   ],
                 ),
               ],
@@ -779,11 +781,11 @@ class _SidebarState extends State<_Sidebar> {
               ),
             );
           }),
-          const SizedBox(height: 6),
+          SizedBox(height: 6),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 6, 2),
+            padding: EdgeInsets.fromLTRB(16, 2, 6, 2),
             child: Row(children: [
-              const Expanded(
+              Expanded(
                 child: Text('你的音樂庫',
                     style: TextStyle(
                         color: AppColors.textMuted,
@@ -819,13 +821,13 @@ class _SidebarState extends State<_Sidebar> {
                 controller: _filterCtrl,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                style: const TextStyle(fontSize: 12),
+                style: TextStyle(fontSize: 12),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: '輸入關鍵字過濾…',
                   hintStyle:
-                      const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                  prefixIcon: const Icon(Icons.search_rounded,
+                      TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  prefixIcon: Icon(Icons.search_rounded,
                       size: 14, color: AppColors.textMuted),
                   prefixIconConstraints: const BoxConstraints(minWidth: 28),
                   filled: true,
@@ -855,7 +857,7 @@ class _SidebarState extends State<_Sidebar> {
                         q.isEmpty
                             ? '還沒有歌單（＋ 到歌單庫新增）'
                             : '找不到「${_filterCtrl.text.trim()}」',
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: AppColors.textMuted, fontSize: 10)));
               }
               return ListView.builder(
@@ -996,7 +998,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.bg,
         border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
       ),
@@ -1027,7 +1029,7 @@ class _MobileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.bg,
         border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
       ),

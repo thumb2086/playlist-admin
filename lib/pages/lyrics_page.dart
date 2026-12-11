@@ -138,7 +138,7 @@ class _LyricsPageState extends State<LyricsPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const ColoredBox(
+      return ColoredBox(
         color: AppColors.bg,
         child: Center(child: CircularProgressIndicator()),
       );
@@ -148,11 +148,11 @@ class _LyricsPageState extends State<LyricsPage> {
         color: AppColors.bg,
         child: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.lyrics_outlined, size: 48, color: AppColors.textMuted),
+            Icon(Icons.lyrics_outlined, size: 48, color: AppColors.textMuted),
             const SizedBox(height: 12),
-            const Text('找不到歌詞',
+            Text('找不到歌詞',
                 style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -174,7 +174,7 @@ class _LyricsPageState extends State<LyricsPage> {
         // 標題列（取代 AppBar）
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.surface,
             border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
           ),
@@ -194,7 +194,7 @@ class _LyricsPageState extends State<LyricsPage> {
                     padding: const EdgeInsets.only(left: 8),
                     child: Text(
                       widget.album!,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12, color: AppColors.textMuted),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -223,9 +223,9 @@ class _LyricsPageState extends State<LyricsPage> {
               ]),
             ],
             if (showSynced) ...[
-              const SizedBox(height: 4),
+              SizedBox(height: 4),
               Row(children: [
-                const Text('時間偏移',
+                Text('時間偏移',
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 TextButton(
                   onPressed: () => _adjustOffset(-0.5),
@@ -233,7 +233,7 @@ class _LyricsPageState extends State<LyricsPage> {
                 ),
                 Text(
                   '${_offsetSec >= 0 ? '+' : ''}${_offsetSec.toStringAsFixed(1)}s',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12, color: AppColors.textSecondary),
                 ),
                 TextButton(
@@ -241,7 +241,7 @@ class _LyricsPageState extends State<LyricsPage> {
                   child: const Text('+0.5s'),
                 ),
                 const Spacer(),
-                const Text('點任意行可跳轉',
+                Text('點任意行可跳轉',
                     style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
               ]),
             ],
@@ -303,7 +303,7 @@ class _LyricsPageState extends State<LyricsPage> {
       padding: const EdgeInsets.all(24),
       child: Text(
         _result!.plainLyrics ?? _result!.syncedLyrics ?? '',
-        style: const TextStyle(
+        style: TextStyle(
             fontSize: 15, height: 1.7, color: AppColors.textSecondary),
       ),
     );

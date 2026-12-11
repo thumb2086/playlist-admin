@@ -171,7 +171,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
               const SizedBox(height: 8),
               ElevatedButton.icon(onPressed: _loggingIn ? null : _loginFlow, icon: _loggingIn ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login_rounded), label: const Text('登入 Spotify (PKCE)')),
               const SizedBox(height: 8),
-              Text('步驟：1) developer.spotify.com 建立 app → Redirect URI 註冊 http://127.0.0.1 (任意端口) → 複製 Client ID → 貼上上方。\n2) 按登入 → 瀏覽器授權 → 自動回傳 token。\nScopes：library/playlists read。', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              Text('步驟：1) developer.spotify.com 建立 app → Redirect URI 註冊 http://127.0.0.1 (任意端口) → 複製 Client ID → 貼上上方。\n2) 按登入 → 瀏覽器授權 → 自動回傳 token。\nScopes：library/playlists read。', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
               if (_status != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status!, style: const TextStyle(color: AppColors.accent, fontSize: 12))),
             ]),
           ),
@@ -217,7 +217,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                 dense: true,
                 leading: CachedCover(url: cover, width: 40, height: 40, radius: 4, label: name, subtitle: sub, icon: Icons.music_note_rounded),
                 title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
                 trailing: _tab == 'playlists'
                     ? IconButton(icon: const Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '匯入為本機歌單', onPressed: () => _importPlaylist(id, name))
                     : null,
