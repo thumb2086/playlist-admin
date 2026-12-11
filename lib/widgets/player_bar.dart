@@ -1,15 +1,67 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../app.dart';
 import '../pages/lyrics_page.dart';
 import '../services/config_service.dart';
 import '../services/player_controller.dart';
+import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
 import 'dark_theme.dart';
 import 'queue_panel.dart';
 
 /// Spotube-style persistent bottom player bar: cover + title/artist +
 /// seek bar + controls (shuffle/prev/play/next/repeat) + volume + queue.
+Widget _coverWidget(PlayerController ctrl, double size, double radius) {
+    // iconSize 是舊參數：播放列預設 24 實際要填滿 48 容器；
+    // 詳情面板傳入的是大圖邊長，直接當寬高。
+    // 不顯示代替圖：沒封面／解碼失敗就空白（真圖到位才出現）。
+    Widget placeholder() => ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: SizedBox(width: size, height: size),
+        );
+    final cp = ctrl.coverPath;
+    if (cp == null) return placeholder();
+    final bytes = ctrl.getArtworkBytes();
+    if (bytes != null) {
+      return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => placeholder());
+    }
+    if (cp.startsWith('http')) {
+      return CachedCover(
+        url: cp,
+        width: size,
+        height: size,
+        radius: radius,
+        label: ctrl.title,
+        subtitle: ctrl.artist,
+      );
+    }
+    // 同步來的單曲封面（手機）：嵌入圖/網址都沒有時，讀同步快取的圖檔。
+    final playingPath = ctrl.currentPlayingPath;
+    if (playingPath != null) {
+      final stem = playingPath
+          .split(RegExp(r'[\\/]'))
+          .last
+          .replaceAll(RegExp(r'\.\w+$'), '');
+      final syncedCover = SyncClient.localTrackCoverPath(stem);
+      if (syncedCover != null && File(syncedCover).existsSync()) {
+        return Image.file(
+            File(syncedCover),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => placeholder());
+      }
+    }
+    if (File(cp).existsSync()) {
+      return Image.file(File(cp), width: size, height: size, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => placeholder());
+    }
+    return placeholder();
+  }
+
+
 class PlayerBar extends StatefulWidget {
   const PlayerBar({super.key});
   @override
@@ -35,60 +87,24 @@ class _PlayerBarState extends State<PlayerBar> {
 
   void _onState() => setState(() {});
 
-  Widget _buildCover({double iconSize = 24}) {
-    // iconSize 是舊參數：播放列預設 24 實際要填滿 48 容器；
-    // 詳情面板傳入的是大圖邊長，直接當寬高。
+  Widget _buildCover({double iconSize = 24, double radius = 6}) {
     final size = iconSize < 48 ? 48.0 : iconSize;
-    // 不顯示代替圖：沒封面／解碼失敗就空白（真圖到位才出現）。
-    Widget placeholder() => ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(width: size, height: size),
-        );
-    final cp = _ctrl.coverPath;
-    if (cp == null) return placeholder();
-    final bytes = _ctrl.getArtworkBytes();
-    if (bytes != null) {
-      return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => placeholder());
-    }
-    if (cp.startsWith('http')) {
-      return CachedCover(
-        url: cp,
-        width: size,
-        height: size,
-        radius: 6,
-        label: _ctrl.title,
-        subtitle: _ctrl.artist,
-      );
-    }
-    // 同步來的單曲封面（手機）：嵌入圖/網址都沒有時，讀同步快取的圖檔。
-    final playingPath = _ctrl.currentPlayingPath;
-    if (playingPath != null) {
-      final stem = playingPath
-          .split(RegExp(r'[\\/]'))
-          .last
-          .replaceAll(RegExp(r'\.\w+$'), '');
-      final syncedCover = SyncClient.localTrackCoverPath(stem);
-      if (syncedCover != null && File(syncedCover).existsSync()) {
-        return Image.file(
-            File(syncedCover),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => placeholder());
-      }
-    }
-    if (File(cp).existsSync()) {
-      return Image.file(File(cp), width: size, height: size, fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => placeholder());
-    }
-    return placeholder();
+    return _coverWidget(_ctrl, size, radius);
   }
 
   /// 點縮圖 → Spotify 式詳細面板：大封面 + 曲目資訊 + 品質。
   /// 面板是 Stateful：訂閱 PlayerController，位元率/取樣率等 mpv 稍後
   /// 才回報的值會即時補上（開在 00:00 時不會永遠空著）。
   void _showTrackDetail() {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      // 手機：全螢幕現在播放頁（大封面置中，比照 Spotube 手機版）。
+      Navigator.of(context).push(
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => const _NowPlayingPage()),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.card,
@@ -571,6 +587,303 @@ class _QueueDrawerState extends State<_QueueDrawer> {
         ),
         const Expanded(child: QueueList()),
       ]),
+    );
+  }
+}
+
+/// 手機全螢幕現在播放頁（比照 Spotube 手機版）：
+/// 大封面置中、標題/藝人置中、愛心與佇列圓鈕、拖曳進度條、大播放鈕。
+/// 桌面版不走這頁（維持原本詳情面板）。
+class _NowPlayingPage extends StatefulWidget {
+  const _NowPlayingPage();
+
+  @override
+  State<_NowPlayingPage> createState() => _NowPlayingPageState();
+}
+
+class _NowPlayingPageState extends State<_NowPlayingPage> {
+  final _ctrl = PlayerController.instance;
+  bool _seeking = false;
+  double _seekValue = 0;
+  bool _isFav = false;
+  String _favLoadedKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_onChanged);
+    _loadFav();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  String get _favKey => '${_ctrl.title} - ${_ctrl.artist}';
+
+  static String _normFav(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+    final key = _favKey;
+    if (key != _favLoadedKey) {
+      _favLoadedKey = key;
+      _loadFav();
+    }
+  }
+
+  Future<void> _loadFav() async {
+    final favs = await FavoritesService.load();
+    if (!mounted) return;
+    final isFav = favs.any((f) => _normFav(f) == _normFav(_favKey));
+    if (isFav != _isFav) setState(() => _isFav = isFav);
+  }
+
+  Future<void> _toggleFav() async {
+    await FavoritesService.toggle(_favKey);
+    _favLoadedKey = '';
+    await _loadFav();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  void _openLyrics() {
+    Navigator.of(context).pop();
+    MainShell.showDetail(LyricsPage(
+      artist: _ctrl.artist,
+      track: _ctrl.title,
+      album: _ctrl.album.isEmpty ? null : _ctrl.album,
+      durationSec: _ctrl.duration.inSeconds,
+    ));
+  }
+
+  void _showQueue() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.card,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.75,
+        child: QueuePanel(onClose: () => Navigator.of(ctx).pop()),
+      ),
+    );
+  }
+
+  Widget _circleBtn(IconData icon, VoidCallback? onTap,
+      {bool active = false, Color? color}) {
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: IconButton(
+        icon: Icon(icon,
+            size: 20,
+            color: color ?? (active ? AppColors.accent : AppColors.text)),
+        onPressed: onTap,
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dur = _ctrl.duration;
+    final pos =
+        _seeking ? Duration(seconds: _seekValue.toInt()) : _ctrl.position;
+    final maxDur =
+        dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
+    final coverSize = MediaQuery.of(context).size.width - 64;
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: GestureDetector(
+          onVerticalDragEnd: (d) {
+            if (d.primaryVelocity != null && d.primaryVelocity! > 400) {
+              Navigator.of(context).pop();
+            }
+          },
+          child: Column(children: [
+            Row(children: [
+              IconButton(
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              const Expanded(
+                child: Text('現在播放',
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              IconButton(
+                icon: const Icon(Icons.lyrics_rounded),
+                tooltip: '歌詞',
+                onPressed: _openLyrics,
+              ),
+              IconButton(
+                icon: const Icon(Icons.queue_music_rounded),
+                tooltip: '佇列',
+                onPressed: _showQueue,
+              ),
+            ]),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: _coverWidget(_ctrl, coverSize, 20),
+              ),
+            ),
+            const SizedBox(height: 28),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Row(children: [
+                _circleBtn(
+                  _isFav
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  _toggleFav,
+                  active: _isFav,
+                  color: _isFav ? AppColors.accent : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(children: [
+                    Text(_ctrl.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(_ctrl.artist,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 14,
+                            color: AppColors.textMuted,
+                            decoration: TextDecoration.underline)),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                _circleBtn(Icons.queue_music_rounded, _showQueue),
+              ]),
+            ),
+            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 3,
+                    thumbShape:
+                        const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    overlayShape:
+                        const RoundSliderOverlayShape(overlayRadius: 12),
+                    activeTrackColor: AppColors.accent,
+                    inactiveTrackColor: AppColors.surfaceLight,
+                    thumbColor: Colors.white,
+                  ),
+                  child: Slider(
+                    value: _seeking
+                        ? _seekValue
+                        : pos.inMilliseconds.toDouble().clamp(0, maxDur),
+                    max: maxDur,
+                    onChanged: (v) => setState(() {
+                      _seeking = true;
+                      _seekValue = v;
+                    }),
+                    onChangeEnd: (v) {
+                      _seeking = false;
+                      _ctrl.seek(Duration(milliseconds: v.toInt()));
+                    },
+                  ),
+                ),
+                Row(children: [
+                  Text(_fmt(pos),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                          fontFamily: 'Consolas')),
+                  const Spacer(),
+                  Text(_fmt(dur),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                          fontFamily: 'Consolas')),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.shuffle_rounded,
+                        color: _ctrl.shuffle
+                            ? AppColors.accent
+                            : AppColors.textMuted),
+                    tooltip: _ctrl.shuffle ? '隨機播放 (開)' : '隨機播放 (關)',
+                    onPressed: _ctrl.toggleShuffle,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.skip_previous_rounded, size: 30),
+                    onPressed: _ctrl.previous,
+                  ),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                          colors: [AppColors.accent, Color(0xFF169C46)]),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: Icon(
+                          _ctrl.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 34,
+                          color: Colors.black),
+                      onPressed: _ctrl.togglePlay,
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.skip_next_rounded, size: 30),
+                    onPressed: _ctrl.next,
+                  ),
+                  IconButton(
+                    icon: Icon(
+                        _ctrl.loop
+                            ? Icons.repeat_rounded
+                            : Icons.repeat_one_rounded,
+                        color: _ctrl.loop
+                            ? AppColors.accent
+                            : AppColors.textMuted),
+                    tooltip: _ctrl.loop ? '循環播放' : '單曲循環',
+                    onPressed: _ctrl.toggleLoop,
+                  ),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }
