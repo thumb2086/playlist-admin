@@ -681,6 +681,8 @@ class _SyncServerRow extends StatefulWidget {
 }
 
 class _SyncServerRowState extends State<_SyncServerRow> {
+  late final TextEditingController _tokenCtrl = TextEditingController(
+      text: ConfigService.instance.config.syncServerToken);
   bool _toggling = false;
   String _url = '';
   bool _failed = false;
@@ -749,6 +751,12 @@ class _SyncServerRowState extends State<_SyncServerRow> {
   }
 
   @override
+  void dispose() {
+    _tokenCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -776,6 +784,24 @@ class _SyncServerRowState extends State<_SyncServerRow> {
               onChanged: _toggle,
             ),
         ]),
+        if (_on) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _tokenCtrl,
+            obscureText: true,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+              labelText: '同步 Token',
+              hintText: '遠端接取必填；留空只限區網',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) async {
+              ConfigService.instance.config.syncServerToken = v.trim();
+              await ConfigService.instance.save();
+            },
+          ),
+        ],
         if (_failed)
           const Padding(
             padding: EdgeInsets.only(top: 4),

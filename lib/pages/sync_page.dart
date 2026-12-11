@@ -20,6 +20,8 @@ class SyncPage extends StatefulWidget {
 class _SyncPageState extends State<SyncPage> {
   final _ipCtrl = TextEditingController();
   final _portCtrl = TextEditingController(text: '${SyncServer.httpPortBase}');
+  final _tokenCtrl = TextEditingController(
+      text: ConfigService.instance.config.syncServerToken);
   List<SyncHost> _hosts = [];
   SyncHost? _host;
   bool _busy = false;
@@ -38,6 +40,7 @@ class _SyncPageState extends State<SyncPage> {
   void dispose() {
     _ipCtrl.dispose();
     _portCtrl.dispose();
+    _tokenCtrl.dispose();
     super.dispose();
   }
 
@@ -80,10 +83,11 @@ class _SyncPageState extends State<SyncPage> {
     // 記住電腦位址：直連播不動時，播放器經這台轉播（免再掃描）。
     try {
       final c = ConfigService.instance.config;
-      c.lastSyncHost = '${h.ip}:${h.port}';
+      c.lastSyncHost = h.isRemoteUrl ? h.ip : '${h.ip}:${h.port}';
+      c.syncServerToken = h.token;
       await ConfigService.instance.save();
     } catch (_) {}
-    _say('已連線 ${h.ip}:${h.port}（電腦共 ${h.tracks} 首），按「比對差異」。');
+    _say('已連線 ${h.baseUrl}（電腦共 ${h.tracks} 首），按「比對差異」。');
   }
 
   /// 掃電腦設定頁的 QR（內容就是 http://ip:port）：掃到→ping→連線。
@@ -113,7 +117,8 @@ class _SyncPageState extends State<SyncPage> {
     setState(() => _busy = true);
     _say('QR 掃到 ${m.group(1)}:$port，連線中…');
     try {
-      final h = await SyncClient.ping(m.group(1)!, port);
+      final h = await SyncClient.ping(m.group(1)!, port,
+          token: _tokenCtrl.text.trim());
       if (!mounted) return;
       if (h == null) {
         _say('連不上（電腦開關沒開？不同 Wi-Fi？熱點 IP 變了？重看電腦 QR）');
@@ -125,20 +130,44 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
-  Future<void> _connectManual() async {    final ip = _ipCtrl.text.trim();
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 0;
-    if (ip.isEmpty || port <= 0) {
-      _say('IP 或 port 不對。port 預設 ${SyncServer.httpPortBase}。');
+  Future<void> _connectManual() async {
+    final raw = _ipCtrl.text.trim();
+    final token = _tokenCtrl.text.trim();
+    if (raw.isEmpty) {
+      _say('IP 或遠端網址不能空。');
       return;
     }
     if (_busy) return;
     setState(() => _busy = true);
     _say('連線中…');
     try {
-      final h = await SyncClient.ping(ip, port);
+      SyncHost? h;
+      String targetLabel;
+      if (raw.startsWith('http://') || raw.startsWith('https://')) {
+        // 遠端同步（Cloudflare Tunnel 等）：整串網址直接用，port 欄不用填。
+        final url = raw.replaceAll(RegExp(r'/+$'), '');
+        final uri = Uri.tryParse(url);
+        if (uri == null || uri.host.isEmpty) {
+          _say('網址格式不對（要像 https://sync.example.com）。');
+          return;
+        }
+        final port =
+            uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+        targetLabel = url;
+        h = await SyncClient.ping(uri.host, port,
+            ipOverride: url, token: token);
+      } else {
+        final port = int.tryParse(_portCtrl.text.trim()) ?? 0;
+        if (port <= 0) {
+          _say('port 不對。預設 ${SyncServer.httpPortBase}，遠端網址可直接貼 https://… 不用填 port。');
+          return;
+        }
+        targetLabel = '$raw:$port';
+        h = await SyncClient.ping(raw, port, token: token);
+      }
       if (!mounted) return;
       if (h == null) {
-        _say('連不上 $ip:$port（電腦開關沒開？不同 Wi-Fi？IP 打錯？）');
+        _say('連不上 $targetLabel（電腦開關沒開？網址/token 不對？）');
       } else {
         await _connect(h);
       }
@@ -243,14 +272,17 @@ class _SyncPageState extends State<SyncPage> {
       }
       // 單曲封面補齊：只打還沒有圖的（404 留空標記，之後不再重打）
       var trackCovers = 0;
+      var lyricCount = 0;
+      List<String> mine = const [];
       try {
         final stems = await SyncClient.fetchPlaylistStems(h);
         final local = await SyncClient.localIndex();
-        final mine = local.keys.where(stems.contains).toList();
+        mine = local.keys.where(stems.contains).toList();
         trackCovers = await _backfillTrackCovers(h, mine);
+        lyricCount = await _backfillLyrics(h, mine);
       } catch (_) {}
       if (!mounted) return;
-      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL，封面 $covers 張${trackCovers > 0 ? '，單曲封面 $trackCovers 張' : ''}）');
+      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL，封面 $covers 張${trackCovers > 0 ? '，單曲封面 $trackCovers 張' : ''}${lyricCount > 0 ? '，歌詞 $lyricCount 首' : ''}）');
     } catch (e) {
       _say('歌單同步失敗：$e');
     } finally {
@@ -281,6 +313,24 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   /// 清除非歌單歌曲：確認後只刪 App 音樂資料夾內的檔案（含歌詞與單曲封面）。
+  /// 補歌詞檔：本地還沒有 .lrc 的 stem 才打端點，4 路並行。
+  Future<int> _backfillLyrics(SyncHost h, List<String> stems) async {
+    var added = 0;
+    var processed = 0;
+    for (var i = 0; i < stems.length; i += 4) {
+      if (!mounted) break;
+      final batch = stems.skip(i).take(4).toList();
+      final results = await Future.wait(
+          batch.map((stem) => SyncClient.downloadLyricsSidecar(h, stem)));
+      added += results.where((e) => e).length;
+      processed += batch.length;
+      if (processed < stems.length) {
+        _say('補歌詞中… $processed/${stems.length}');
+      }
+    }
+    return added;
+  }
+
   Future<void> _cleanupExtras() async {
     if (_busy || _extraFiles.isEmpty) return;
     final mb = (_extraBytes / 1048576).toStringAsFixed(1);
@@ -402,15 +452,17 @@ class _SyncPageState extends State<SyncPage> {
     if (!mounted) return;
     setState(() => _busy = false);
     var coverAdded = 0;
+    var lyricAdded = 0;
     if (!_cancel) {
       try {
         coverAdded = await _backfillTrackCovers(h, coverStems);
+        lyricAdded = await _backfillLyrics(h, coverStems);
       } catch (_) {}
     }
     if (!mounted) return;
     final msg = _cancel
         ? '已取消：成功 $_done 首、失敗 $_failed 首'
-        : '同步完成：成功 $_done 首${_failed > 0 ? '、失敗 $_failed 首' : ''}${coverAdded > 0 ? '，封面補了 $coverAdded 張' : ''}';
+        : '同步完成：成功 $_done 首${_failed > 0 ? '、失敗 $_failed 首' : ''}${coverAdded > 0 ? '，封面補了 $coverAdded 張' : ''}${lyricAdded > 0 ? '，歌詞 $lyricAdded 首' : ''}';
     _say(msg);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(msg)));
@@ -486,10 +538,10 @@ class _SyncPageState extends State<SyncPage> {
                   flex: 3,
                   child: TextField(
                     controller: _ipCtrl,
-                    keyboardType: TextInputType.number,
+                    keyboardType: TextInputType.text,
                     style: const TextStyle(fontSize: 13),
                     decoration: const InputDecoration(
-                      hintText: '手輸 IP，如 192.168.1.5',
+                      hintText: 'IP 或遠端網址（https://…）',
                       isDense: true,
                       border: OutlineInputBorder(),
                     ),
@@ -525,6 +577,18 @@ class _SyncPageState extends State<SyncPage> {
                     backgroundColor: AppColors.surfaceLight),
               ),
             ]),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _tokenCtrl,
+              obscureText: true,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                hintText: '遠端 token（選填；區網免填，Cloudflare Tunnel 才要）',
+                isDense: true,
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.key_rounded, size: 16),
+              ),
+            ),
             const SizedBox(height: 12),
             if (_status.isNotEmpty)
               Text(_status,

@@ -12,13 +12,20 @@ import 'playlist_parser.dart';
 /// 流程：discover（UDP）或手輸 IP → ping → tracks → diff（缺檔/大小變/新版）
 /// → download（串流寫檔 + .part→改名 + 對齊 mtime）。
 class SyncHost {
-  final String ip;
+  final String ip; // 一般是 IP；遠端同步時是完整 https 網址
   final int port;
   final int tracks;
-  SyncHost({required this.ip, required this.port, required this.tracks});
-  String get baseUrl => 'http://$ip:$port';
+  final String token;
+  SyncHost(
+      {required this.ip,
+      required this.port,
+      required this.tracks,
+      this.token = ''});
+  bool get isRemoteUrl => ip.startsWith('http://') || ip.startsWith('https://');
+  String get baseUrl => isRemoteUrl ? ip : 'http://$ip:$port';
   @override
-  String toString() => '$ip:$port（$tracks 首）';
+  String toString() =>
+      isRemoteUrl ? '$ip（$tracks 首）' : '$ip:$port（$tracks 首）';
 }
 
 class SyncTrack {
@@ -46,6 +53,13 @@ class SyncPlaylist {
 
 class SyncClient {
   static final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+
+  /// 統一請求入口：有 token 就帶上 x-sync-token（遠端同步驗證用）。
+  static Future<HttpClientRequest> _get(SyncHost host, Uri uri) async {
+    final req = await _http.getUrl(uri);
+    if (host.token.isNotEmpty) req.headers.set('x-sync-token', host.token);
+    return req;
+  }
 
   /// UDP 廣播找區網電腦（3 秒）。回傳找到的主機（可能多台）。
   static Future<List<SyncHost>> discover(
@@ -90,26 +104,37 @@ class SyncClient {
     return found.values.toList();
   }
 
-  static Future<SyncHost?> ping(String ip, int port) async {
+  static Future<SyncHost?> ping(String ip, int port,
+      {String? token, String? ipOverride}) async {
+    final effectiveToken =
+        (token != null && token.isNotEmpty)
+            ? token
+            : ConfigService.instance.config.syncServerToken;
+    final url = ipOverride ?? 'http://$ip:$port';
     try {
       final req = await _http
-          .getUrl(Uri.parse('http://$ip:$port/api/ping'))
+          .getUrl(Uri.parse('$url/api/ping'))
           .timeout(const Duration(seconds: 5));
+      if (effectiveToken.isNotEmpty) {
+        req.headers.set('x-sync-token', effectiveToken);
+      }
       final resp = await req.close().timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) return null;
       final body = await resp.transform(utf8.decoder).join();
       final j = jsonDecode(body) as Map<String, dynamic>;
       if (j['app'] != 'playlist-admin') return null;
       return SyncHost(
-          ip: ip, port: port, tracks: (j['tracks'] as num?)?.toInt() ?? 0);
+          ip: ipOverride ?? ip,
+          port: port,
+          tracks: (j['tracks'] as num?)?.toInt() ?? 0,
+          token: effectiveToken);
     } catch (_) {
       return null;
     }
   }
 
   static Future<List<SyncTrack>> fetchTracks(SyncHost host) async {
-    final req = await _http
-        .getUrl(Uri.parse('${host.baseUrl}/api/tracks'))
+    final req = await _get(host, Uri.parse('${host.baseUrl}/api/tracks'))
         .timeout(const Duration(seconds: 30));
     final resp = await req.close().timeout(const Duration(seconds: 60));
     if (resp.statusCode != 200) {
@@ -125,8 +150,7 @@ class SyncClient {
 
   /// 抓電腦歌單清單（m3u8 名＋Spotify URL 對照）。
   static Future<List<SyncPlaylist>> fetchPlaylists(SyncHost host) async {
-    final req = await _http
-        .getUrl(Uri.parse('${host.baseUrl}/api/playlists'))
+    final req = await _get(host, Uri.parse('${host.baseUrl}/api/playlists'))
         .timeout(const Duration(seconds: 30));
     final resp = await req.close().timeout(const Duration(seconds: 60));
     if (resp.statusCode != 200) {
@@ -196,8 +220,7 @@ class SyncClient {
     try {
       final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       if (safe.isEmpty || safe.contains('..')) return null;
-      final req = await _http
-          .getUrl(Uri.parse(
+      final req = await _get(host, Uri.parse(
               '${host.baseUrl}/playlist/${Uri.encodeComponent(safe)}'))
           .timeout(const Duration(seconds: 15));
       final resp = await req.close().timeout(const Duration(seconds: 60));
@@ -222,8 +245,7 @@ class SyncClient {
       final dir = await ensureLocalPlaylists();
       final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       if (safe.isEmpty || safe.contains('..')) return false;
-      final req = await _http
-          .getUrl(Uri.parse(
+      final req = await _get(host, Uri.parse(
               '${host.baseUrl}/playlist/${Uri.encodeComponent(safe)}'))
           .timeout(const Duration(seconds: 15));
       final resp = await req.close().timeout(const Duration(seconds: 60));
@@ -255,8 +277,7 @@ class SyncClient {
     try {
       final safe = _safeFileName(name);
       if (safe.isEmpty || safe.contains('..')) return false;
-      final req = await _http
-          .getUrl(Uri.parse(
+      final req = await _get(host, Uri.parse(
               '${host.baseUrl}/cover/${Uri.encodeComponent(safe)}'))
           .timeout(const Duration(seconds: 15));
       final resp = await req.close().timeout(const Duration(seconds: 60));
@@ -298,8 +319,7 @@ class SyncClient {
       if (safeStem.isEmpty || safeStem.contains('..')) return false;
       final local = localTrackCoverPath(safeStem);
       if (local != null && File(local).existsSync()) return true;
-      final req = await _http
-          .getUrl(Uri.parse(
+      final req = await _get(host, Uri.parse(
               '${host.baseUrl}/trackcover/${Uri.encodeComponent(safeStem)}'))
           .timeout(const Duration(seconds: 15));
       final resp = await req.close().timeout(const Duration(seconds: 60));
@@ -315,6 +335,36 @@ class SyncClient {
       final bytes = await resp.fold<List<int>>(
           [], (prev, chunk) => prev..addAll(chunk));
       if (bytes.isEmpty) return false;
+      await target.writeAsBytes(bytes, flush: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 下單一首歌的歌詞檔（電腦端演出 .lrc/.txt）寫到本機歌詞夾，
+  /// 檔名用本機 mp3 的 stem（保留大小寫，與 LyricsPage 本機讀取路徑一致）。
+  /// 已有、或電腦端沒有（404）都回 false（不寫空標記：歌詞之後可能才補上）。
+  static Future<bool> downloadLyricsSidecar(SyncHost host, String stem) async {
+    try {
+      await ensureLocalLibrary();
+      final cfg = ConfigService.instance.config;
+      final localStem = _safeFileName(stem.replaceAll(RegExp(r'\.\w+$'), ''));
+      if (localStem.isEmpty) return false;
+      final target =
+          File('${cfg.lyricsPath}${Platform.pathSeparator}$localStem.lrc');
+      if (await target.exists()) return false;
+      final req = await _get(
+          host,
+          Uri.parse(
+              '${host.baseUrl}/lyrics/${Uri.encodeComponent(localStem.toLowerCase())}'))
+          .timeout(const Duration(seconds: 15));
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      if (resp.statusCode != 200) return false;
+      final bytes = await resp.fold<List<int>>(
+          [], (prev, chunk) => prev..addAll(chunk));
+      if (bytes.isEmpty) return false;
+      await Directory(cfg.lyricsPath).create(recursive: true);
       await target.writeAsBytes(bytes, flush: true);
       return true;
     } catch (_) {
@@ -408,8 +458,7 @@ class SyncClient {
       try {
         await target.parent.create(recursive: true);
         final part = File('${target.path}.part');
-        final req = await _http
-            .getUrl(Uri.parse(
+        final req = await _get(host, Uri.parse(
                 '${host.baseUrl}/file/${track.path.split('/').map(Uri.encodeComponent).join('/')}'))
             .timeout(const Duration(seconds: 15));
         final resp = await req.close();

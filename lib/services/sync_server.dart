@@ -408,6 +408,20 @@ class SyncServer {
         await req.response.close();
         return;
       }
+      // 遠端同步 token：電腦端設定後所有端點都要帶（區網直連也要）。
+      final cfgToken = ConfigService.instance.config.syncServerToken;
+      if (cfgToken.isNotEmpty) {
+        final given = req.headers.value('x-sync-token') ??
+            req.uri.queryParameters['token'] ??
+            '';
+        if (given != cfgToken) {
+          req.response.statusCode = HttpStatus.unauthorized;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode({'error': 'unauthorized'}));
+          await req.response.close();
+          return;
+        }
+      }
       if (segs[0] == 'api' && segs.length >= 2 && segs[1] == 'ping') {
         req.response.headers.contentType = ContentType.json;
         req.response.write(jsonEncode({
@@ -621,6 +635,46 @@ class SyncServer {
         await req.response.close();
         return;
       }
+      if (segs[0] == 'lyrics' && segs.length == 2) {
+        final stem =
+            Uri.decodeComponent(segs[1]).replaceAll(RegExp(r'\.\w+$'), '');
+        if (stem.contains('..') ||
+            stem.contains('/') ||
+            stem.contains(r'\')) {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        final want = stem.toLowerCase();
+        File? found;
+        try {
+          final dir = Directory(ConfigService.instance.config.lyricsPath);
+          if (await dir.exists()) {
+            await for (final f in dir.list(followLinks: false)) {
+              if (f is! File) continue;
+              final lower = f.path.toLowerCase();
+              if (!lower.endsWith('.lrc') && !lower.endsWith('.txt')) continue;
+              if (_stemOfPath(f.path).toLowerCase() == want) {
+                found = f;
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+        if (found == null) {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        final bytes = await found.readAsBytes();
+        req.response.headers.contentType =
+            ContentType('text', 'plain', charset: 'utf-8');
+        req.response.contentLength = bytes.length;
+        req.response.add(bytes);
+        await req.response.close();
+        return;
+      }
+
       // 經電腦轉播：手機直連播不動（IP 被 YouTube 擋）時，
       // 經區網吃電腦的 yt-dlp+cookies 管線（保證能播）。
       // 用法：GET /relay-stream?q=<歌名>（mpv 直接開這個 URL）。

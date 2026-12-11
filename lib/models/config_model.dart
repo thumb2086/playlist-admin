@@ -42,6 +42,7 @@ class AppConfig {
   bool receiveBetaUpdates;
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
   String lastSyncHost; // 上次同步的電腦「ip:port」（手機經電腦轉播用；空=沒連過）
+  String syncServerToken; // 遠端同步 token：電腦端驗證 + 手機連線時帶（空=不驗證，僅區網）
   /// Jam Relay WebSocket URL（可在設定頁修改；空=用內建預設）
   String jamRelayUrl;
   Map<String, String> podcastSubscriptions;
@@ -85,6 +86,7 @@ class AppConfig {
     this.receiveBetaUpdates = false,
     this.syncServerEnabled = false,
     this.lastSyncHost = '',
+    this.syncServerToken = '',
     Map<String, String>? podcastSubscriptions,
         this.jamRelayUrl = '',
     Map<String, String>? podcastHistory,
@@ -210,6 +212,7 @@ class AppConfig {
         receiveBetaUpdates: json['receive_beta_updates'] as bool? ?? false,
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         lastSyncHost: json['last_sync_host'] as String? ?? '',
+        syncServerToken: json['sync_server_token'] as String? ?? '',
         jamRelayUrl: json['jam_relay_url'] as String? ?? '',
         podcastSubscriptions: (json['podcast_subscriptions'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
         podcastHistory: (json['podcast_history'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
@@ -253,6 +256,7 @@ class AppConfig {
         'receive_beta_updates': receiveBetaUpdates,
         'sync_server_enabled': syncServerEnabled,
         'last_sync_host': lastSyncHost,
+        'sync_server_token': syncServerToken,
         'jam_relay_url': jamRelayUrl,
         'podcast_subscriptions': podcastSubscriptions,
         'podcast_history': podcastHistory,
