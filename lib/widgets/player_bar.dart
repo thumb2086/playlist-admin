@@ -144,29 +144,35 @@ class _PlayerBarState extends State<PlayerBar> {
         // 顯示也用 canPlay：直接播放（首頁卡/show▶）沒設 queue，舊的 hasTrack
         // 分支會掉進「無封面槽＋灰字」的 else（診斷已證 art URL 有送到）。
         if (canPlay) ...[
+          // Spotify 式：點封面或歌名 → 播放頁（手機全螢幕/桌面詳情面板）。
           GestureDetector(
-            // Spotify 式：點縮圖 → 詳細面板（專輯/品質/來源）。
             onTap: _showTrackDetail,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                width: 48, height: 48,
-                color: AppColors.surfaceLight,
-                child: _buildCover(),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 140,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(_ctrl.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                Text(_ctrl.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    width: 48, height: 48,
+                    color: AppColors.surfaceLight,
+                    child: _buildCover(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 140,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_ctrl.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      Text(_ctrl.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
