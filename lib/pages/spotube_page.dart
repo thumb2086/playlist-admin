@@ -275,7 +275,7 @@ class _SpotubePageState extends State<SpotubePage> {
         const Text('執行紀錄', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Expanded(flex: 3, child: Container(
-          decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
           clipBehavior: Clip.antiAlias,
           child: _logs.isEmpty
               ? Center(child: Text('按下「一鍵補全」開始下載', style: TextStyle(color: AppColors.textMuted, fontSize: 12)))

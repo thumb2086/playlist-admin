@@ -165,7 +165,7 @@ class _StatsPageState extends State<StatsPage> {
       child: ListView(children: [
         // Metric cards
         Row(children: [
-          Expanded(child: _MetricCard(t('stats.total_files'), '$total', Icons.audio_file_rounded, Colors.white, _loading)),
+          Expanded(child: _MetricCard(t('stats.total_files'), '$total', Icons.audio_file_rounded, AppColors.text, _loading)),
           const SizedBox(width: 10),
           Expanded(child: _MetricCard(t('stats.mp3'), '$_mp3', Icons.music_note_rounded, const Color(0xFF4FC3F7), _loading)),
           if (_flac > 0) ...[
@@ -411,7 +411,7 @@ class _StatsPageState extends State<StatsPage> {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF080808),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(children: [
@@ -474,7 +474,7 @@ class _StatsPageState extends State<StatsPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF080808),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -610,7 +610,7 @@ class _StatsPageState extends State<StatsPage> {
                   strokeWidth: v == 0 ? 1.0 : 0.5)),
               borderData: FlBorderData(show: false),
               extraLinesData: label == 'MP3' ? ExtraLinesData(horizontalLines: [
-                HorizontalLine(y: 14, color: Colors.white.withValues(alpha: 0.3),
+                HorizontalLine(y: 14, color: AppColors.text.withValues(alpha: 0.35),
                   strokeWidth: 1, dashArray: [4, 4]),
               ]) : null,
               barGroups: List.generate(ranges.length, (i) =>

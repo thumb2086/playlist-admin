@@ -698,7 +698,7 @@ class _PodcastTabState extends State<_PodcastTab> {
           Text(t('download.log'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Expanded(flex: 2, child: Container(
-            decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
             clipBehavior: Clip.antiAlias,
             child: _logs.isEmpty
                 ? Center(child: Text(t('download.log_empty'), style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
@@ -861,7 +861,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
       SizedBox(
         height: 200,
         child: Container(
-          decoration: BoxDecoration(color: const Color(0xFF080808), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
           clipBehavior: Clip.antiAlias,
           child: _logs.isEmpty
               ? Center(child: Text(t('download.log_empty'), style: TextStyle(color: AppColors.textMuted, fontSize: 11)))
@@ -925,7 +925,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
         ],
         if (songs.isEmpty && !scanning)
           Padding(padding: const EdgeInsets.only(top: 8),
-            child: Text('✅ 所有歌曲已有 $label 版本', style: const TextStyle(color: Color(0xFFA5D6A7), fontSize: 12))),
+            child: Text('✅ 所有歌曲已有 $label 版本', style: TextStyle(color: AppColors.success, fontSize: 12))),
       ]),
     );
   }

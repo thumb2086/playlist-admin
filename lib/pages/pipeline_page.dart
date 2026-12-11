@@ -357,7 +357,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080808),
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.border),
               ),

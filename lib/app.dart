@@ -67,7 +67,9 @@ class _PlaylistAdminAppState extends State<PlaylistAdminApp> {
       theme: isDark ? buildDarkTheme() : buildLightTheme(),
       darkTheme: buildDarkTheme(),
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      home: const MainShell(),
+      // 亮暗切換時以 key 重掛殼層：AppColors 是全域讀取，切亮暗後
+      // 既有畫面樹若不重建會留舊色，切換後回首頁重新依新色票建構。
+      home: MainShell(key: ValueKey(isDark)),
       debugShowCheckedModeBanner: false,
       // 桌面版滑鼠拖拽預設不滾動（widget test 實證：touch 滾、mouse 不滾）
       // → 明示把 mouse/trackpad 加回 dragDevices，橫向歌單列才滑得動。
@@ -701,7 +703,7 @@ class _SidebarState extends State<_Sidebar> {
     return Container(
       width: 220,
       decoration: BoxDecoration(
-        color: Color(0xFF111111),
+        color: AppColors.surface,
         border: Border(right: BorderSide(color: AppColors.border, width: 1)),
       ),
       child: Column(
