@@ -16,6 +16,7 @@ import 'services/log_manager.dart';
 import 'services/spotify_session.dart';
 import 'services/player_controller.dart';
 import 'services/whats_new.dart';
+import 'services/media_session_service.dart';
 
 int _foundHwnd = 0;
 
@@ -93,6 +94,8 @@ void main() async {
   if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
+  // Android 系統媒體控制面板（通知欄/鎖屏）：接上 audio_service。
+  await MediaSessionService.init();
   // 單一實例鎖（Win32 專用）只在 Windows 桌面執行，手機上跳過。
   if (!kIsWeb && io.Platform.isWindows) {
     _ensureSingleInstance();
