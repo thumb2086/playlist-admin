@@ -205,7 +205,9 @@ class VersionChecker {
 
   /// Download update to temp path, reporting progress 0.0~1.0.
   /// 總超時 + 200MB 上限（寫入中也檢查，chunked 可繞過 contentLength）。
-  static Future<String?> downloadUpdate(String url, {void Function(double)? onProgress}) async {
+  static Future<String?> downloadUpdate(String url,
+      {void Function(int received, int total)? onProgress,
+      bool Function()? isCancelled}) async {
     const cap = 200 * 1024 * 1024;
     final client = http.Client();
     try {
@@ -232,7 +234,8 @@ class VersionChecker {
           written += chunk.length;
           if (written > cap) throw Exception('超過 200MB 上限，中止下載');
           sink.add(chunk);
-          if (total > 0) onProgress?.call(written / total);
+          if (isCancelled?.call() == true) throw Exception('使用者取消下載');
+          onProgress?.call(written, total);
         }
         await sink.flush();
         await sink.close();

@@ -464,6 +464,7 @@ class _MainShellState extends State<MainShell> {
                   ]),
           ),
           const PlayerBar(),
+          if (mobile) _MobileUpdateBanner(svc: _updateSvc),
           if (mobile)
             NavigationBar(
               selectedIndex: _selectedIndex.clamp(0, _navItems.length - 1),
@@ -496,6 +497,87 @@ class _NavItemData {
   /// 逐頁新手導覽：本頁功能重點（空 = 不參與導覽）。
   final List<String> tips;
   const _NavItemData(this.icon, this.activeIcon, this.label, {this.tips = const []});
+}
+
+/// 手機版更新進度橫條：背景下載時常駐在播放列與導覽列之間，
+/// 下載完成後變「安裝」鈕；重置（關閉）只收起橫條，下次檢查會再提醒。
+class _MobileUpdateBanner extends StatelessWidget {
+  final UpdateService svc;
+  const _MobileUpdateBanner({required this.svc});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: svc,
+      builder: (_, __) {
+        if (svc.state == UpdateState.downloading) {
+          return Container(
+            color: AppColors.surface,
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            child: Row(children: [
+              const Icon(Icons.system_update,
+                  size: 18, color: AppColors.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('更新下載中 ${svc.progressLabel}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary)),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: svc.totalBytes > 0 ? svc.progress : null,
+                          minHeight: 5,
+                          backgroundColor: AppColors.surfaceLight,
+                          valueColor:
+                              const AlwaysStoppedAnimation(AppColors.accent),
+                        ),
+                      ),
+                    ]),
+              ),
+              IconButton(
+                tooltip: '取消下載',
+                onPressed: svc.cancelDownload,
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ]),
+          );
+        }
+        if (svc.state == UpdateState.ready) {
+          return Container(
+            color: AppColors.accent,
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            child: Row(children: [
+              const Icon(Icons.check_circle, size: 18, color: Colors.black),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text('更新已下載完成',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black)),
+              ),
+              TextButton(
+                onPressed: svc.launchInstaller,
+                child: const Text('安裝',
+                    style: TextStyle(
+                        color: Colors.black, fontWeight: FontWeight.bold)),
+              ),
+              IconButton(
+                tooltip: '關閉',
+                onPressed: svc.reset,
+                icon: const Icon(Icons.close, size: 18, color: Colors.black),
+              ),
+            ]),
+          );
+        }
+        return const SizedBox.shrink();
+      },
+    );
+  }
 }
 
 /// 開本機歌單：m3u8 → items → 詳情頁（歌單卡原本 onTap 是空的死 UI）。
@@ -852,7 +934,7 @@ class _SidebarState extends State<_Sidebar> {
                     const SizedBox(width: 4),
                     const Text('更新下載中', style: TextStyle(color: AppColors.accent, fontSize: 9)),
                     const Spacer(),
-                    Text('${(_updateSvc.progress * 100).toStringAsFixed(0)}%',
+                    Text(_updateSvc.progressLabel,
                         style: const TextStyle(color: AppColors.accent, fontSize: 9)),
                   ]),
                   const SizedBox(height: 4),

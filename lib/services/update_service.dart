@@ -14,7 +14,19 @@ class UpdateService extends ChangeNotifier {
   UpdateState state = UpdateState.idle;
   VersionInfo? info;
   double progress = 0;
+  int receivedBytes = 0;
+  int totalBytes = 0;
+  bool _cancelled = false;
   String? _savedPath;
+
+  /// 人看的進度：有總量顯示「已下載 / 總量 MB · %」，看得出是不是卡住。
+  String get progressLabel {
+    String mb(int b) => (b / 1048576).toStringAsFixed(1);
+    if (totalBytes > 0) {
+      return '${mb(receivedBytes)} / ${mb(totalBytes)} MB · ${(progress * 100).toStringAsFixed(0)}%';
+    }
+    return '已下載 ${mb(receivedBytes)} MB';
+  }
 
   Future<void> startDownload(VersionInfo info) async {
     if (info.downloadUrl == null) return;
@@ -25,16 +37,27 @@ class UpdateService extends ChangeNotifier {
     this.info = info;
     state = UpdateState.downloading;
     progress = 0;
+    receivedBytes = 0;
+    totalBytes = 0;
+    _cancelled = false;
     notifyListeners();
 
     _savedPath = await VersionChecker.downloadUpdate(info.downloadUrl!,
-      onProgress: (p) {
-        progress = p;
+      onProgress: (received, total) {
+        receivedBytes = received;
+        totalBytes = total;
+        progress = total > 0 ? received / total : 0;
         notifyListeners();
       },
+      isCancelled: () => _cancelled,
     );
 
-    if (_savedPath != null) {
+    if (_cancelled) {
+      state = UpdateState.idle;
+      progress = 0;
+      receivedBytes = 0;
+      totalBytes = 0;
+    } else if (_savedPath != null) {
       state = UpdateState.ready;
     } else {
       state = UpdateState.error;
@@ -68,10 +91,20 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
+  /// 取消下載：旗標在下一個 chunk 被讀到後中止並刪檔，狀態回到 idle。
+  /// （卡在無 chunk 的等待時，要等 stream timeout 才會真正結束。）
+  void cancelDownload() {
+    if (state != UpdateState.downloading) return;
+    _cancelled = true;
+  }
+
   void reset() {
     state = UpdateState.idle;
     info = null;
     progress = 0;
+    receivedBytes = 0;
+    totalBytes = 0;
+    _cancelled = false;
     _savedPath = null;
     notifyListeners();
   }

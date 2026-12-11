@@ -43,7 +43,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          VersionChecker.markSkipped(widget.info.latestVersion);
+          // 下載中返回 = 背景繼續，不記為跳過（之後還會提醒安裝）
+          if (!isDownloading) {
+            VersionChecker.markSkipped(widget.info.latestVersion);
+          }
           Navigator.of(context).pop();
         }
       },
@@ -82,7 +85,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 child: LinearProgressIndicator(value: progress, backgroundColor: AppColors.surfaceLight,
                     valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
               const SizedBox(height: 6),
-              Text('${(progress * 100).toStringAsFixed(0)}% 下載中…',
+              Text('${_svc.progressLabel} 下載中…',
                   style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
             ],
             if (!isReady && !isError && widget.info.releaseNotes != null && widget.info.releaseNotes!.isNotEmpty) ...[
@@ -106,39 +109,75 @@ class _UpdateDialogState extends State<UpdateDialog> {
           ]),
         ),
         actions: [
-          if (!isReady) ...[
+          if (isDownloading) ...[
             TextButton(
-              onPressed: isDownloading ? null : () {
-                VersionChecker.markSkipped(widget.info.latestVersion);
-                Navigator.of(context).pop();
-              },
-              child: Text(t('common.skip'), style: TextStyle(color: isDownloading ? AppColors.textMuted : AppColors.textMuted)),
+              onPressed: () => _svc.cancelDownload(),
+              child: const Text('取消下載',
+                  style: TextStyle(color: AppColors.error)),
             ),
             TextButton(
-              onPressed: isDownloading ? null : () {
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('背景繼續'),
+            ),
+          ] else if (isReady) ...[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('稍後再裝'),
+            ),
+            ElevatedButton(
+              onPressed: _svc.launchInstaller,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('執行安裝',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ] else if (isError) ...[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('關閉'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                _svc.reset();
+                _svc.startDownload(widget.info);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('重試下載',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ] else ...[
+            TextButton(
+              onPressed: () {
                 VersionChecker.markSkipped(widget.info.latestVersion);
                 Navigator.of(context).pop();
               },
-              child: Text('稍後提醒', style: TextStyle(color: isDownloading ? AppColors.textMuted : AppColors.textSecondary)),
+              child: const Text('稍後提醒'),
+            ),
+            TextButton(
+              onPressed: () {
+                _svc.startDownload(widget.info);
+                Navigator.of(context).pop();
+              },
+              child: const Text('背景下載'),
+            ),
+            ElevatedButton(
+              onPressed: () => _svc.startDownload(widget.info),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('前景下載',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
-          Container(
-            decoration: isReady
-                ? BoxDecoration(gradient: const LinearGradient(colors: [AppColors.accent, Color(0xFF169C46)]), borderRadius: BorderRadius.circular(8))
-                : null,
-            child: ElevatedButton(
-              onPressed: isDownloading ? null : (isReady ? _svc.launchInstaller : () { _svc.startDownload(widget.info); Navigator.of(context).pop(); }),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isReady ? Colors.transparent : (isDownloading ? AppColors.surfaceLight : AppColors.accent),
-                shadowColor: Colors.transparent,
-                foregroundColor: isDownloading ? AppColors.textMuted : Colors.black,
-              ),
-              child: Text(
-                isDownloading ? '下載中…' : (isReady ? '執行安裝' : '背景下載'),
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
         ],
       ),
     );
