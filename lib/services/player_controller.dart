@@ -1105,7 +1105,8 @@ class PlayerController {
   }
 
   static String _radioNorm(String s) => s.toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf㐀-䶿豈-﫿]'), '');
+      RegExp(r'[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7a3\u1100-\u11ff\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0590-\u05ff]'),
+      '');
 
   /// 單曲（無隊列）重播：completed/next/previous 共用，避免各處散落。
   /// ponytail: 未快取 pipe 串流回捲依賴 mpv 緩衝（串流快取預設開、可 seek）。

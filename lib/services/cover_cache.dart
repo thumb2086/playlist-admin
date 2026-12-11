@@ -15,9 +15,12 @@ class CoverCache {
     return 't:${norm("$name - $artist")}';
   }
 
-  /// 正規化：小寫，只留英數 + CJK（檔名 sanitizer 換掉的標點兩邊一起消掉）。
+  /// 正規化：小寫，只留英數 + 中日韓文字與假名等主要文字（檔名 sanitizer
+  /// 換掉的標點兩邊一起消掉）。韓文/假名若刪掉，標題會變空或只剩歌手名，
+  /// 封面配對永遠失敗且快取 key 撞名（曾實測 ILLIT 韓文歌）。
   static String norm(String s) => s.toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf㐀-䶿豈-﫿]'), '');
+      RegExp(r'[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7a3\u1100-\u11ff\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0590-\u05ff]'),
+      '');
 
   /// 簡單檔案鎖機制
   static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) async {
