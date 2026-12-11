@@ -19,6 +19,7 @@ import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
 import '../services/log_manager.dart';
 import '../services/podcast_service.dart';
+import '../services/sync_client.dart';
 import '../models/podcast_episode.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
@@ -406,9 +407,8 @@ class PlayerController {
             ConfigService.instance.config.lastSyncHost.trim();
         if (host.isNotEmpty && await _pingRelay(host)) {
           _sourceKind = '線上串流（經電腦轉播）';
-          _sourceDetail = host;
-          final url =
-              'http://$host/relay-stream?q=${Uri.encodeComponent(q)}';
+          _sourceDetail = SyncClient.baseOf(host);
+          final url = _relayUrl(host, q);
           await _player.open(Media(url));
           _pushSmtc();
           _warmLyrics();
@@ -427,11 +427,22 @@ class PlayerController {
     return false;
   }
 
+  /// 轉播位址：lastSyncHost 已是完整基址（區網 http:// 或隧道 https://），
+  /// 統一經 SyncClient.baseOf 正規；伺服器要 Token 時帶在查詢參數（mpv 不能帶標頭）。
+  String _relayUrl(String host, String q) {
+    final base = SyncClient.baseOf(host);
+    final tok = ConfigService.instance.config.syncServerToken;
+    final t = tok.isNotEmpty ? '&token=${Uri.encodeComponent(tok)}' : '';
+    return '$base/relay-stream?q=${Uri.encodeComponent(q)}$t';
+  }
+
   /// 轉播前先 ping：電腦不在線就不讓 mpv 對著黑洞空等。
   Future<bool> _pingRelay(String host) async {
     try {
+      final tok = ConfigService.instance.config.syncServerToken;
       final resp = await http
-          .get(Uri.parse('http://$host/api/ping'))
+          .get(Uri.parse('${SyncClient.baseOf(host)}/api/ping'),
+              headers: tok.isNotEmpty ? {'x-sync-token': tok} : const {})
           .timeout(const Duration(seconds: 3));
       return resp.statusCode == 200;
     } catch (_) {
@@ -1244,9 +1255,8 @@ class PlayerController {
           final host = ConfigService.instance.config.lastSyncHost.trim();
           if (host.isNotEmpty && await _pingRelay(host)) {
             _sourceKind = '一起聽（經電腦轉播）';
-            _sourceDetail = host;
-            await _player.open(Media(
-                'http://$host/relay-stream?q=${Uri.encodeComponent(q)}'));
+            _sourceDetail = SyncClient.baseOf(host);
+            await _player.open(Media(_relayUrl(host, q)));
             _pushSmtc();
             return;
           }

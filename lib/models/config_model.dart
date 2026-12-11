@@ -41,8 +41,10 @@ class AppConfig {
   String streamQuality; // low / standard / high — yt-dlp format selector
   bool receiveBetaUpdates;
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
-  String lastSyncHost; // 上次同步的電腦「ip:port」（手機經電腦轉播用；空=沒連過）
+  String lastSyncHost; // 上次同步成功的電腦基址（完整 URL，手機經電腦轉播用；空=沒連過）
   String syncServerToken; // 遠端同步 token：電腦端驗證 + 手機連線時帶（空=不驗證，僅區網）
+  List<String> syncLanHosts; // 配對時電腦回的區網基址清單（手機自動區網優先直連用）
+  String syncRemoteUrl; // 遠端隧道網址：電腦端隧道服務寫入、手機配對兌換存入（區網不通時備援）
   /// Jam Relay WebSocket URL（可在設定頁修改；空=用內建預設）
   String jamRelayUrl;
   Map<String, String> podcastSubscriptions;
@@ -87,6 +89,8 @@ class AppConfig {
     this.syncServerEnabled = false,
     this.lastSyncHost = '',
     this.syncServerToken = '',
+    List<String>? syncLanHosts,
+    this.syncRemoteUrl = '',
     Map<String, String>? podcastSubscriptions,
         this.jamRelayUrl = '',
     Map<String, String>? podcastHistory,
@@ -94,7 +98,8 @@ class AppConfig {
     Map<String, String>? searchNames,
     Map<String, String>? lastUpdated,
     Map<String, double>? lyricsOffsets,
-  })  : podcastSubscriptions = podcastSubscriptions ?? {},
+  })  : syncLanHosts = syncLanHosts ?? [],
+        podcastSubscriptions = podcastSubscriptions ?? {},
         podcastHistory = podcastHistory ?? {},
         urlNames = urlNames ?? {},
         searchNames = searchNames ?? {},
@@ -213,6 +218,8 @@ class AppConfig {
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         lastSyncHost: json['last_sync_host'] as String? ?? '',
         syncServerToken: json['sync_server_token'] as String? ?? '',
+        syncLanHosts: (json['sync_lan_hosts'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
+        syncRemoteUrl: json['sync_remote_url'] as String? ?? '',
         jamRelayUrl: json['jam_relay_url'] as String? ?? '',
         podcastSubscriptions: (json['podcast_subscriptions'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
         podcastHistory: (json['podcast_history'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
@@ -257,6 +264,8 @@ class AppConfig {
         'sync_server_enabled': syncServerEnabled,
         'last_sync_host': lastSyncHost,
         'sync_server_token': syncServerToken,
+        'sync_lan_hosts': syncLanHosts,
+        'sync_remote_url': syncRemoteUrl,
         'jam_relay_url': jamRelayUrl,
         'podcast_subscriptions': podcastSubscriptions,
         'podcast_history': podcastHistory,

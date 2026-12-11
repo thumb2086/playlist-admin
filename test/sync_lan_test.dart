@@ -82,7 +82,8 @@ void main() {
     final again = await SyncClient.redeemPairCode(url);
     expect(again, isNull);
     // 沒帶 Token 的 ping 被擋（401→null）；帶 Token 才通。
-    expect(await SyncClient.ping('127.0.0.1', port), isNull);
+    // ping 明確傳空字串 = 不帶標頭（同行程測試不能清設定，伺服器讀同一份）。
+    expect(await SyncClient.ping('127.0.0.1', port, token: ''), isNull);
     final host = await SyncClient.ping('127.0.0.1', port, token: tok);
     expect(host, isNotNull);
   });
@@ -223,5 +224,28 @@ void main() {
     } finally {
       client.close();
     }
+  });
+
+  test('配對回應帶區網清單與隧道網址，connectBest 區網優先命中', () async {
+    ConfigService.instance.config.syncServerToken = 'test-token-1234567890';
+    ConfigService.instance.config.syncRemoteUrl = 'https://sync.example.invalid';
+    await SyncServer.instance.start();
+    final port = SyncServer.instance.port;
+    final code = SyncServer.instance.createPairCode();
+    final url = 'http://127.0.0.1:$port/auth/connect/$code';
+    final r = await SyncClient.redeemPair(url);
+    expect(r, isNotNull);
+    expect(r!.token, 'test-token-1234567890');
+    expect(r.tunnel, 'https://sync.example.invalid');
+    expect(r.lan, isA<List<String>>());
+    // 存下區網基址後自動選路應命中本機（不需 UDP、不走假隧道）。
+    ConfigService.instance.config.syncLanHosts = ['http://127.0.0.1:$port'];
+    final h = await SyncClient.connectBest(tryDiscover: false);
+    expect(h, isNotNull);
+    expect(h!.kindLabel, '區網直連');
+    // 基址正規化：裸 ip:port 補 http，完整網址去尾斜線。
+    expect(SyncClient.baseOf('127.0.0.1:15487/'), 'http://127.0.0.1:15487');
+    expect(SyncClient.baseOf('https://sync.example.com/'),
+        'https://sync.example.com');
   });
 }

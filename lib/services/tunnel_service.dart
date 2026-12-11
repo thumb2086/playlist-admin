@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'config_service.dart';
 import 'sync_server.dart';
 
 /// OpenTunnel 遠端隧道（桌面版）：啟動同目錄的 playlist-admin-tunnel.exe
@@ -61,6 +62,11 @@ class TunnelService extends ChangeNotifier {
       if (line.startsWith('TUNNEL_URL=')) {
         _url = line.substring('TUNNEL_URL='.length).trim();
         _starting = false;
+        // 寫進設定：伺服器配對回應會把它回給手機（手機之後自動選路要用）。
+        try {
+          ConfigService.instance.config.syncRemoteUrl = _url!;
+          ConfigService.instance.save();
+        } catch (_) {}
         notifyListeners();
       }
     });
@@ -70,6 +76,12 @@ class TunnelService extends ChangeNotifier {
         _proc = null;
         _url = null;
         _starting = false;
+        try {
+          if (ConfigService.instance.config.syncRemoteUrl.isNotEmpty) {
+            ConfigService.instance.config.syncRemoteUrl = '';
+            ConfigService.instance.save();
+          }
+        } catch (_) {}
         notifyListeners();
       }
     });

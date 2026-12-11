@@ -37,6 +37,35 @@ class _SyncPageState extends State<SyncPage> {
   bool _cancel = false;
 
   @override
+  void initState() {
+    super.initState();
+    // 開頁自動選路：區網通就直連，不通走遠端隧道（不用每次重新掃碼）。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoConnect());
+  }
+
+  /// 有配對紀錄時自動連線（區網優先、隧道備援）；沒配對過不打擾。
+  Future<void> _autoConnect() async {
+    if (!mounted || _host != null || _busy) return;
+    final cfg = ConfigService.instance.config;
+    if (cfg.syncServerToken.isEmpty &&
+        cfg.syncRemoteUrl.isEmpty &&
+        cfg.syncLanHosts.isEmpty) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final h = await SyncClient.connectBest();
+      if (!mounted) return;
+      if (h != null) {
+        await _connect(h);
+        _say('已自動連線（${h.kindLabel}）${h.baseUrl}（電腦共 ${h.tracks} 首），按「比對差異」。');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   void dispose() {
     _ipCtrl.dispose();
     _portCtrl.dispose();
@@ -59,11 +88,11 @@ class _SyncPageState extends State<SyncPage> {
     });
     _say('正在搜尋區網電腦…（手機電腦須連同一個 Wi-Fi）');
     try {
-      final hosts = await SyncClient.discover();
+      final hosts = await SyncClient.discover(token: _tokenCtrl.text.trim());
       if (!mounted) return;
       setState(() => _hosts = hosts);
       _say(hosts.isEmpty
-          ? '沒找到。確認電腦端開關已開，或改手輸 IP。'
+          ? '沒找到區網電腦。電腦不在同區網時掃配對 QR 走遠端隧道。'
           : '找到 ${hosts.length} 台，點一台連線。');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -83,11 +112,12 @@ class _SyncPageState extends State<SyncPage> {
     // 記住電腦位址：直連播不動時，播放器經這台轉播（免再掃描）。
     try {
       final c = ConfigService.instance.config;
-      c.lastSyncHost = h.isRemoteUrl ? h.ip : '${h.ip}:${h.port}';
-      c.syncServerToken = h.token;
+      c.lastSyncHost = h.baseUrl;
+      if (h.token.isNotEmpty) c.syncServerToken = h.token;
       await ConfigService.instance.save();
     } catch (_) {}
-    _say('已連線 ${h.baseUrl}（電腦共 ${h.tracks} 首），按「比對差異」。');
+    if (h.token.isNotEmpty) _tokenCtrl.text = h.token;
+    _say('已連線（${h.kindLabel}）${h.baseUrl}（電腦共 ${h.tracks} 首），按「比對差異」。');
   }
 
   /// 掃電腦設定頁的 QR（內容就是 http://ip:port）：掃到→ping→連線。
@@ -108,24 +138,20 @@ class _SyncPageState extends State<SyncPage> {
       await _connectFromPairLink(code);
       return;
     }
-    final m =
-        RegExp(r'http://([\d.]+):(\d+)').firstMatch(code.trim());
-    if (m == null) {
-      _say('這個 QR 不是電腦同步網址（要掃設定頁「手機同步」的 QR）');
+    // 舊版明碼 QR（http://ip:port 或 https://隧道網址）：直接 ping 該基址。
+    final trimmed = code.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      _say('這個 QR 不是配對 QR（要掃電腦設定頁「手機同步」的配對 QR）');
       return;
     }
-    final port = int.tryParse(m.group(2)!) ?? 0;
-    if (port <= 0) return;
-    _ipCtrl.text = m.group(1)!;
-    _portCtrl.text = '$port';
     setState(() => _busy = true);
-    _say('QR 掃到 ${m.group(1)}:$port，連線中…');
+    _say('QR 掃到 $trimmed，連線中…');
     try {
-      final h = await SyncClient.ping(m.group(1)!, port,
+      final h = await SyncClient.pingBaseUrl(trimmed,
           token: _tokenCtrl.text.trim());
       if (!mounted) return;
       if (h == null) {
-        _say('連不上（電腦開關沒開？不同 Wi-Fi？熱點 IP 變了？重看電腦 QR）');
+        _say('連不上（電腦同步沒開？不在同區網且隧道未就緒？重看電腦配對 QR）');
       } else {
         await _connect(h);
       }
@@ -134,7 +160,8 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
-  /// OpenCode 式配對：貼上或掃到 /auth/connect/<碼> 連結 → 兌換 Token → 自動連線。
+  /// 統一 QR 配對：掃到 /auth/connect/<碼> 連結 → 兌換 Token 與兩條路 →
+  /// 存進設定，之後開頁自動選路（同區網直連優先、遠端隧道備援）。
   Future<void> _connectFromPairLink(String raw) async {
     final url = raw.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(url);
@@ -146,26 +173,43 @@ class _SyncPageState extends State<SyncPage> {
     setState(() => _busy = true);
     _say('配對中…');
     try {
-      final token = await SyncClient.redeemPairCode(url);
+      final r = await SyncClient.redeemPair(url);
       if (!mounted) return;
-      if (token == null) {
-        _say('配對碼無效或已過期（5 分鐘、只能用一次）。到電腦設定頁重新產生。');
+      if (r == null) {
+        _say('配對碼無效或已過期（5 分鐘、只能用一次）。看電腦設定頁的新 QR 重掃。');
         return;
       }
-      _tokenCtrl.text = token;
-      final base = uri.hasPort && uri.port != 0
+      _tokenCtrl.text = r.token;
+      // 存兩條路：之後開頁自動選路就靠它們，不用再掃碼。
+      try {
+        final c = ConfigService.instance.config;
+        c.syncServerToken = r.token;
+        if (r.lan.isNotEmpty) c.syncLanHosts = r.lan;
+        if (r.tunnel.isNotEmpty) c.syncRemoteUrl = r.tunnel;
+        await ConfigService.instance.save();
+      } catch (_) {}
+      final scannedBase = uri.hasPort && uri.port != 0
           ? '${uri.scheme}://${uri.host}:${uri.port}'
           : '${uri.scheme}://${uri.host}';
-      final port =
-          uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-      final h =
-          await SyncClient.ping(uri.host, port, ipOverride: base, token: token);
+      // 選路：兌換回來的區網清單優先，其次掃到的基址，最後遠端隧道。
+      SyncHost? h;
+      for (final base in r.lan) {
+        h = await SyncClient.pingBaseUrl(base,
+            token: r.token, timeout: const Duration(seconds: 3));
+        if (h != null) break;
+      }
+      h ??= await SyncClient.pingBaseUrl(scannedBase,
+          token: r.token, timeout: const Duration(seconds: 5));
+      if (h == null && r.tunnel.isNotEmpty) {
+        h = await SyncClient.pingBaseUrl(r.tunnel,
+            token: r.token, timeout: const Duration(seconds: 6));
+      }
       if (!mounted) return;
       if (h == null) {
-        _say('配對成功但連不上伺服器（網址不對？）');
+        _say('配對成功但連不上伺服器（電腦同步沒開？隧道未就緒？）');
       } else {
         await _connect(h);
-        _say('配對完成，已連線 ${h.baseUrl}。之後直接按「同步歌單」/「比對差異」即可，不用再填 Token。');
+        _say('配對完成（${h.kindLabel}）${h.baseUrl}。之後開頁會自動連線，不用再掃 QR。');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -529,10 +573,22 @@ class _SyncPageState extends State<SyncPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('全程走區網 Wi-Fi，不耗行動數據。電腦端先開「設定 → 手機同步」。',
+            const Text('掃電腦配對 QR 一鍵連線：同區網自動直連，不在區網走遠端隧道。電腦端先開「設定 → 手機同步」。',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 12),
             Row(children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _busy ? null : _scanQr,
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                  label: const Text('掃 QR 配對'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _discover,
@@ -578,62 +634,62 @@ class _SyncPageState extends State<SyncPage> {
                   ),
                 ),
             ],
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _ipCtrl,
-                    keyboardType: TextInputType.text,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      hintText: 'IP 或遠端網址（https://…）',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                  )),
-              const SizedBox(width: 8),
-              Expanded(
-                  flex: 1,
-                  child: TextField(
-                    controller: _portCtrl,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      hintText: 'port',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly
-                    ],
-                  )),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _busy ? null : _connectManual,
-                child: const Text('連線'),
-              ),
-              const SizedBox(width: 8),
-              // 掃電腦設定頁的 QR（http://ip:port）：免手輸。
-              IconButton(
-                onPressed: _busy ? null : _scanQr,
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                tooltip: '掃電腦 QR 連線',
-                style: IconButton.styleFrom(
-                    backgroundColor: AppColors.surfaceLight),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _tokenCtrl,
-              obscureText: true,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: '遠端 token（選填；區網免填，Cloudflare Tunnel 才要）',
-                isDense: true,
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.key_rounded, size: 16),
-              ),
+            const SizedBox(height: 4),
+            // 手動連線收進進階區：主流程是掃 QR 配對，手輸只當備援。
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('手動連線（進階）',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              children: [
+                Row(children: [
+                  Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _ipCtrl,
+                        keyboardType: TextInputType.text,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: 'IP 或遠端網址（https://…）',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      )),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      flex: 1,
+                      child: TextField(
+                        controller: _portCtrl,
+                        keyboardType: TextInputType.number,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: 'port',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                      )),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: _busy ? null : _connectManual,
+                    child: const Text('連線'),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _tokenCtrl,
+                  obscureText: true,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    hintText: 'Token（掃 QR 配對後自動帶入；手輸時才填）',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.key_rounded, size: 16),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
             ),
             const SizedBox(height: 12),
             if (_status.isNotEmpty)

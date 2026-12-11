@@ -440,6 +440,7 @@ class SyncServer {
         return;
       }
       // 配對兌換（OpenCode 式）：GET /auth/connect/<code> 換長期 Token，免驗證但碼單次有效。
+      // 一併回區網基址清單與遠端隧道網址：手機之後自動區網優先直連、不通才走隧道。
       if (segs.length == 3 && segs[0] == 'auth' && segs[1] == 'connect') {
         final code = Uri.decodeComponent(segs[2]);
         final tok = redeemPairCode(code);
@@ -449,7 +450,14 @@ class SyncServer {
           req.response.write(
               jsonEncode({'error': '配對碼無效或已過期，請在電腦重新產生'}));
         } else {
-          req.response.write(jsonEncode({'ok': true, 'token': tok}));
+          final ips = _port > 0 ? await lanIps() : const <String>[];
+          req.response.write(jsonEncode({
+            'ok': true,
+            'token': tok,
+            'port': _port,
+            'lan': [for (final ip in ips) 'http://$ip:$_port'],
+            'tunnel': ConfigService.instance.config.syncRemoteUrl,
+          }));
         }
         await req.response.close();
         return;

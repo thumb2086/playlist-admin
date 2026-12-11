@@ -25,6 +25,7 @@ import 'widgets/queue_panel.dart';
 import 'widgets/player_bar.dart';
 import 'services/player_controller.dart';
 import 'services/sync_server.dart';
+import 'services/tunnel_service.dart';
 import 'services/spotify_gql_client.dart';
 import 'services/spotify_session.dart';
 
@@ -153,11 +154,14 @@ class _MainShellState extends State<MainShell> {
     I18N.instance.addListener(_rebuildNav);
     _updateSvc.addListener(_onUpdate);
     _checkForUpdates();
-    // 上次開著區網同步 → 接著服（手機隨開隨連，不用每次手動開）。
+    // 上次開著同步 → 接著服（手機隨開隨連，不用每次手動開）。
+    // 一律預設遠端隧道：伺服器起來就自動起隧道，手機同區網時會自動改走區網直連。
     if (!kIsWeb &&
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS) &&
         ConfigService.instance.config.syncServerEnabled) {
-      SyncServer.instance.start().catchError((_) {});
+      SyncServer.instance.start().then((_) {
+        TunnelService.instance.start().catchError((_) => false);
+      }).catchError((_) {});
     }
     // 首次啟動（setupCompleted=false）→ 新手導引。複用既有死旗標，不加新欄位。
     WidgetsBinding.instance.addPostFrameCallback((_) {

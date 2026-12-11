@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -691,6 +692,8 @@ class _SyncServerRowState extends State<_SyncServerRow> {
   List<String> _ips = [];
   String _ip = '';
   String _pairLink = '';
+  // 配對碼 5 分鐘過期：常駐 QR 每 4 分鐘自動換一張，不用守著按鈕重產生。
+  Timer? _pairTimer;
 
   bool get _on =>
       SyncServer.instance.isRunning ||
@@ -729,26 +732,21 @@ class _SyncServerRowState extends State<_SyncServerRow> {
     }
     final code = SyncServer.instance.createPairCode();
     _tokenCtrl.text = ConfigService.instance.config.syncServerToken;
-    // 隧道開著時用公開網址當配對連結主機（手機在任何網路都能兌換）。
+    // 隧道有網址時用公開網址當配對連結主機（手機在任何網路都能兌換）；
+    // 兌換回應還會帶區網清單，手機之後同區網會自動改走區網直連。
     final base = TunnelService.instance.tunnelUrl ?? _url;
+    if (base.isEmpty) return;
     setState(() => _pairLink = '$base/auth/connect/$code');
   }
 
   void _onTunnelChanged() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _toggleTunnel(bool v) async {
-    if (v) {
-      final ok = await TunnelService.instance.start();
-      if (!ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('找不到隧道橋接程式（此版本未打包，只能用區網同步）')));
-      }
-    } else {
-      await TunnelService.instance.stop();
+    if (!mounted) return;
+    setState(() {});
+    // 隧道網址一到就換一張配對 QR（主機改公開網址，遠端也掃得到）。
+    if (TunnelService.instance.tunnelUrl != null &&
+        SyncServer.instance.isRunning) {
+      _makePairLink();
     }
-    if (mounted) setState(() {});
   }
 
   Future<void> _toggle(bool v) async {
@@ -760,6 +758,8 @@ class _SyncServerRowState extends State<_SyncServerRow> {
     try {
       if (v) {
         await SyncServer.instance.start();
+        // 一律預設遠端隧道：同步開了就自動起隧道，不用另外開關。
+        TunnelService.instance.start().catchError((_) => false);
       } else {
         await TunnelService.instance.stop();
         await SyncServer.instance.stop();
@@ -767,6 +767,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
       ConfigService.instance.config.syncServerEnabled = v;
       await ConfigService.instance.save();
       await _refreshUrl();
+      if (v && mounted) _makePairLink();
     } catch (e) {
       if (mounted) {
         setState(() => _failed = true);
@@ -782,11 +783,17 @@ class _SyncServerRowState extends State<_SyncServerRow> {
   void initState() {
     super.initState();
     TunnelService.instance.addListener(_onTunnelChanged);
-    _refreshUrl();
+    _refreshUrl().then((_) {
+      if (mounted && _on) _makePairLink();
+    });
+    _pairTimer = Timer.periodic(const Duration(minutes: 4), (_) {
+      if (mounted && _on && SyncServer.instance.isRunning) _makePairLink();
+    });
   }
 
   @override
   void dispose() {
+    _pairTimer?.cancel();
     TunnelService.instance.removeListener(_onTunnelChanged);
     _tokenCtrl.dispose();
     super.dispose();
@@ -802,8 +809,8 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('手機同步（區網）', style: TextStyle(fontSize: 13)),
-                  Text('手機掃 QR 一鍵拉歌，只走 Wi-Fi 不耗流量',
+                  Text('手機同步', style: TextStyle(fontSize: 13)),
+                  Text('掃 QR 配對：同區網自動直連，不在區網走遠端隧道',
                       style: TextStyle(
                           fontSize: 11, color: AppColors.textMuted)),
                 ]),
@@ -838,32 +845,30 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             },
           ),
           const SizedBox(height: 8),
+          // 遠端隧道一律自動開啟（同步開了就跟著起），不再有手動開關。
           Row(children: [
             Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('遠端隧道（OpenTunnel）',
+                    const Text('遠端隧道（OpenTunnel，自動）',
                         style: TextStyle(fontSize: 13)),
                     Text(
                       TunnelService.instance.sidecarAvailable
                           ? (TunnelService.instance.isStarting
                               ? '啟動中…'
-                              : '開了就會有公開 https 網址，不在區網也能同步')
+                              : '同步開啟時自動啟動；同區網時手機會自動改走區網直連')
                           : '此版本未打包橋接程式，只能用區網同步',
                       style: const TextStyle(
                           fontSize: 11, color: AppColors.textMuted),
                     ),
                   ]),
             ),
-            Switch(
-              value: TunnelService.instance.isRunning ||
-                  TunnelService.instance.isStarting,
-              activeTrackColor: AppColors.accent,
-              onChanged: TunnelService.instance.sidecarAvailable
-                  ? _toggleTunnel
-                  : null,
-            ),
+            if (TunnelService.instance.isStarting)
+              const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
           ]),
           if (TunnelService.instance.tunnelUrl != null) ...[
             const SizedBox(height: 6),
@@ -872,7 +877,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.accent)),
-            const Text('手機填這個網址 + Token（或掃下方配對 QR）',
+            const Text('手機掃下方配對 QR 即可，不用手填網址與 Token',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ],
         ],
@@ -901,51 +906,33 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                 ],
               ),
             ),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            QrImageView(
-              data: _url,
-              version: QrVersions.auto,
-              size: 120,
-              backgroundColor: Colors.white,
-              eyeStyle: const QrEyeStyle(color: Colors.black),
-              dataModuleStyle:
-                  const QrDataModuleStyle(color: Colors.black),
-            ),
-            const SizedBox(width: 12),
+          // 區網網址只留手動資訊（主流程統一掃下方配對 QR）。
+          Row(children: [
+            const Text('區網網址：',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            const SizedBox(width: 6),
             Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('手機掃這個 QR（或手輸下面網址）：',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.textMuted)),
-                    const SizedBox(height: 4),
-                    Text(_url,
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.accent)),
-                    const SizedBox(height: 4),
-                    TextButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: _url));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('已複製'),
-                                duration: Duration(seconds: 1)));
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 14),
-                      label: const Text('複製網址',
-                          style: TextStyle(fontSize: 12)),
-                    ),
-                  ]),
+              child: SelectableText(_url,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.accent)),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _url));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('已複製'), duration: Duration(seconds: 1)));
+              },
+              icon: const Icon(Icons.copy_rounded, size: 14),
+              label: const Text('複製', style: TextStyle(fontSize: 12)),
             ),
           ]),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _makePairLink,
-            icon: const Icon(Icons.link_rounded, size: 16),
-            label: const Text('產生一次性配對連結（5 分鐘有效）'),
+            icon: const Icon(Icons.qr_code_rounded, size: 16),
+            label: const Text('重新產生配對 QR（5 分鐘有效）'),
           ),
           if (_pairLink.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -964,7 +951,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('手機掃這個 QR 配對（或把連結貼到同步頁網址欄）：',
+                      const Text('手機掃這個 QR 一鍵配對：',
                           style: TextStyle(
                               fontSize: 11, color: AppColors.textMuted)),
                       const SizedBox(height: 4),
@@ -972,9 +959,11 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.accent)),
                       const SizedBox(height: 4),
-                      const Text(
-                          '只能用一次、5 分鐘過期；遠端使用時把網址主機換成你的 https 隧道網址，配對碼不用變。',
-                          style: TextStyle(
+                      Text(
+                          TunnelService.instance.tunnelUrl != null
+                              ? '只能用一次、5 分鐘過期（會自動換新）。配對後手機同區網自動直連，不在區網走遠端隧道。'
+                              : '只能用一次、5 分鐘過期（會自動換新）。遠端隧道還未就緒，這個 QR 目前只能在同區網掃；隧道好了會自動換上公開網址。',
+                          style: const TextStyle(
                               fontSize: 11, color: AppColors.textMuted)),
                     ]),
               ),

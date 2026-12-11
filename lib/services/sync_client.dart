@@ -23,6 +23,8 @@ class SyncHost {
       this.token = ''});
   bool get isRemoteUrl => ip.startsWith('http://') || ip.startsWith('https://');
   String get baseUrl => isRemoteUrl ? ip : 'http://$ip:$port';
+  // https 一律經遠端隧道（OpenTunnel/Cloudflare），http 為區網直連負載。
+  String get kindLabel => ip.startsWith('https://') ? '遠端隧道' : '區網直連';
   @override
   String toString() =>
       isRemoteUrl ? '$ip（$tracks 首）' : '$ip:$port（$tracks 首）';
@@ -51,8 +53,23 @@ class SyncPlaylist {
       );
 }
 
+/// 配對兌換結果：長期 Token ＋ 電腦回的兩條路（區網基址清單、遠端隧道網址）。
+class PairResult {
+  final String token;
+  final List<String> lan;
+  final String tunnel;
+  PairResult({required this.token, required this.lan, required this.tunnel});
+}
+
 class SyncClient {
   static final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+
+  /// 把「ip:port」或完整基址正規成完整基址（帶 scheme、去尾隨斜線）。
+  static String baseOf(String host) {
+    var h = host.trim().replaceAll(RegExp(r'/+$'), '');
+    if (h.startsWith('http://') || h.startsWith('https://')) return h;
+    return 'http://$h';
+  }
 
   /// 統一請求入口：有 token 就帶上 x-sync-token（遠端同步驗證用）。
   static Future<HttpClientRequest> _get(SyncHost host, Uri uri) async {
@@ -62,8 +79,12 @@ class SyncClient {
   }
 
   /// UDP 廣播找區網電腦（3 秒）。回傳找到的主機（可能多台）。
+  /// token 會存進回傳的主機，點下去同步才不用再填驗證。
   static Future<List<SyncHost>> discover(
-      {Duration timeout = const Duration(seconds: 3)}) async {
+      {Duration timeout = const Duration(seconds: 3), String? token}) async {
+    final effectiveToken = (token != null && token.isNotEmpty)
+        ? token
+        : ConfigService.instance.config.syncServerToken;
     final found = <String, SyncHost>{};
     RawDatagramSocket? sock;
     try {
@@ -92,6 +113,7 @@ class SyncClient {
           ip: dg.address.address,
           port: port,
           tracks: int.tryParse(parts[2]) ?? 0,
+          token: effectiveToken,
         );
         if (DateTime.now().isAfter(doneAt)) break;
       }
@@ -105,20 +127,21 @@ class SyncClient {
   }
 
   static Future<SyncHost?> ping(String ip, int port,
-      {String? token, String? ipOverride}) async {
+      {String? token,
+      String? ipOverride,
+      Duration timeout = const Duration(seconds: 5)}) async {
+    // 語意：沒傳（null）才用設定存的 Token；明確傳空字串 = 不帶 Token。
     final effectiveToken =
-        (token != null && token.isNotEmpty)
-            ? token
-            : ConfigService.instance.config.syncServerToken;
+        token ?? ConfigService.instance.config.syncServerToken;
     final url = ipOverride ?? 'http://$ip:$port';
     try {
       final req = await _http
           .getUrl(Uri.parse('$url/api/ping'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(timeout);
       if (effectiveToken.isNotEmpty) {
         req.headers.set('x-sync-token', effectiveToken);
       }
-      final resp = await req.close().timeout(const Duration(seconds: 5));
+      final resp = await req.close().timeout(timeout);
       if (resp.statusCode != 200) return null;
       final body = await resp.transform(utf8.decoder).join();
       final j = jsonDecode(body) as Map<String, dynamic>;
@@ -133,8 +156,43 @@ class SyncClient {
     }
   }
 
-  /// 兌換一次性配對連結（OpenCode 式）：成功回長期 Token，失敗（過期/已用）回 null。
-  static Future<String?> redeemPairCode(String connectUrl) async {
+  /// 用完整基址（http://ip:port 或 https://隧道網址）ping。
+  static Future<SyncHost?> pingBaseUrl(String base,
+      {String? token, Duration timeout = const Duration(seconds: 5)}) async {
+    final b = baseOf(base);
+    final uri = Uri.tryParse(b);
+    if (uri == null || uri.host.isEmpty) return null;
+    final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    return ping(uri.host, port, ipOverride: b, token: token, timeout: timeout);
+  }
+
+  /// 自動選路（比照 OpenCode 的處理）：同一組憑證，區網通就區網直連，
+  /// 不通才走遠端隧道。順序：已存的區網基址 → UDP 搜尋區網 → 遠端隧道。
+  static Future<SyncHost?> connectBest({bool tryDiscover = true}) async {
+    final cfg = ConfigService.instance.config;
+    final token = cfg.syncServerToken;
+    for (final base in cfg.syncLanHosts) {
+      final h = await pingBaseUrl(base,
+          token: token, timeout: const Duration(seconds: 2));
+      if (h != null) return h;
+    }
+    if (tryDiscover) {
+      final hosts = await discover(token: token);
+      for (final found in hosts) {
+        final h = await ping(found.ip, found.port,
+            token: token, timeout: const Duration(seconds: 2));
+        if (h != null) return h;
+      }
+    }
+    if (cfg.syncRemoteUrl.isNotEmpty) {
+      return pingBaseUrl(cfg.syncRemoteUrl,
+          token: token, timeout: const Duration(seconds: 6));
+    }
+    return null;
+  }
+
+  /// 兌換一次性配對連結（OpenCode 式）：成功回 Token＋兩條路，失敗（過期/已用）回 null。
+  static Future<PairResult?> redeemPair(String connectUrl) async {
     try {
       final req = await _http
           .getUrl(Uri.parse(connectUrl))
@@ -144,10 +202,23 @@ class SyncClient {
       final body = await resp.transform(utf8.decoder).join();
       final j = jsonDecode(body) as Map<String, dynamic>;
       final tok = j['token'] as String?;
-      return (tok != null && tok.isNotEmpty) ? tok : null;
+      if (tok == null || tok.isEmpty) return null;
+      final lan = (j['lan'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          <String>[];
+      return PairResult(
+          token: tok, lan: lan, tunnel: (j['tunnel'] as String?) ?? '');
     } catch (_) {
       return null;
     }
+  }
+
+  /// 兌換一次性配對連結：只回長期 Token（舊呼叫端相容），失敗回 null。
+  static Future<String?> redeemPairCode(String connectUrl) async {
+    final r = await redeemPair(connectUrl);
+    return r?.token;
   }
 
   static Future<List<SyncTrack>> fetchTracks(SyncHost host) async {
