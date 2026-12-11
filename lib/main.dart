@@ -4,6 +4,7 @@ import 'dart:io' as io; // dk: Platform 與 Flutter 的 Platform 衝突，用別
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:win32/win32.dart';
 import 'package:media_kit/media_kit.dart';
 import 'app.dart';
@@ -87,6 +88,11 @@ void main() async {
   }
 
   WidgetsFlutterBinding.ensureInitialized();
+  // 手機版沉浸模式：系統狀態列與手勢列自動隱藏，從邊緣滑出才暫時顯示
+  //（immersiveSticky），桌面版不套用。
+  if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
   // 單一實例鎖（Win32 專用）只在 Windows 桌面執行，手機上跳過。
   if (!kIsWeb && io.Platform.isWindows) {
     _ensureSingleInstance();
