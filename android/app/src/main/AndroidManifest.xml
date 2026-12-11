@@ -10,6 +10,8 @@
     <!-- 系統媒體控制面板（通知欄/鎖屏）：前景服務播放 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- 系統媒體控制通知（Android 13+ 未宣告的話通知欄不會出現） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Playlist Admin"
         android:name="${applicationName}"

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'player_controller.dart';
 import 'sync_client.dart';
@@ -113,6 +114,15 @@ class _MediaHandler extends BaseAudioHandler {
 
 /// 只在 Android 初始化（桌面走 Windows SMTC，不需要這支）。
 class MediaSessionService {
+  /// Android 13+ 通知權限：沒授權的話媒體通知在通知欄不會出現。
+  /// 在第一幀後呼叫（需要 Activity 才能跳系統權限對話框）。
+  static Future<void> requestNotificationPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await Permission.notification.request();
+    } catch (_) {}
+  }
+
   static bool _started = false;
 
   static Future<void> init() async {

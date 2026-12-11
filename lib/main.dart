@@ -127,6 +127,9 @@ void main() async {
   }
   I18N.instance.setLanguage(ConfigService.instance.config.language);
   runApp(const PlaylistAdminApp());
+  // 第一幀後請求通知權限（Android 13+ 媒體面板需要，沒授權通知欄不會出現）。
+  WidgetsBinding.instance.addPostFrameCallback(
+      (_) => MediaSessionService.requestNotificationPermission());
   // 更新後首次啟動：跳一次「這次更新了什麼」。
   // 必須等第一個 frame，否則在 build 期間 showDialog 會炸。
   WidgetsBinding.instance.addPostFrameCallback((_) {
