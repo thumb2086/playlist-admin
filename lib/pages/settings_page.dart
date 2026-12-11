@@ -12,6 +12,7 @@ import '../services/i18n.dart';
 import '../services/library_doctor.dart';
 import '../services/log_manager.dart';
 import '../services/sync_server.dart';
+import '../services/tunnel_service.dart';
 import '../services/update_service.dart';
 import '../services/version_checker.dart';
 import '../widgets/dark_theme.dart';
@@ -728,7 +729,26 @@ class _SyncServerRowState extends State<_SyncServerRow> {
     }
     final code = SyncServer.instance.createPairCode();
     _tokenCtrl.text = ConfigService.instance.config.syncServerToken;
-    setState(() => _pairLink = '$_url/auth/connect/$code');
+    // 隧道開著時用公開網址當配對連結主機（手機在任何網路都能兌換）。
+    final base = TunnelService.instance.tunnelUrl ?? _url;
+    setState(() => _pairLink = '$base/auth/connect/$code');
+  }
+
+  void _onTunnelChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleTunnel(bool v) async {
+    if (v) {
+      final ok = await TunnelService.instance.start();
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('找不到隧道橋接程式（此版本未打包，只能用區網同步）')));
+      }
+    } else {
+      await TunnelService.instance.stop();
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _toggle(bool v) async {
@@ -741,6 +761,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
       if (v) {
         await SyncServer.instance.start();
       } else {
+        await TunnelService.instance.stop();
         await SyncServer.instance.stop();
       }
       ConfigService.instance.config.syncServerEnabled = v;
@@ -760,11 +781,13 @@ class _SyncServerRowState extends State<_SyncServerRow> {
   @override
   void initState() {
     super.initState();
+    TunnelService.instance.addListener(_onTunnelChanged);
     _refreshUrl();
   }
 
   @override
   void dispose() {
+    TunnelService.instance.removeListener(_onTunnelChanged);
     _tokenCtrl.dispose();
     super.dispose();
   }
@@ -814,6 +837,44 @@ class _SyncServerRowState extends State<_SyncServerRow> {
               await ConfigService.instance.save();
             },
           ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('遠端隧道（OpenTunnel）',
+                        style: TextStyle(fontSize: 13)),
+                    Text(
+                      TunnelService.instance.sidecarAvailable
+                          ? (TunnelService.instance.isStarting
+                              ? '啟動中…'
+                              : '開了就會有公開 https 網址，不在區網也能同步')
+                          : '此版本未打包橋接程式，只能用區網同步',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.textMuted),
+                    ),
+                  ]),
+            ),
+            Switch(
+              value: TunnelService.instance.isRunning ||
+                  TunnelService.instance.isStarting,
+              activeTrackColor: AppColors.accent,
+              onChanged: TunnelService.instance.sidecarAvailable
+                  ? _toggleTunnel
+                  : null,
+            ),
+          ]),
+          if (TunnelService.instance.tunnelUrl != null) ...[
+            const SizedBox(height: 6),
+            SelectableText(TunnelService.instance.tunnelUrl!,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.accent)),
+            const Text('手機填這個網址 + Token（或掃下方配對 QR）',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          ],
         ],
         if (_failed)
           const Padding(

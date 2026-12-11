@@ -192,6 +192,12 @@ jobs:
         if: github.ref_type == 'tag'
         run: flutter build windows --release --dart-define=APP_VERSION=$env:APP_VERSION
 
+      - uses: oven-sh/setup-bun@v2
+      - name: Build OpenTunnel sidecar
+        working-directory: tools/opentunnel-sidecar
+        run: |
+          bun install --frozen-lockfile
+          bun build --compile sync_tunnel.ts --outfile "${{ github.workspace }}\build\windows\x64\runner\Release\playlist-admin-tunnel.exe"
       - name: Install Inno Setup
         if: github.ref_type == 'tag'
         run: choco install innosetup --no-progress -y

@@ -48,3 +48,6 @@ tui-opentui/dist/
 key.properties
 *.keystore
 *.jks
+
+tools/opentunnel-sidecar/node_modules/
+

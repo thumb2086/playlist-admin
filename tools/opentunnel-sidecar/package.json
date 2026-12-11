@@ -1,0 +1,8 @@
+{
+  "name": "playlist-admin-tunnel-sidecar",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opentunnel/client": "^0.7.0"
+  }
+}

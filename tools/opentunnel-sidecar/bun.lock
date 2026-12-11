@@ -1,0 +1,19 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "playlist-admin-tunnel-sidecar",
+      "dependencies": {
+        "@opentunnel/client": "^0.7.0",
+      },
+    },
+  },
+  "packages": {
+    "@opentunnel/client": ["@opentunnel/client@0.7.0", "", { "dependencies": { "@opentunnel/protocol": "0.7.0" }, "peerDependencies": { "effect": "^4.0.0", "undici": ">=7.0.0" }, "optionalPeers": ["undici"] }, "sha512-JAbqkXbmawcZAMjFYHcANtcYHleV7JvdoZVWj4kc2ne/TNGoID85x5Qe/+4e04yOaMWRETjAWqYlYDycSst4hw=="],
+
+    "@opentunnel/protocol": ["@opentunnel/protocol@0.7.0", "", { "peerDependencies": { "effect": "^4.0.0" } }, "sha512-U/ohurqlQQO521DpKZkPMn8pgKs8ekE/8xz2uq7yUY8e1kWGWt2052COx/P52s08qFs9QJMEV9KO5VW5AFrJvg=="],
+
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
+  }
+}
