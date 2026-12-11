@@ -158,9 +158,20 @@ class LyricsService {
     // 精確查詢落空時走搜尋備援：藝人名變體（如 Ocean Bomb）要靠它；
     // 搜尋後以評分挑最佳候選，再用候選欄位向 LRCLib 重查一次。
     try {
-      final results = await search('$artist $track');
-      final best = bestMatch(results, artist, track,
-          durationSec: durationSec, album: album);
+      // LRCLib 搜尋是關鍵字 AND：加藝人有時反而零結果（如藝人名變體），
+      // 所以先「藝人 歌名」再「純歌名」；純歌名那段門檻拉高到 70，
+      // 避免同名不同曲（如 Ocean Bomb 的 babyMINT 版）被誤配。
+      LyricsSearchResult? best;
+      final queries = <String, double>{
+        if (artist.trim().isNotEmpty) '$artist $track': 50,
+        track: 70,
+      };
+      for (final entry in queries.entries) {
+        final results = await search(entry.key, limit: 20);
+        best = bestMatch(results, artist, track,
+            durationSec: durationSec, album: album, minScore: entry.value);
+        if (best != null) break;
+      }
       if (best != null) {
         final r = await LrclibLyricsProvider().fetch(best.artist, best.track,
             album: best.album.isNotEmpty ? best.album : album,
@@ -229,7 +240,7 @@ class LyricsService {
   /// 未達門檻（50）回 null，呼叫端不應盲取第一筆（會把 live/remix 誤配寫死）。
   static LyricsSearchResult? bestMatch(List<LyricsSearchResult> results,
       String artist, String track,
-      {int? durationSec, String? album}) {
+      {int? durationSec, String? album, double minScore = 50}) {
     if (results.isEmpty) return null;
     final qa = normalizeQuery(artist);
     final qt = normalizeQuery(track);
@@ -275,7 +286,7 @@ class LyricsService {
         best = r;
       }
     }
-    return bestScore >= 50 ? best : null;
+    return bestScore >= minScore ? best : null;
   }
 
   /// 解析 LRC 同步歌詞為 (時間, 歌詞) 列表。

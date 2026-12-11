@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playlist_admin/services/lyrics_service.dart';
+import 'package:playlist_admin/plugins/providers/lyrics_provider.dart';
 
 void main() {
   group('parseLrc', () {
@@ -97,6 +98,36 @@ void main() {
       final best =
           LyricsService.bestMatch(results, 'Nobody', 'Nothing Here');
       expect(best, isNull);
+    });
+    test('純歌名備援門檻 70：同名異曲無時長證據時不通過', () {
+      const only = [
+        LyricsSearchResult(
+            artist: 'Other',
+            track: 'Song',
+            album: '',
+            durationSec: 196,
+            hasSynced: true),
+      ];
+      // 標題全合(50) + 同步(10) = 60，未達 70
+      expect(
+          LyricsService.bestMatch(only, 'The Artist', 'Song', minScore: 70),
+          isNull);
+      // 時長吻合 +20 => 80，通過
+      expect(
+          LyricsService.bestMatch(only, 'The Artist', 'Song',
+              durationSec: 197, minScore: 70),
+          isNotNull);
+    });
+  });
+
+  group('artistVariants', () {
+    test('完整名 -> feat 前 -> 第一位歌手，去重', () {
+      expect(
+          LrclibLyricsProvider.artistVariants('A feat. B, C'),
+          ['A feat. B, C', 'A']);
+      expect(LrclibLyricsProvider.artistVariants('A, B & C'),
+          ['A, B & C', 'A']);
+      expect(LrclibLyricsProvider.artistVariants('Solo'), ['Solo']);
     });
   });
 }

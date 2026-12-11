@@ -57,6 +57,25 @@ class LrclibLyricsProvider implements LyricsProvider {
     return null;
   }
 
+  /// 查詢用歌手變體：完整名 -> feat. 之前的部分 -> 第一個歌手。
+  /// LRCLib 目錄多以主歌手登錄（Spotube 插件也只送第一位歌手），
+  /// 完整名落空時用變體再查一次。
+  static List<String> artistVariants(String artist) {
+    final out = <String>[];
+    void add(String s) {
+      final t = s.trim();
+      if (t.isNotEmpty && !out.contains(t)) out.add(t);
+    }
+
+    add(artist);
+    var main = artist.trim();
+    final feat = RegExp(r'\b(feat|ft)\b', caseSensitive: false).firstMatch(main);
+    if (feat != null) main = main.substring(0, feat.start).trim();
+    add(main);
+    add(main.split(RegExp(r'[,&]')).first);
+    return out;
+  }
+
   @override
   Future<LyricsResult?> fetch(String artist, String track,
       {String? album, int? durationSec, bool interactive = false}) async {
@@ -64,49 +83,73 @@ class LrclibLyricsProvider implements LyricsProvider {
     final blocked = _blockedUntil;
     if (blocked != null && DateTime.now().isBefore(blocked)) return null;
 
+    // 參數放寬策略：LRCLib /api/get 要求所有給的參數都吻合才回 200，
+    // 專輯名或時長差一點就整筆落空。所以依嚴格程度依序放寬：
+    // 完整參數 -> 去掉時長 -> 只留歌手+歌名；歌手同時試完整名與主歌手變體。
+    final hasAlbum = album != null && album.isNotEmpty;
+    final hasDur = durationSec != null && durationSec > 0;
+    final paramSets = <Map<String, String>>[];
+    void addParams(String a, bool useAlbum, bool useDur) {
+      final m = <String, String>{'artist_name': a, 'track_name': track};
+      if (useAlbum) m['album_name'] = album!;
+      if (useDur) m['duration'] = '$durationSec';
+      final key = m.entries.map((e) => '${e.key}=${e.value}').join('|');
+      final exists = paramSets.any((e) =>
+          e.entries.map((x) => '${x.key}=${x.value}').join('|') == key);
+      if (!exists) paramSets.add(m);
+    }
+
+    final levels = <(bool, bool)>[
+      (hasAlbum, hasDur),
+      if (hasDur) (hasAlbum, false),
+      if (hasAlbum || hasDur) (false, false),
+    ];
+    for (final (useAlbum, useDur) in levels) {
+      for (final a in artistVariants(artist)) {
+        addParams(a, useAlbum, useDur);
+      }
+    }
+
     // 互動路徑（歌詞頁/預取）不做 503 長退避：打一發就交棒下一個來源，
-    // 批次路徑才用完整的 2/4/8 秒退避（避免整批被單一 503 拖住）。
-    final maxAttempts = interactive ? 0 : _maxAttempts;
-    for (int attempt = 0; attempt <= maxAttempts; attempt++) {
-      try {
-        final params = {
-          'artist_name': artist,
-          'track_name': track,
-        };
-        if (album != null && album.isNotEmpty) params['album_name'] = album;
-        if (durationSec != null && durationSec > 0) params['duration'] = '$durationSec';
+    // 批次路徑才用完整的 2/4/8 秒退避（只退避第一組參數，避免整批被 503 拖住）。
+    final firstAttempts = interactive ? 0 : _maxAttempts;
+    for (var pi = 0; pi < paramSets.length; pi++) {
+      final params = paramSets[pi];
+      final maxAttempts = pi == 0 ? firstAttempts : 0;
+      for (int attempt = 0; attempt <= maxAttempts; attempt++) {
+        try {
+          final uri = Uri.https('lrclib.net', '/api/get', params);
+          final resp = await http
+              .get(uri, headers: {'User-Agent': 'playlist-admin/$appVersion'})
+              .timeout(const Duration(seconds: 15));
 
-        final uri = Uri.https('lrclib.net', '/api/get', params);
-        final resp = await http
-            .get(uri, headers: {'User-Agent': 'playlist-admin/$appVersion'})
-            .timeout(const Duration(seconds: 15));
-
-        if (resp.statusCode == 200) {
-          final data = jsonDecode(resp.body);
-          return LyricsResult(
-            artist: data['artistName'] as String? ?? artist,
-            track: data['trackName'] as String? ?? track,
-            album: data['albumName'] as String? ?? album ?? '',
-            syncedLyrics: data['syncedLyrics'] as String?,
-            plainLyrics: data['plainLyrics'] as String?,
-            durationSec: data['duration'] as int? ?? durationSec ?? 0,
-          );
-        } else if (resp.statusCode == 429) {
-          // 被限流：撐住全域冷卻（預設 60s，尊重 Retry-After），別再硬打
-          final wait = retryAfterSec(resp) ?? 60;
-          _blockedUntil = DateTime.now().add(Duration(seconds: wait));
-          return null;
-        } else if (resp.statusCode == 503) {
-          if (attempt < maxAttempts) {
-            await Future.delayed(Duration(seconds: 2 * (1 << attempt)));
-            continue;
+          if (resp.statusCode == 200) {
+            final data = jsonDecode(resp.body);
+            return LyricsResult(
+              artist: data['artistName'] as String? ?? artist,
+              track: data['trackName'] as String? ?? track,
+              album: data['albumName'] as String? ?? album ?? '',
+              syncedLyrics: data['syncedLyrics'] as String?,
+              plainLyrics: data['plainLyrics'] as String?,
+              durationSec: data['duration'] as int? ?? durationSec ?? 0,
+            );
+          } else if (resp.statusCode == 429) {
+            // 被限流：撐住全域冷卻（預設 60s，尊重 Retry-After），別再硬打
+            final wait = retryAfterSec(resp) ?? 60;
+            _blockedUntil = DateTime.now().add(Duration(seconds: wait));
+            return null;
+          } else if (resp.statusCode == 503) {
+            if (attempt < maxAttempts) {
+              await Future.delayed(Duration(seconds: 2 * (1 << attempt)));
+              continue;
+            }
+            break;
+          } else {
+            break;
           }
-          return null;
-        } else {
+        } catch (_) {
           return null;
         }
-      } catch (_) {
-        return null;
       }
     }
     return null;
