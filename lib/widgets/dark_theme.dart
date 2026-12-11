@@ -367,7 +367,9 @@ class CachedCover extends StatelessWidget {
     if (filePath != null && filePath!.isNotEmpty) {
       final f = File(filePath!);
       if (f.existsSync()) {
-        final px = ((width ?? 0) * MediaQuery.devicePixelRatioOf(context)).round();
+        final px = ((width != null && width!.isFinite ? width! : 0) *
+            MediaQuery.devicePixelRatioOf(context))
+            .round();
         return ClipRRect(
           borderRadius: radius != null
               ? BorderRadius.circular(radius!)
@@ -384,7 +386,9 @@ class CachedCover extends StatelessWidget {
       }
     }
     if (url == null || url!.isEmpty) return _blank;
-    final px = ((width ?? 0) * MediaQuery.devicePixelRatioOf(context)).round();
+    final px = ((width != null && width!.isFinite ? width! : 0) *
+        MediaQuery.devicePixelRatioOf(context))
+        .round();
     return CachedNetworkImage(
       imageUrl: url!,
       width: width,

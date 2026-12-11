@@ -281,8 +281,9 @@ class SyncClient {
   static String? localTrackCoverPath(String stem) {
     final base = ConfigService.instance.config.basePath;
     if (base.isEmpty) return null;
-    final safe =
-        _safeFileName(stem.replaceAll(RegExp(r'\.\w+$'), ''));
+    // 統一小寫命名：詳情頁本機比對的 stem 是小寫，大小寫不一致會找不到已同步的圖。
+    final safe = _safeFileName(
+        stem.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
     return '$base${Platform.pathSeparator}cache${Platform.pathSeparator}track_covers${Platform.pathSeparator}$safe.img';
   }
 
@@ -292,8 +293,8 @@ class SyncClient {
   static Future<bool> downloadTrackCover(SyncHost host, String stem) async {
     try {
       await ensureLocalLibrary();
-      final safeStem =
-          _safeFileName(stem.replaceAll(RegExp(r'\.\w+$'), ''));
+      final safeStem = _safeFileName(
+          stem.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
       if (safeStem.isEmpty || safeStem.contains('..')) return false;
       final local = localTrackCoverPath(safeStem);
       if (local != null && File(local).existsSync()) return true;
