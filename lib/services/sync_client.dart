@@ -277,6 +277,50 @@ class SyncClient {
     }
   }
 
+  /// 本機單曲封面檔路徑（同步歌曲時一起拉下來的圖）；basePath 未定回 null。
+  static String? localTrackCoverPath(String stem) {
+    final base = ConfigService.instance.config.basePath;
+    if (base.isEmpty) return null;
+    final safe =
+        _safeFileName(stem.replaceAll(RegExp(r'\.\w+$'), ''));
+    return '$base${Platform.pathSeparator}cache${Platform.pathSeparator}track_covers${Platform.pathSeparator}$safe.img';
+  }
+
+  /// 下單一首歌的封面圖（電腦端先給嵌入圖、沒有再給 Spotify 搜尋圖）。
+  /// 已存在（含 404 的空標記）直接回 true 不重打；404 寫空檔標記，
+  /// 之後同步不再對同一首重打端點。真圖到位回 true，404 回 false。
+  static Future<bool> downloadTrackCover(SyncHost host, String stem) async {
+    try {
+      await ensureLocalLibrary();
+      final safeStem =
+          _safeFileName(stem.replaceAll(RegExp(r'\.\w+$'), ''));
+      if (safeStem.isEmpty || safeStem.contains('..')) return false;
+      final local = localTrackCoverPath(safeStem);
+      if (local != null && File(local).existsSync()) return true;
+      final req = await _http
+          .getUrl(Uri.parse(
+              '${host.baseUrl}/trackcover/${Uri.encodeComponent(safeStem)}'))
+          .timeout(const Duration(seconds: 15));
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      final dir = Directory(
+          '${ConfigService.instance.config.cachePath}${Platform.pathSeparator}track_covers');
+      await dir.create(recursive: true);
+      final target = File('${dir.path}${Platform.pathSeparator}$safeStem.img');
+      if (resp.statusCode == 404) {
+        await target.writeAsBytes(const [], flush: true);
+        return false;
+      }
+      if (resp.statusCode != 200) return false;
+      final bytes = await resp.fold<List<int>>(
+          [], (prev, chunk) => prev..addAll(chunk));
+      if (bytes.isEmpty) return false;
+      await target.writeAsBytes(bytes, flush: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 保證本機音樂庫目錄存在（手機首次 basePath 是空的 → 指到 app 文件夾）。
   /// 一律回傳 `<base>/music`（musicPath 在目錄不存在時會退回 basePath，
   /// 不能直接拿來用）。
@@ -314,6 +358,12 @@ class SyncClient {
     }
     return out;
   }
+
+  /// 本機有、但不在任何歌單上的 stem（清除非歌單歌曲用，只算不刪）。
+  static List<String> extraStems(
+          Map<String, (int size, int mtime)> local,
+          Set<String> playlistStems) =>
+      local.keys.where((s) => !playlistStems.contains(s)).toList();
 
   /// 比對：回傳需要下載的（本機沒有 / 大小不同 / 電腦版新 2 秒以上）。
   /// 用檔名 stem 比（手機可能只有子集；路徑結構不要求一致）。

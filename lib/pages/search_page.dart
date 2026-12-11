@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 import '../services/config_service.dart';
 import '../services/spotify_session.dart';
 import '../services/spotify_gql_client.dart';
+import 'package:flutter/foundation.dart';
+import '../app.dart';
 import '../services/player_controller.dart';
+import '../services/playlist_parser.dart';
+import '../services/sync_client.dart';
+import 'playlist_detail_page.dart';
 import '../widgets/dark_theme.dart';
 import '../widgets/spotify_login_dialog.dart';
 
@@ -31,6 +36,11 @@ class _SearchPageState extends State<SearchPage> {
   // 本地索引：stem → 路徑。原本 _findLocal 在 itemBuilder 每列都
   // existsSync + listSync 整個音樂目錄，改為建一次、builder 純查表。
   Map<String, String> _localIndex = {};
+  // 手機本機搜尋用：歌單名清單（登入與否都可用，不打 Spotify）。
+  List<String> _localPlaylists = [];
+
+  bool get _isMobile =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   @override
   void initState() {
@@ -38,6 +48,7 @@ class _SearchPageState extends State<SearchPage> {
     SpotifySession.instance.addListener(_onSession);
     _searchCtrl.addListener(_onQueryChanged);
     _rebuildLocalIndex();
+    _loadLocalPlaylists();
   }
 
   @override
@@ -78,6 +89,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _onQueryChanged() {
+    if (_isMobile) {
+      // 手機本機搜尋是同步過濾（見 _buildMobileLocalSearch），不用防抖打網路。
+      if (mounted) setState(() {});
+      return;
+    }
     _debounce?.cancel();
     final q = _searchCtrl.text.trim();
     if (q.isEmpty) {
@@ -88,6 +104,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _search(String query) async {
+    if (_isMobile) {
+      return; // 手機搜尋走本機歌單/歌曲，不打 Spotify
+    }
     if (!SpotifySession.instance.isLoggedIn) return;
     final gen = ++_searchGen;
     setState(() { _searching = true; _error = ''; });
@@ -100,17 +119,163 @@ class _SearchPageState extends State<SearchPage> {
       final artists = SpotifyArtistItem.parseSearchArtists(data);
       final podcastShows = SpotifyPodcastShowItem.parsePodcastShows(data);
       final podcastEpisodes = SpotifyPodcastEpisodeItem.parsePodcastEpisodes(data);
-      if (mounted) setState(() {
-        _tracks = tracks;
-        _albums = albums;
-        _artists = artists;
-        _podcastShows = podcastShows;
-        _podcastEpisodes = podcastEpisodes;
-        _searching = false;
-      });
+      if (mounted) {
+        setState(() {
+          _tracks = tracks;
+          _albums = albums;
+          _artists = artists;
+          _podcastShows = podcastShows;
+          _podcastEpisodes = podcastEpisodes;
+          _searching = false;
+        });
+      }
     } catch (e) {
       if (mounted && gen == _searchGen) setState(() { _searching = false; _error = '$e'; });
     }
+  }
+
+  /// 手機本機歌單名清單：playlists 目錄的 .m3u8 + urlNames 註冊名，去重去內部歌單。
+  Future<void> _loadLocalPlaylists() async {
+    final names = <String>{};
+    try {
+      final cfg = ConfigService.instance.config;
+      names.addAll(cfg.urlNames.values);
+      final dir = Directory(cfg.playlistsPath);
+      if (await dir.exists()) {
+        await for (final f in dir.list(followLinks: false)) {
+          if (f is File && f.path.toLowerCase().endsWith('.m3u8')) {
+            names.add(f.uri.pathSegments.last.replaceAll(
+                RegExp(r'\.m3u8$', caseSensitive: false), ''));
+          }
+        }
+      }
+      names.removeWhere((n) => PlaylistParser.isInternalPlaylist(n));
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _localPlaylists = names.toList()..sort());
+    }
+  }
+
+  void _openLocalPlaylist(String name) {
+    final cfg = ConfigService.instance.config;
+    final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, name);
+    String? url;
+    try {
+      url = cfg.urlNames.entries.firstWhere((e) => e.value == name).key;
+    } catch (_) {}
+    MainShell.dismissDetail();
+    MainShell.showDetail(
+        PlaylistDetailPage(title: name, spotifyUrl: url, items: items));
+  }
+
+  /// 手機搜尋 = 本機搜尋：歌單（點開詳情）+ 已同步歌曲（點了直接播）。
+  /// 不顯示 Spotify 登入（手機是電腦的離線分身，搜尋本機就夠）。
+  Widget _buildMobileLocalSearch() {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final pls = _localPlaylists
+        .where((n) => q.isEmpty || n.toLowerCase().contains(q))
+        .toList();
+    final tracks = q.isEmpty
+        ? const <MapEntry<String, String>>[]
+        : (_localIndex.entries.where((e) => e.key.contains(q)).toList()
+          ..sort((a, b) => a.key.compareTo(b.key)));
+    const sectionStyle =
+        TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLight,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: TextField(
+            controller: _searchCtrl,
+            decoration: const InputDecoration(
+              hintText: '搜尋歌單、歌曲…',
+              border: InputBorder.none,
+              icon: Icon(Icons.search_rounded,
+                  color: AppColors.textMuted, size: 18),
+            ),
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: ListView(children: [
+            const Text('歌單', style: sectionStyle),
+            const SizedBox(height: 8),
+            if (pls.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('尚無歌單。到「歌單庫」點右上角同步圖示，從電腦拉歌單。',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ),
+            for (final name in pls)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CachedCover(
+                  filePath: SyncClient.localPlaylistCoverPath(name),
+                  width: 44,
+                  height: 44,
+                  radius: 6,
+                  label: name,
+                ),
+                title: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13)),
+                onTap: () => _openLocalPlaylist(name),
+              ),
+            if (q.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text('歌曲', style: sectionStyle),
+              const SizedBox(height: 8),
+              if (tracks.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text('找不到「${_searchCtrl.text.trim()}」的歌曲',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textMuted)),
+                ),
+              for (final e in tracks.take(100))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CachedCover(
+                    filePath: SyncClient.localTrackCoverPath(e.key),
+                    width: 44,
+                    height: 44,
+                    radius: 6,
+                    label: e.key,
+                  ),
+                  title: Text(
+                      e.value
+                          .split(RegExp(r'[\\/]'))
+                          .last
+                          .replaceAll(RegExp(r'\.\w+$'), ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: _folderLabel(e.value) == null
+                      ? null
+                      : Text(_folderLabel(e.value)!,
+                          style: const TextStyle(fontSize: 11)),
+                  onTap: () => PlayerController.instance.playFile(e.value),
+                ),
+            ],
+            const SizedBox(height: 24),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  String? _folderLabel(String path) {
+    final parts = path.split(RegExp(r'[\\/]'));
+    if (parts.length < 3) return null;
+    final folder = parts[parts.length - 2];
+    return folder == 'music' ? null : folder;
   }
 
   /// Rebuild the local stem→path index (async, once per search/page open).
@@ -119,7 +284,8 @@ class _SearchPageState extends State<SearchPage> {
     try {
       final dir = Directory(ConfigService.instance.config.musicPath);
       if (await dir.exists()) {
-        await for (final f in dir.list()) {
+        // 遞迴：未分類等子資料夾的歌也要搜得到（原本只列根目錄會漏）。
+        await for (final f in dir.list(recursive: true, followLinks: false)) {
           if (f is File) {
             idx[File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase()] = f.path;
           }
@@ -164,6 +330,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final loggedIn = SpotifySession.instance.isLoggedIn;
+    if (_isMobile) return _buildMobileLocalSearch();
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -54,6 +54,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   final Map<int, double> _progress = {};
   /// Which tracks are already on disk (filled async after first frame).
   Set<int> _localTracks = {};
+  // index -> 對應的本機檔 stem（單曲封面檔名與它對齊用）。
+  Map<int, String> _localStems = {};
   Set<String> _favorites = {};
   bool _subscribed = false;
   // 封面/時長補齊用的可變副本（widget.items 是 final，enrichment 只加
@@ -395,6 +397,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   /// 現在兩個目錄各只列一次，之後全是記憶體比對。
   Future<Set<int>> _findLocalTracksAsync() async {
     final result = <int>{};
+    final stemMap = <int, String>{};
     if (_items.isEmpty) return result;
     final cfg = ConfigService.instance.config;
     final musicDir = Directory(cfg.musicPath);
@@ -424,9 +427,11 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     for (int i = 0; i < _items.length; i++) {
       final query = _items[i].audioQuery.toLowerCase();
       var hit = false;
+      String? matchedStem;
       for (final local in localFiles) {
         if (local == query || local.contains(query) || query.contains(local)) {
           hit = true;
+          matchedStem = local;
           break;
         }
       }
@@ -457,8 +462,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           }
         }
       }
-      if (hit) result.add(i);
+      if (hit) {
+        result.add(i);
+        if (matchedStem != null) stemMap[i] = matchedStem;
+      }
     }
+    _localStems = stemMap;
     return result;
   }
 
@@ -813,6 +822,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           // Cover thumbnail (rowCover computed above).
           CachedCover(
             url: rowCover,
+            filePath: _localStems[index] == null
+                ? null
+                : SyncClient.localTrackCoverPath(_localStems[index]!),
             width: 40,
             height: 40,
             radius: 4,

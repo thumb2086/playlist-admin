@@ -14,6 +14,7 @@ import '../services/player_controller.dart';
 import '../widgets/dark_theme.dart';
 import '../widgets/spotify_login_dialog.dart';
 import 'playlist_detail_page.dart';
+import 'library_page.dart';
 
 /// Spotify-style home: greeting + sections (Made For You, Daily Mixes…),
 /// new releases and browse categories — all via the native Spotify GQL API.
@@ -226,6 +227,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final loggedIn = SpotifySession.instance.isLoggedIn;
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     // 分類篩選後的區段（卡片層級過濾，空區段隱藏）。
     final homeSections = <_HomeSection>[];
     for (final s in _sections) {
@@ -238,7 +240,7 @@ class _HomePageState extends State<HomePage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (!loggedIn)
+        if (!loggedIn || isMobile)
           _buildLoginPrompt()
         else if (_loading)
           const Expanded(child: Center(child: CircularProgressIndicator()))
@@ -277,31 +279,8 @@ class _HomePageState extends State<HomePage> {
   Widget _buildLoginPrompt() {
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (isMobile) {
-      // 手機是電腦的離線分身：不跳 Spotify 登入（WebView2 登入在手機用不了），
-      // 改指引用戶去歌單庫同步；原本的快速操作列在手機上多半是死按鈕，一併移除。
-      return Expanded(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            const SizedBox(height: 48),
-            Center(
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.sync_rounded, size: 56, color: AppColors.textMuted),
-                const SizedBox(height: 16),
-                const Text('從電腦同步你的音樂庫',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  child: Text('到下方「歌單庫」頁，點右上角同步圖示，即可從電腦拉歌單、封面與歌曲（離線也能播）。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: AppColors.textMuted.withValues(alpha: 0.8))),
-                ),
-              ]),
-            ),
-          ],
-        ),
-      );
+      // 手機首頁直接是歌單庫（同步來的歌單卡），不再是一片黑的引導頁。
+      return const Expanded(child: LibraryPage());
     }
     return Expanded(
       child: ListView(

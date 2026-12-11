@@ -4,6 +4,7 @@ import '../app.dart';
 import '../pages/lyrics_page.dart';
 import '../services/config_service.dart';
 import '../services/player_controller.dart';
+import '../services/sync_client.dart';
 import 'dark_theme.dart';
 import 'queue_panel.dart';
 
@@ -59,6 +60,23 @@ class _PlayerBarState extends State<PlayerBar> {
         label: _ctrl.title,
         subtitle: _ctrl.artist,
       );
+    }
+    // 同步來的單曲封面（手機）：嵌入圖/網址都沒有時，讀同步快取的圖檔。
+    final playingPath = _ctrl.currentPlayingPath;
+    if (playingPath != null) {
+      final stem = playingPath
+          .split(RegExp(r'[\\/]'))
+          .last
+          .replaceAll(RegExp(r'\.\w+$'), '');
+      final syncedCover = SyncClient.localTrackCoverPath(stem);
+      if (syncedCover != null && File(syncedCover).existsSync()) {
+        return Image.file(
+            File(syncedCover),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => placeholder());
+      }
     }
     if (File(cp).existsSync()) {
       return Image.file(File(cp), width: size, height: size, fit: BoxFit.cover,

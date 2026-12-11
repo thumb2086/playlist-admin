@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../services/audio_exts.dart';
 import '../services/sync_client.dart';
 import '../services/sync_server.dart';
 import '../services/config_service.dart';
@@ -23,6 +25,9 @@ class _SyncPageState extends State<SyncPage> {
   bool _busy = false;
   String _status = '';
   List<SyncTrack> _missing = [];
+  // 本機有、但不在任何歌單的檔案（比對時算出，只列不自動刪）。
+  List<String> _extraFiles = [];
+  int _extraBytes = 0;
   int _done = 0, _total = 0, _failed = 0;
   int _plsDone = 0, _plsTotal = 0;
   String _current = '';
@@ -157,11 +162,41 @@ class _SyncPageState extends State<SyncPage> {
       final remote = SyncClient.onlyPlaylistTracks(remoteAll, stems);
       final local = await SyncClient.localIndex();
       final missing = SyncClient.diff(remote, local);
+      // 非歌單歌曲只算不刪：列出來讓使用者自己決定要不要清除。
+      final extraStems = SyncClient.extraStems(local, stems);
+      final extraFiles = <String>[];
+      var extraBytes = 0;
+      if (extraStems.isNotEmpty) {
+        final musicDir = await SyncClient.ensureLocalLibrary();
+        final byStem = <String, String>{};
+        await for (final f
+            in musicDir.list(recursive: true, followLinks: false)) {
+          if (f is! File || !isAudioFile(f.path)) continue;
+          final stem = f.uri.pathSegments.last
+              .replaceAll(RegExp(r'\.\w+$'), '')
+              .toLowerCase();
+          byStem[stem] = f.path;
+        }
+        for (final s in extraStems) {
+          final p = byStem[s];
+          if (p != null) {
+            extraFiles.add(p);
+            extraBytes += local[s]?.$1 ?? 0;
+          }
+        }
+      }
       if (!mounted) return;
-      setState(() => _missing = missing);
-      _say(missing.isEmpty
+      setState(() {
+        _missing = missing;
+        _extraFiles = extraFiles;
+        _extraBytes = extraBytes;
+      });
+      final baseMsg = missing.isEmpty
           ? '歌單上的歌已經完全同步，不缺歌。'
-          : '歌單共 ${remote.length} 首（不含未分類），手機缺 ${missing.length} 首，按「一鍵同步」。');
+          : '歌單共 ${remote.length} 首（不含未分類），手機缺 ${missing.length} 首，按「一鍵同步」。';
+      _say(extraFiles.isNotEmpty
+          ? '$baseMsg 另有 ${extraFiles.length} 首不在歌單（約 ${(extraBytes / 1048576).toStringAsFixed(1)} MB），可按「清除非歌單歌曲」。'
+          : baseMsg);
     } catch (e) {
       _say('比對失敗：$e');
     } finally {
@@ -206,12 +241,98 @@ class _SyncPageState extends State<SyncPage> {
         }
         if (mounted) setState(() => _plsDone = ok);
       }
-      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL，封面 $covers 張）');
+      // 單曲封面補齊：只打還沒有圖的（404 留空標記，之後不再重打）
+      var trackCovers = 0;
+      try {
+        final stems = await SyncClient.fetchPlaylistStems(h);
+        final local = await SyncClient.localIndex();
+        final mine = local.keys.where(stems.contains).toList();
+        trackCovers = await _backfillTrackCovers(h, mine);
+      } catch (_) {}
+      if (!mounted) return;
+      _say('歌單同步完成：$ok/${remote.length}（音樂庫多了 $urlAdded 個歌單/URL，封面 $covers 張${trackCovers > 0 ? '，單曲封面 $trackCovers 張' : ''}）');
     } catch (e) {
       _say('歌單同步失敗：$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// 補單曲封面：本地還沒有圖檔的 stem 才打端點（404 會留空標記不再重打）。
+  Future<int> _backfillTrackCovers(SyncHost h, List<String> stems) async {
+    var added = 0;
+    for (final stem in stems) {
+      if (!mounted) break;
+      final local = SyncClient.localTrackCoverPath(stem);
+      if (local != null && File(local).existsSync()) continue;
+      if (await SyncClient.downloadTrackCover(h, stem)) added++;
+    }
+    return added;
+  }
+
+  /// 清除非歌單歌曲：確認後只刪 App 音樂資料夾內的檔案（含歌詞與單曲封面）。
+  Future<void> _cleanupExtras() async {
+    if (_busy || _extraFiles.isEmpty) return;
+    final mb = (_extraBytes / 1048576).toStringAsFixed(1);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('清除非歌單歌曲？'),
+        content: Text(
+            '將刪除手機 App 音樂資料夾中 ${_extraFiles.length} 首不在任何歌單的歌曲（約 $mb MB），連同它們的歌詞檔與單曲封面快取。\n\n只刪 App 資料夾內的檔案，不影響電腦端的音樂庫。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消')),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.black),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    var done = 0, failed = 0;
+    final cfg = ConfigService.instance.config;
+    final musicRoot = (await SyncClient.ensureLocalLibrary()).path;
+    for (final path in List.of(_extraFiles)) {
+      try {
+        if (!path.startsWith(musicRoot)) {
+          failed++;
+          continue;
+        }
+        final stem = path
+            .split(RegExp(r'[\\/]'))
+            .last
+            .replaceAll(RegExp(r'\.\w+$'), '');
+        await File(path).delete();
+        for (final ext in const ['.lrc', '.txt']) {
+          final side =
+              File('${cfg.lyricsPath}${Platform.pathSeparator}$stem$ext');
+          if (await side.exists()) await side.delete();
+        }
+        final cov = SyncClient.localTrackCoverPath(stem);
+        if (cov != null && await File(cov).exists()) {
+          await File(cov).delete();
+        }
+        done++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (failed == 0) {
+        _extraFiles = [];
+        _extraBytes = 0;
+      }
+    });
+    _say('已清除 $done 首非歌單歌曲${failed > 0 ? '，失敗 $failed 首（再按一次重新比對）' : ''}');
   }
 
   Future<void> _syncAll() async {
@@ -225,6 +346,25 @@ class _SyncPageState extends State<SyncPage> {
       _total = _missing.length;
       _fileProgress = 0;
     });
+    // 封面補齊清單 = 歌單上的歌（先試全量，拿不到就退回本次要下載的）
+    var coverStems = _missing
+        .map((t) => t.path
+            .split('/')
+            .last
+            .replaceAll(RegExp(r'\.\w+$'), ''))
+        .toList();
+    try {
+      final stems = await SyncClient.fetchPlaylistStems(h);
+      final remoteAll = await SyncClient.fetchTracks(h);
+      final remote = SyncClient.onlyPlaylistTracks(remoteAll, stems);
+      coverStems = remote
+          .map((t) => t.path
+              .split('/')
+              .last
+              .replaceAll(RegExp(r'\.\w+$'), ''))
+          .toList();
+    } catch (_) {}
+    if (!mounted) return;
     for (final t in List.of(_missing)) {
       if (_cancel || !mounted) break;
       setState(() => _current = t.path.split('/').last);
@@ -251,9 +391,16 @@ class _SyncPageState extends State<SyncPage> {
     }
     if (!mounted) return;
     setState(() => _busy = false);
+    var coverAdded = 0;
+    if (!_cancel) {
+      try {
+        coverAdded = await _backfillTrackCovers(h, coverStems);
+      } catch (_) {}
+    }
+    if (!mounted) return;
     final msg = _cancel
         ? '已取消：成功 $_done 首、失敗 $_failed 首'
-        : '同步完成：成功 $_done 首${_failed > 0 ? '、失敗 $_failed 首' : ''}';
+        : '同步完成：成功 $_done 首${_failed > 0 ? '、失敗 $_failed 首' : ''}${coverAdded > 0 ? '，封面補了 $coverAdded 張' : ''}';
     _say(msg);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(msg)));
@@ -411,6 +558,19 @@ class _SyncPageState extends State<SyncPage> {
                       : '同步歌單'),
                 ),
               ),
+              if (_extraFiles.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _cleanupExtras,
+                    icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                    label: Text('清除非歌單歌曲（${_extraFiles.length}）'),
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error),
+                  ),
+                ),
+              ],
               if (_busy && _total > 0) ...[
                 const SizedBox(height: 8),
                 ClipRRect(

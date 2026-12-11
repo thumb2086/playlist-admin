@@ -4,6 +4,7 @@ import 'dart:io';
 import 'config_service.dart';
 import 'stream_server.dart';
 import 'audio_exts.dart';
+import 'metadata_reader.dart';
 import 'spotify_gql_client.dart';
 
 /// 區網同步伺服器（電腦端）：手機一鍵把電腦的 mp3 拉過去，全程走區網、不耗網路流量。
@@ -18,6 +19,8 @@ import 'spotify_gql_client.dart';
 ///   手機拿去長歌單卡＋開詳情；內部歌單（_Unsorted 等）照給，手機整理用得到）
 /// - `GET /playlist/<name>.m3u8` → 歌單檔位元組
 /// - `GET /cover/<name>` → 歌單封面圖位元組（電腦端用已登入的 Spotify 解析後轉發並快取）
+/// - `GET /trackcover/<stem>` → 單曲封面圖位元組（先讀檔案嵌入圖，
+///   沒有再用已登入的 Spotify 搜尋曲目圖；結果快取在 cache/track_covers）
 ///
 /// 只讀 music/ 內的音訊（見 audio_exts）與 playlists/ 內的 .m3u8；
 /// 路徑含 `..` 一律拒絕（防目錄穿越）。
@@ -277,6 +280,105 @@ class SyncServer {
     return 'image/jpeg';
   }
 
+  final Map<String, List<int>> _trackCoverBytesCache = {};
+
+  Directory _trackCoverCacheDir() => Directory(
+      '${ConfigService.instance.config.cachePath}${Platform.pathSeparator}track_covers');
+
+  static String _stemOfPath(String path) =>
+      path.split(RegExp(r'[\\/]')).last.replaceAll(RegExp(r'\.\w+$'), '');
+
+  Future<List<int>?> _loadTrackCoverFromDisk(String safeStem) async {
+    try {
+      final f = File(
+          '${_trackCoverCacheDir().path}${Platform.pathSeparator}$safeStem.img');
+      if (await f.exists() && await f.length() > 0) return await f.readAsBytes();
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _saveTrackCoverToDisk(String safeStem, List<int> bytes) async {
+    try {
+      final dir = _trackCoverCacheDir();
+      await dir.create(recursive: true);
+      await File('${dir.path}${Platform.pathSeparator}$safeStem.img')
+          .writeAsBytes(bytes, flush: true);
+    } catch (_) {}
+  }
+
+  /// 單曲封面：先讀本機檔案的嵌入圖，沒有再用 Spotify 搜尋曲目圖。
+  /// 檔名拆解時兩種順序都試（Artist - Title / Title - Artist 都有）。
+  Future<List<int>?> _resolveTrackCoverBytes(String safeStem) async {
+    final want = safeStem.toLowerCase();
+    String? foundPath;
+    try {
+      final dir = _musicDir();
+      if (await dir.exists()) {
+        await for (final f
+            in dir.list(recursive: true, followLinks: false)) {
+          if (f is File &&
+              isAudioFile(f.path) &&
+              _stemOfPath(f.path).toLowerCase() == want) {
+            foundPath = f.path;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+    if (foundPath == null) return null;
+
+    var meta = TrackMetadata();
+    try {
+      meta = await MetadataReader.read(foundPath);
+    } catch (_) {}
+    final art = meta.artwork;
+    if (art != null && art.isNotEmpty) return art;
+
+    var artist = (meta.artist ?? '').trim();
+    var title = (meta.title ?? '').trim();
+    final parts = _stemOfPath(foundPath)
+        .split(' - ')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (title.isEmpty && parts.isNotEmpty) {
+      if (parts.length >= 2) {
+        artist = parts[0];
+        title = parts.sublist(1).join(' - ');
+      } else {
+        title = parts[0];
+      }
+    }
+    if (title.isEmpty) return null;
+
+    final queries = <String>{};
+    if (artist.isNotEmpty) queries.add('$artist $title');
+    queries.add(title);
+    if (artist.isNotEmpty) queries.add('$title $artist');
+    final gql = SpotifyGqlClient();
+    for (final q in queries) {
+      try {
+        final data = await gql.searchTracks(q, limit: 10);
+        final tracks = SpotifyTrackItem.parseSearchTracks(data);
+        SpotifyTrackItem? hit;
+        for (final t in tracks) {
+          if ((t.coverUrl ?? '').isEmpty) continue;
+          if (t.name.trim().toLowerCase() == title.toLowerCase()) {
+            hit = t;
+            break;
+          }
+          hit ??= t;
+        }
+        final url = hit?.coverUrl;
+        if (url != null && url.isNotEmpty) {
+          final bytes = await _downloadCoverBytes(url);
+          if (bytes != null) return bytes;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   Future<void> _handle(HttpRequest req) async {
     try {
       final segs = req.uri.pathSegments;
@@ -453,6 +555,42 @@ class SyncServer {
           }
           _coverBytesCache[stem] = bytes;
           await _saveCoverToDisk(stem, bytes);
+        }
+        final data = bytes;
+        req.response.headers.contentType =
+            ContentType.parse(_coverContentType(data));
+        req.response.headers.set('Content-Length', data.length);
+        req.response.add(data);
+        await req.response.close();
+        return;
+      }
+      // 單曲封面：同步歌曲時順便拉（先嵌入圖、後 Spotify 搜圖，電腦端快取）。
+      if (segs[0] == 'trackcover' && segs.length == 2) {
+        var name = segs[1];
+        try {
+          name = Uri.decodeComponent(name);
+        } catch (_) {}
+        if (name.isEmpty ||
+            name.contains('..') ||
+            name.contains('/') ||
+            name.contains('\\')) {
+          req.response.statusCode = HttpStatus.forbidden;
+          await req.response.close();
+          return;
+        }
+        final stem = _safeCoverName(name.replaceAll(
+            RegExp(r'\.(img|jpg|jpeg|png|webp)$', caseSensitive: false), ''));
+        var bytes =
+            _trackCoverBytesCache[stem] ?? await _loadTrackCoverFromDisk(stem);
+        if (bytes == null) {
+          bytes = await _resolveTrackCoverBytes(stem);
+          if (bytes == null) {
+            req.response.statusCode = HttpStatus.notFound;
+            await req.response.close();
+            return;
+          }
+          _trackCoverBytesCache[stem] = bytes;
+          await _saveTrackCoverToDisk(stem, bytes);
         }
         final data = bytes;
         req.response.headers.contentType =
