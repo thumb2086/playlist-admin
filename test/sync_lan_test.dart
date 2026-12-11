@@ -68,6 +68,25 @@ void main() {
     }
   });
 
+  test('配對碼：產生→兌換換 Token→同碼第二次兌換失敗', () async {
+    // 預設 Token 避開 createPairCode 的自動產生+存檔（測試不寫真實設定）。
+    ConfigService.instance.config.syncServerToken = 'test-token-1234567890';
+    await SyncServer.instance.start();
+    final port = SyncServer.instance.port;
+    final code = SyncServer.instance.createPairCode();
+    expect(code.isNotEmpty, true);
+    final url = 'http://127.0.0.1:$port/auth/connect/$code';
+    final tok = await SyncClient.redeemPairCode(url);
+    expect(tok, 'test-token-1234567890');
+    // 同一碼只能用一次。
+    final again = await SyncClient.redeemPairCode(url);
+    expect(again, isNull);
+    // 沒帶 Token 的 ping 被擋（401→null）；帶 Token 才通。
+    expect(await SyncClient.ping('127.0.0.1', port), isNull);
+    final host = await SyncClient.ping('127.0.0.1', port, token: tok);
+    expect(host, isNotNull);
+  });
+
   test('轉播路由存在：/relay-stream 不帶 q 回 400（不斷 yt-dlp）', () async {
     await SyncServer.instance.start();
     final port = SyncServer.instance.port;

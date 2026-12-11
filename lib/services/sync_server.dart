@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:io';
 import 'config_service.dart';
 import 'stream_server.dart';
@@ -400,11 +401,56 @@ class SyncServer {
     return null;
   }
 
+  final Map<String, DateTime> _pairCodes = {};
+
+  /// 產生一次性配對碼（OpenCode 式 `opencode pair`：連結單次有效、5 分鐘過期）。
+  /// Token 還沒設定時順手產生一組存在設定裡，兌換時回給手機。
+  String createPairCode() {
+    final now = DateTime.now();
+    _pairCodes.removeWhere((_, exp) => exp.isBefore(now));
+    final rnd = Random.secure();
+    final code =
+        base64UrlEncode(List<int>.generate(18, (_) => rnd.nextInt(256)))
+            .replaceAll('=', '');
+    _pairCodes[code] = now.add(const Duration(minutes: 5));
+    final cfg = ConfigService.instance.config;
+    if (cfg.syncServerToken.isEmpty) {
+      cfg.syncServerToken = base64UrlEncode(
+              List<int>.generate(32, (_) => rnd.nextInt(256)))
+          .replaceAll('=', '');
+      ConfigService.instance.save();
+    }
+    return code;
+  }
+
+  /// 兌換配對碼：成功回長期 Token（碼立即作廢）；過期/不存在回 null。
+  String? redeemPairCode(String code) {
+    final exp = _pairCodes.remove(code);
+    if (exp == null || DateTime.now().isAfter(exp)) return null;
+    final tok = ConfigService.instance.config.syncServerToken;
+    return tok.isEmpty ? null : tok;
+  }
+
   Future<void> _handle(HttpRequest req) async {
     try {
       final segs = req.uri.pathSegments;
       if (segs.isEmpty) {
         req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+        return;
+      }
+      // 配對兌換（OpenCode 式）：GET /auth/connect/<code> 換長期 Token，免驗證但碼單次有效。
+      if (segs.length == 3 && segs[0] == 'auth' && segs[1] == 'connect') {
+        final code = Uri.decodeComponent(segs[2]);
+        final tok = redeemPairCode(code);
+        req.response.headers.contentType = ContentType.json;
+        if (tok == null) {
+          req.response.statusCode = HttpStatus.gone;
+          req.response.write(
+              jsonEncode({'error': '配對碼無效或已過期，請在電腦重新產生'}));
+        } else {
+          req.response.write(jsonEncode({'ok': true, 'token': tok}));
+        }
         await req.response.close();
         return;
       }

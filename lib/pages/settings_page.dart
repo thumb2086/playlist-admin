@@ -689,6 +689,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
   // 多網卡時讓使用者切（宿舍乙太/熱點/虛擬網卡殘留，QR 指錯就掃了白掃）。
   List<String> _ips = [];
   String _ip = '';
+  String _pairLink = '';
 
   bool get _on =>
       SyncServer.instance.isRunning ||
@@ -716,6 +717,18 @@ class _SyncServerRowState extends State<_SyncServerRow> {
       _ip = ip;
       _url = 'http://$ip:${SyncServer.instance.port}';
     });
+  }
+
+  /// OpenCode 式配對：產生一次性連結（5 分鐘、單次有效），手機掃 QR 或貼連結兌換。
+  void _makePairLink() {
+    if (!SyncServer.instance.isRunning) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('先打開同步開關再產生配對連結')));
+      return;
+    }
+    final code = SyncServer.instance.createPairCode();
+    _tokenCtrl.text = ConfigService.instance.config.syncServerToken;
+    setState(() => _pairLink = '$_url/auth/connect/$code');
   }
 
   Future<void> _toggle(bool v) async {
@@ -867,6 +880,45 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                   ]),
             ),
           ]),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _makePairLink,
+            icon: const Icon(Icons.link_rounded, size: 16),
+            label: const Text('產生一次性配對連結（5 分鐘有效）'),
+          ),
+          if (_pairLink.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              QrImageView(
+                data: _pairLink,
+                version: QrVersions.auto,
+                size: 120,
+                backgroundColor: Colors.white,
+                eyeStyle: const QrEyeStyle(color: Colors.black),
+                dataModuleStyle:
+                    const QrDataModuleStyle(color: Colors.black),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('手機掃這個 QR 配對（或把連結貼到同步頁網址欄）：',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textMuted)),
+                      const SizedBox(height: 4),
+                      SelectableText(_pairLink,
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.accent)),
+                      const SizedBox(height: 4),
+                      const Text(
+                          '只能用一次、5 分鐘過期；遠端使用時把網址主機換成你的 https 隧道網址，配對碼不用變。',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textMuted)),
+                    ]),
+              ),
+            ]),
+          ],
         ],
       ]),
     );

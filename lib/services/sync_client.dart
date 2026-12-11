@@ -133,6 +133,23 @@ class SyncClient {
     }
   }
 
+  /// 兌換一次性配對連結（OpenCode 式）：成功回長期 Token，失敗（過期/已用）回 null。
+  static Future<String?> redeemPairCode(String connectUrl) async {
+    try {
+      final req = await _http
+          .getUrl(Uri.parse(connectUrl))
+          .timeout(const Duration(seconds: 15));
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(utf8.decoder).join();
+      final j = jsonDecode(body) as Map<String, dynamic>;
+      final tok = j['token'] as String?;
+      return (tok != null && tok.isNotEmpty) ? tok : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<List<SyncTrack>> fetchTracks(SyncHost host) async {
     final req = await _get(host, Uri.parse('${host.baseUrl}/api/tracks'))
         .timeout(const Duration(seconds: 30));

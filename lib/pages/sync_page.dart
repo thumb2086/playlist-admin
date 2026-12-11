@@ -104,6 +104,10 @@ class _SyncPageState extends State<SyncPage> {
       return;
     }
     if (!mounted || code == null || code.isEmpty) return;
+    if (code.contains('/auth/connect/')) {
+      await _connectFromPairLink(code);
+      return;
+    }
     final m =
         RegExp(r'http://([\d.]+):(\d+)').firstMatch(code.trim());
     if (m == null) {
@@ -130,9 +134,51 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
+  /// OpenCode 式配對：貼上或掃到 /auth/connect/<碼> 連結 → 兌換 Token → 自動連線。
+  Future<void> _connectFromPairLink(String raw) async {
+    final url = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) {
+      _say('配對連結格式不對。');
+      return;
+    }
+    if (_busy) return;
+    setState(() => _busy = true);
+    _say('配對中…');
+    try {
+      final token = await SyncClient.redeemPairCode(url);
+      if (!mounted) return;
+      if (token == null) {
+        _say('配對碼無效或已過期（5 分鐘、只能用一次）。到電腦設定頁重新產生。');
+        return;
+      }
+      _tokenCtrl.text = token;
+      final base = uri.hasPort && uri.port != 0
+          ? '${uri.scheme}://${uri.host}:${uri.port}'
+          : '${uri.scheme}://${uri.host}';
+      final port =
+          uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      final h =
+          await SyncClient.ping(uri.host, port, ipOverride: base, token: token);
+      if (!mounted) return;
+      if (h == null) {
+        _say('配對成功但連不上伺服器（網址不對？）');
+      } else {
+        await _connect(h);
+        _say('配對完成，已連線 ${h.baseUrl}。之後直接按「同步歌單」/「比對差異」即可，不用再填 Token。');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _connectManual() async {
     final raw = _ipCtrl.text.trim();
     final token = _tokenCtrl.text.trim();
+    if (raw.contains('/auth/connect/')) {
+      await _connectFromPairLink(raw);
+      return;
+    }
     if (raw.isEmpty) {
       _say('IP 或遠端網址不能空。');
       return;
