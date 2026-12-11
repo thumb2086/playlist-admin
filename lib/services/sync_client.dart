@@ -184,6 +184,13 @@ class SyncClient {
         if (h != null) return h;
       }
     }
+    // 舊版配對只有存最後連線位址：當備援試一次（升級後不用重掃 QR）。
+    if (cfg.lastSyncHost.isNotEmpty &&
+        cfg.lastSyncHost != cfg.syncRemoteUrl) {
+      final h = await pingBaseUrl(cfg.lastSyncHost,
+          token: token, timeout: const Duration(seconds: 4));
+      if (h != null) return h;
+    }
     if (cfg.syncRemoteUrl.isNotEmpty) {
       return pingBaseUrl(cfg.syncRemoteUrl,
           token: token, timeout: const Duration(seconds: 6));

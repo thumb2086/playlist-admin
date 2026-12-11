@@ -49,7 +49,8 @@ class _SyncPageState extends State<SyncPage> {
     final cfg = ConfigService.instance.config;
     if (cfg.syncServerToken.isEmpty &&
         cfg.syncRemoteUrl.isEmpty &&
-        cfg.syncLanHosts.isEmpty) {
+        cfg.syncLanHosts.isEmpty &&
+        cfg.lastSyncHost.isEmpty) {
       return;
     }
     setState(() => _busy = true);
