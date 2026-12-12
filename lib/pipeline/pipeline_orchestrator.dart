@@ -271,7 +271,7 @@ class PipelineOrchestrator {
       onLog('  │ 修復方法（擇一，程式化自動取得）：');
       onLog('  │   1) playlist-admin cookie export  ← 開專用 Chrome 登入一次即自動抓取');
       onLog('  │   2) 把有效的 yt_cookies.txt 放到 桌面');
-      onLog('  │ 之後重新跑 playlist-admin podcast 即可');
+      onLog('  │ 之後重新跑音樂 Pipeline 即可');
       onLog('  └──────────────────────────────────────────────────────────');
     }
     try {
@@ -303,7 +303,7 @@ class PipelineOrchestrator {
     // 沒有有效 cookie 時不硬跑（全部會被 bot-blocked）：跳過下載階段，
     // 修復指令已在上面印出，補好 cookie 重跑即可。
     if (!hasValidCookies) {
-      onLog('  已跳過下載（${missing.length} 首缺少；補好 cookies 後重跑 podcast 即可）');
+      onLog('  已跳過下載（${missing.length} 首缺少；補好 cookies 後重跑音樂 Pipeline 即可）');
       progress(100); return;
     }
 

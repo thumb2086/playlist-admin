@@ -166,7 +166,13 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
     // 避免數百個 animateTo 動畫疊加卡死 UI。
     if (pos.maxScrollExtent - pos.pixels > 200) return;
     try {
-      ctrl.jumpTo(pos.maxScrollExtent);
+      // 貼齊列高再捲：直接 jumpTo 最大值時視窗頂端會落在半行，第一行看起來被切掉。
+      const lineH = 20.8;
+      const topPad = 10.0;
+      final target = pos.maxScrollExtent;
+      final snapped =
+          topPad + ((target - topPad) / lineH).floor() * lineH;
+      ctrl.jumpTo(snapped > 0 ? snapped : 0);
     } catch (_) {}
   }
 
@@ -399,10 +405,10 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                           weight = FontWeight.w600;
                         }
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 1),
+                          padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Text(line,
                               style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontFamily: 'Consolas',
                                   color: color,
                                   fontWeight: weight,
@@ -567,7 +573,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                       const SizedBox(height: 5),
                       Text(_stepLabels[i], textAlign: TextAlign.center, style: TextStyle(
                         color: done ? AppColors.accent : (active ? AppColors.text : AppColors.textMuted),
-                        fontSize: 10, fontWeight: done || active ? FontWeight.w600 : FontWeight.normal,
+                        fontSize: 11, fontWeight: done || active ? FontWeight.w600 : FontWeight.normal,
                       )),
                     ]),
                   ),
@@ -635,7 +641,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
       ClipRRect(
         borderRadius: BorderRadius.circular(4),
         child: LinearProgressIndicator(
-          value: value, backgroundColor: AppColors.surfaceLight,
+          value: value, backgroundColor: AppColors.border,
           valueColor: AlwaysStoppedAnimation(color), minHeight: 6,
         ),
       ),
@@ -657,7 +663,7 @@ class _PButton extends StatelessWidget {
       style: ElevatedButton.styleFrom(
         backgroundColor: isPrimary
             ? AppColors.accent
-            : (color != null ? Colors.transparent : AppColors.surfaceLight),
+            : (color != null ? Colors.transparent : AppColors.cardHover),
         foregroundColor:
             isPrimary ? Colors.black : (color ?? AppColors.text),
         side: color != null && !isPrimary
@@ -665,8 +671,8 @@ class _PButton extends StatelessWidget {
             : (isPrimary
                 ? BorderSide.none
                 : BorderSide(color: AppColors.border)),
-        disabledBackgroundColor: AppColors.surfaceLight.withValues(alpha: 0.5),
-        disabledForegroundColor: AppColors.textMuted,
+        disabledBackgroundColor: AppColors.cardHover.withValues(alpha: 0.55),
+        disabledForegroundColor: AppColors.textSecondary,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
     );
