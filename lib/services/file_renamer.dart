@@ -15,6 +15,28 @@ class FileRenamer {
 
   FileRenamer({required this.libraryPath, required this.log});
 
+  /// 決定重新命名後的檔名：desiredName 沒被佔用就用它，被佔住時
+  /// 依序試 (2)(3)…；候選若就是目前檔名（自己）回傳 null 表示不用改。
+  /// 這是防無限跳號的關鍵：舊邏輯把自己也當成被佔用，(2) 永遠被推到 (3)、
+  /// 下次 (2) 空出來又換回去。
+  static String? resolveTargetName({
+    required String desiredName,
+    required String currentName,
+    required bool Function(String name) exists,
+  }) {
+    if (desiredName.toLowerCase() == currentName.toLowerCase()) return null;
+    if (!exists(desiredName)) return desiredName;
+    final dot = desiredName.lastIndexOf('.');
+    final stem = dot > 0 ? desiredName.substring(0, dot) : desiredName;
+    final ext = dot > 0 ? desiredName.substring(dot) : '';
+    for (var n = 2; n < 10000; n++) {
+      final cand = '$stem ($n)$ext';
+      if (cand.toLowerCase() == currentName.toLowerCase()) return null;
+      if (!exists(cand)) return cand;
+    }
+    return null;
+  }
+
   Future<RenameResult> renameFile(String filePath, {bool dryRun = false}) async {
     final meta = await MetadataReader.read(filePath);
     if ((meta.title == null || meta.title!.isEmpty) && (meta.artist == null || meta.artist!.isEmpty)) {
@@ -44,14 +66,14 @@ class FileRenamer {
     final dir = Directory(filePath).parent.path;
     var newPath = '$dir\\$newName';
 
-    if (newPath == filePath) {
+    bool isSelf(String p) => p.toLowerCase() == filePath.toLowerCase();
+
+    if (isSelf(newPath)) {
       return RenameResult(success: true, oldPath: filePath, newPath: filePath, message: '檔名已正確');
     }
 
     if (await File(newPath).exists()) {
-      // 目標已存在：分兩種情況，都不再回「目標檔案已存在」錯誤。
-      // 1) 內容相同（大小一致）→ 真實重複檔，跳過即可（不是錯誤）
-      // 2) 內容不同 → 加 (2)(3)… 後綴，永遠找得到唯一名字
+      // 目標被別的檔案佔住：同大小是真重複檔，跳過；不同大小往下找後綴名。
       final existing = File(newPath);
       try {
         final a = await existing.length();
@@ -64,19 +86,20 @@ class FileRenamer {
               message: '重複檔（同名同大小），跳過');
         }
       } catch (_) {}
-
-      final dot = newName.lastIndexOf('.');
-      final stem = dot > 0 ? newName.substring(0, dot) : newName;
-      final ext2 = dot > 0 ? newName.substring(dot) : '';
-      var n = 2;
-      var candidate = '$stem ($n)$ext2';
-      while (await File('$dir\\$candidate').exists()) {
-        n++;
-        candidate = '$stem ($n)$ext2';
-      }
-      newPath = '$dir\\$candidate';
-      newName = candidate;
     }
+
+    final resolved = resolveTargetName(
+      desiredName: newName,
+      currentName: fileName,
+      exists: (name) => File('$dir\\$name').existsSync(),
+    );
+    if (resolved == null) {
+      // 基名被佔住而自己已是正確後綴（例如自己就是 (2)）→ 原地停住，
+      // 不再被推到 (3) 下次又換回 (2)。
+      return RenameResult(success: true, oldPath: filePath, newPath: filePath, message: '檔名已正確');
+    }
+    newPath = '$dir\\$resolved';
+    newName = resolved;
 
     if (!dryRun) {
       await File(filePath).rename(newPath);
