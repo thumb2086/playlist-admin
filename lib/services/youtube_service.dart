@@ -658,35 +658,28 @@ class YoutubeService {
   /// Start yt-dlp process with proper argument handling on Windows.
   /// Avoids shell mode to prevent argument mangling (e.g., User-Agent parentheses).
   static Future<Process> _startYtDlp(List<String> args) async {
-    // 1) Try direct execution (no shell) - avoids argument mangling
-    try {
-      return await Process.start('yt-dlp', args, runInShell: false);
-    } catch (_) {}
-
-    // 2) Try explicit .exe paths (no shell) - common install locations
+    // 注意：不要先試裸名 'yt-dlp'——PATH 第一個常是 Scoop/Chocolatey 的
+    // shim stub，它從 GUI 行程（無主控台）啟動時會印「Could not determine
+    // if target is a GUI app」並拆壞含括號/空格的參數（如 User-Agent），
+    // yt-dlp 整批 exit 1。先挑明確的真 exe，shim 路徑直接略過。
     final localAppData =
         Platform.environment['LOCALAPPDATA'] ?? r'C:\Users\$USERNAME\AppData\Local';
     final userProfile = Platform.environment['USERPROFILE'] ?? '';
     final programFiles = Platform.environment['PROGRAMFILES'] ?? r'C:\Program Files';
     final programFilesX86 = Platform.environment['PROGRAMFILES(X86)'] ?? r'C:\Program Files (x86)';
     final candidates = <String>[
-      // Python Scripts (most common)
+      // Python Scripts（pip 安裝的啟動器，真控制台程式）
       r'\$localAppData\Programs\Python\Python311\Scripts\yt-dlp.exe',
       r'\$localAppData\Programs\Python\Python312\Scripts\yt-dlp.exe',
       r'\$localAppData\Programs\Python\Python313\Scripts\yt-dlp.exe',
-      r'\$localAppData\Programs\Python\Python310\Scripts\yt-dlp.exe',
       r'\$localAppData\Programs\Python\Python310\Scripts\yt-dlp.exe',
       r'\$localAppData\Programs\Python\Python39\Scripts\yt-dlp.exe',
       r'C:\Python311\Scripts\yt-dlp.exe',
       r'C:\Python312\Scripts\yt-dlp.exe',
       r'C:\Python310\Scripts\yt-dlp.exe',
       r'C:\Python39\Scripts\yt-dlp.exe',
-      // Package managers
+      // WinGet 連結與套件目錄（真 exe）
       r'\$localAppData\Microsoft\WinGet\Links\yt-dlp.exe',
-      r'C:\ProgramData\chocolatey\bin\yt-dlp.exe',
-      r'C:\ProgramData\scoop\shims\yt-dlp.exe',
-      r'\$localAppData\scoop\shims\yt-dlp.exe',
-      r'\$userProfile\scoop\shims\yt-dlp.exe',
       // pipx
       r'\$localAppData\pipx\venvs\yt-dlp\Scripts\yt-dlp.exe',
       r'\$userProfile\.pipx\venvs\yt-dlp\Scripts\yt-dlp.exe',
@@ -700,49 +693,74 @@ class YoutubeService {
       r'\$userProfile\.local\bin\yt-dlp.exe',
       r'\$localAppData\bin\yt-dlp.exe',
     ];
-    for (final raw in candidates) {
-      final p = raw
-          .replaceAll(r'\$localAppData', localAppData)
-          .replaceAll(r'\$userProfile', userProfile)
-          .replaceAll(r'\$programFiles', programFiles)
-          .replaceAll(r'\$programFilesX86', programFilesX86)
-          .replaceAll(r'\$USERNAME', Platform.environment['USERNAME'] ?? '');
-      if (File(p).existsSync()) {
-        try {
-          _log.i('yt-dlp �ε�����|�Ұ�: $p');
-          return await Process.start(p, args, runInShell: false);
-        } catch (_) {}
-      }
-    }
-
-    // 3) Try python -m yt_dlp (no shell) - works if python in PATH
-    for (final py in ['python', 'py']) {
-      try {
-        _log.i('yt-dlp ��� $py -m yt_dlp');
-        return await Process.start(py, ['-m', 'yt_dlp', ...args],
-            runInShell: false);
-      } catch (_) {}
-    }
-
-    // 4) Last resort: use `where` command to find yt-dlp
     try {
-      final whereResult = await ProcessRunner.run('where', ['yt-dlp'],
-          timeout: const Duration(seconds: 10));
-      if (whereResult.exitCode == 0) {
-        final lines = (whereResult.stdout as String).split('\n');
-        for (final line in lines) {
-          final trimmed = line.trim();
-          if (trimmed.isNotEmpty && trimmed.endsWith('.exe')) {
-            _log.i('yt-dlp �ε�����|�Ұ� (via where): $trimmed');
-            return await Process.start(trimmed, args, runInShell: false);
+      final pkgs = Directory('$localAppData\\Microsoft\\WinGet\\Packages');
+      if (pkgs.existsSync()) {
+        for (final e in pkgs.listSync(followLinks: false)) {
+          if (e is Directory) {
+            final f = File('${e.path}\\yt-dlp.exe');
+            if (f.existsSync()) candidates.add(f.path);
           }
         }
       }
     } catch (_) {}
 
-    throw ProcessException('yt-dlp', args, 'yt-dlp �䤣��]PATH�B�w�˸��|�B'
-        'python -m yt_dlp ���չL�^', 127);
-  }static String? _cookiesPath;
+    bool isShim(String path) {
+      final n = path.toLowerCase().replaceAll('/', '\\');
+      return n.contains('\\shims\\') || n.contains('\\chocolatey\\bin\\');
+    }
+
+    for (final raw in candidates) {
+      final path = raw
+          .replaceAll(r'\$localAppData', localAppData)
+          .replaceAll(r'\$userProfile', userProfile)
+          .replaceAll(r'\$programFiles', programFiles)
+          .replaceAll(r'\$programFilesX86', programFilesX86)
+          .replaceAll(r'\$USERNAME', Platform.environment['USERNAME'] ?? '');
+      if (isShim(path)) continue;
+      if (File(path).existsSync()) {
+        try {
+          _log.i('yt-dlp path: $path');
+          return await Process.start(path, args, runInShell: false);
+        } catch (_) {}
+      }
+    }
+
+    // python -m yt_dlp（次選）：真 python 行程，不經任何 shim。
+    for (final py in ['python', 'py']) {
+      try {
+        return await Process.start(py, ['-m', 'yt_dlp', ...args],
+            runInShell: false);
+      } catch (_) {}
+    }
+
+    // where 找（濾掉 shim 路徑，同上理由）。
+    try {
+      final whereResult = await ProcessRunner.run('where', ['yt-dlp'],
+          timeout: const Duration(seconds: 10));
+      if (whereResult.exitCode == 0) {
+        for (final line in (whereResult.stdout as String).split('\n')) {
+          final trimmed = line.trim();
+          if (trimmed.isNotEmpty &&
+              trimmed.endsWith('.exe') &&
+              !isShim(trimmed)) {
+            try {
+              return await Process.start(trimmed, args, runInShell: false);
+            } catch (_) {}
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 最後才試裸名（PATH 若是真 exe 尚可；shim 情境前面已避開）。
+    try {
+      return await Process.start('yt-dlp', args, runInShell: false);
+    } catch (_) {}
+    throw ProcessException('yt-dlp', args,
+        'yt-dlp not found in PATH or python -m yt_dlp', 127);
+  }
+
+static String? _cookiesPath;
   static String? _findCookies() {
     if (_cookiesPath != null) return _cookiesPath;
     final home = Platform.environment['USERPROFILE'] ?? '';
