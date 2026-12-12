@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app.dart';
 import '../pages/lyrics_page.dart';
 import '../services/config_service.dart';
@@ -92,26 +93,12 @@ class _PlayerBarState extends State<PlayerBar> {
     return _coverWidget(_ctrl, size, radius);
   }
 
-  /// 點縮圖 → Spotify 式詳細面板：大封面 + 曲目資訊 + 品質。
-  /// 面板是 Stateful：訂閱 PlayerController，位元率/取樣率等 mpv 稍後
-  /// 才回報的值會即時補上（開在 00:00 時不會永遠空著）。
+  /// 點縮圖/歌名 → 全螢幕現在播放頁（手機與桌面共用，比照 Spotube）：
+  /// 大封面、播放控制、歌詞/佇列入口，桌面版另含音質資訊列。
   void _showTrackDetail() {
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      // 手機：全螢幕現在播放頁（大封面置中，比照 Spotube 手機版）。
-      Navigator.of(context).push(
-        MaterialPageRoute(
-            fullscreenDialog: true,
-            builder: (_) => const _NowPlayingPage()),
-      );
-      return;
-    }
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (_) => _TrackDetailSheet(coverBuilder: (s) => _buildCover(iconSize: s)),
+    Navigator.of(context).push(
+      MaterialPageRoute(
+          fullscreenDialog: true, builder: (_) => const _NowPlayingPage()),
     );
   }
 
@@ -394,153 +381,6 @@ class _PlayerBarState extends State<PlayerBar> {
 }
 
 /// 詳細面板本體：訂閱 PlayerController 即時刷新（位元率/取樣率稍後回報會補上）。
-class _TrackDetailSheet extends StatefulWidget {
-  final Widget Function(double size) coverBuilder;
-  const _TrackDetailSheet({required this.coverBuilder});
-
-  @override
-  State<_TrackDetailSheet> createState() => _TrackDetailSheetState();
-}
-
-class _TrackDetailSheetState extends State<_TrackDetailSheet> {
-  final _c = PlayerController.instance;
-
-  @override
-  void initState() {
-    super.initState();
-    _c.addListener(_onChange);
-  }
-
-  @override
-  void dispose() {
-    _c.removeListener(_onChange);
-    super.dispose();
-  }
-
-  void _onChange() {
-    if (mounted) setState(() {});
-  }
-
-  String _fmt(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  Widget _row(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(children: [
-        SizedBox(
-            width: 56,
-            child: Text(label,
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
-        Expanded(
-            child: Text(value,
-                style: const TextStyle(fontSize: 12, fontFamily: 'Consolas'))),
-      ]),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = _c;
-    final kbps = c.bitrateKbps;
-    final sr = c.sampleRate;
-    final ch = c.channelCount;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                  child: Center(
-                      child: Container(
-                          width: 36, height: 4,
-                          decoration: BoxDecoration(
-                              color: AppColors.border,
-                              borderRadius: BorderRadius.circular(2))))),
-              // 歌詞入口（Spotube 招牌：同步 LRC）→ 全螢幕歌詞頁。
-              IconButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  MainShell.showDetail(LyricsPage(
-                    artist: c.artist,
-                    track: c.title,
-                    album: c.album.isEmpty ? null : c.album,
-                    durationSec: c.duration.inSeconds,
-                  ));
-                },
-                icon: const Icon(Icons.lyrics_rounded, size: 18),
-                color: AppColors.textMuted,
-                tooltip: '歌詞',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24),
-              ),
-              // 明確的關閉鈕：點外部之外的回頭路。
-              IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.close_rounded, size: 18),
-                color: AppColors.textMuted,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                    width: 120, height: 120,
-                    color: AppColors.surfaceLight,
-                    child: widget.coverBuilder(48)),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(c.title, maxLines: 3, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w700, height: 1.3)),
-                      const SizedBox(height: 6),
-                      if (c.artist.isNotEmpty)
-                        Text(c.artist, maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                      if (c.album.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text('專輯：${c.album}', maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                      ],
-                      const SizedBox(height: 4),
-                      Text('${_fmt(c.position)} / ${_fmt(c.duration)}',
-                          style: TextStyle(
-                              fontSize: 12, fontFamily: 'Consolas',
-                              color: AppColors.textMuted)),
-                    ]),
-              ),
-            ]),
-            SizedBox(height: 16),
-            Divider(height: 1, color: AppColors.border),
-            const SizedBox(height: 12),
-            const Text('品質', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            _row('位元率', kbps != null ? '${kbps.toStringAsFixed(0)} kbps' : '—（尚未回報）'),
-            _row('取樣率',
-                sr != null ? (sr >= 1000 ? '${(sr / 1000).toStringAsFixed(1)} kHz' : '$sr Hz') : '—'),
-            _row('聲道',
-                ch == null ? '—' : (ch == 1 ? '單聲道' : ch == 2 ? '立體聲（2ch）' : '$ch ch')),
-            _row('格式', c.audioFormat ?? '—'),
-            _row('來源', c.sourceKind.isEmpty ? '—' : c.sourceKind),
-            if (c.sourceDetail.isNotEmpty) _row('細節', c.sourceDetail),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
 class _QueueDrawer extends StatefulWidget {
   const _QueueDrawer();
   @override
@@ -597,9 +437,9 @@ class _QueueDrawerState extends State<_QueueDrawer> {
   }
 }
 
-/// 手機全螢幕現在播放頁（比照 Spotube 手機版）：
-/// 大封面置中、標題/藝人置中、愛心與佇列圓鈕、拖曳進度條、大播放鈕。
-/// 桌面版不走這頁（維持原本詳情面板）。
+/// 全螢幕現在播放頁（比照 Spotube，手機與桌面共用）：
+/// 大封面置中、標題/藝人置中、愛心與佇列圓鈕、拖曳進度條、大播放鈕；
+/// 桌面版另有音質資訊列，Esc 可關閉。
 class _NowPlayingPage extends StatefulWidget {
   const _NowPlayingPage();
 
@@ -684,6 +524,21 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
     );
   }
 
+  Widget _qRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [
+        SizedBox(
+            width: 56,
+            child: Text(label,
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+        Expanded(
+            child: Text(value,
+                style: const TextStyle(fontSize: 12, fontFamily: 'Consolas'))),
+      ]),
+    );
+  }
+
   Widget _circleBtn(IconData icon, VoidCallback? onTap,
       {bool active = false, Color? color}) {
     return Container(
@@ -710,8 +565,22 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
         _seeking ? Duration(seconds: _seekValue.toInt()) : _ctrl.position;
     final maxDur =
         dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
-    final coverSize = MediaQuery.of(context).size.width - 64;
-    return Scaffold(
+    final mq = MediaQuery.of(context).size;
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    // 桌面寬視窗若只照寬度算封面會超過畫面高：以可用高度與上限夾住。
+    var coverSize = mq.width - 64;
+    final byHeight = mq.height - (isMobile ? 345 : 515);
+    if (coverSize > byHeight) coverSize = byHeight;
+    if (coverSize > 520) coverSize = 520;
+    if (coverSize < 140) coverSize = 140;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: GestureDetector(
@@ -720,7 +589,11 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
               Navigator.of(context).pop();
             }
           },
-          child: Column(children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxWidth: isMobile ? double.infinity : 640),
+              child: Column(children: [
             Row(children: [
               IconButton(
                 icon: const Icon(Icons.keyboard_arrow_down_rounded),
@@ -744,13 +617,7 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
               ),
             ]),
             const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: _coverWidget(_ctrl, coverSize, 20),
-              ),
-            ),
+            Center(child: _coverWidget(_ctrl, coverSize, 20)),
             const SizedBox(height: 28),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -781,6 +648,15 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                             fontSize: 14,
                             color: AppColors.textMuted,
                             decoration: TextDecoration.underline)),
+                    if (_ctrl.album.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(_ctrl.album,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textMuted)),
+                    ],
                   ]),
                 ),
                 const SizedBox(width: 12),
@@ -887,9 +763,53 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                 ],
               ),
             ),
+            if (!isMobile) ...[
+              const SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('品質',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      _qRow(
+                          '位元率',
+                          _ctrl.bitrateKbps != null
+                              ? '${_ctrl.bitrateKbps!.toStringAsFixed(0)} kbps'
+                              : '—（尚未回報）'),
+                      _qRow(
+                          '取樣率',
+                          _ctrl.sampleRate != null
+                              ? (_ctrl.sampleRate! >= 1000
+                                  ? '${(_ctrl.sampleRate! / 1000).toStringAsFixed(1)} kHz'
+                                  : '${_ctrl.sampleRate} Hz')
+                              : '—'),
+                      _qRow(
+                          '聲道',
+                          _ctrl.channelCount == null
+                              ? '—'
+                              : (_ctrl.channelCount == 1
+                                  ? '單聲道'
+                                  : _ctrl.channelCount == 2
+                                      ? '立體聲（2ch）'
+                                      : '${_ctrl.channelCount} ch')),
+                      _qRow('格式', _ctrl.audioFormat ?? '—'),
+                      _qRow('來源',
+                          _ctrl.sourceKind.isEmpty ? '—' : _ctrl.sourceKind),
+                      if (_ctrl.sourceDetail.isNotEmpty)
+                        _qRow('細節', _ctrl.sourceDetail),
+                    ]),
+              ),
+            ],
           ]),
         ),
+        ),
+        ),
       ),
+    ),
+    ),
     );
   }
 }
