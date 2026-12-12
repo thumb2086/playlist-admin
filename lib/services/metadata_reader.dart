@@ -6,9 +6,11 @@ class TrackMetadata {
   final String? title;
   final String? artist;
   final String? album;
+  final double? durationSeconds;
   final Uint8List? artwork;
 
-  TrackMetadata({this.title, this.artist, this.album, this.artwork});
+  TrackMetadata(
+      {this.title, this.artist, this.album, this.durationSeconds, this.artwork});
 
   bool get hasData => title != null || artist != null;
 }
@@ -46,6 +48,9 @@ class MetadataReader {
         title: tags != null ? _first(tags, ['title', 'Title', 'TIT2']) : null,
         artist: tags != null ? _first(tags, ['artist', 'Artist', 'TPE1']) : null,
         album: tags != null ? _first(tags, ['album', 'Album', 'TALB']) : null,
+        durationSeconds: format?['duration'] != null
+            ? double.tryParse(format!['duration'].toString())
+            : null,
         artwork: artwork,
       );
     } catch (_) {

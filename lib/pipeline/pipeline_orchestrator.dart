@@ -17,6 +17,7 @@ import '../services/lufs_service.dart';
 import '../services/lyrics_service.dart';
 import '../plugins/providers/lyrics_provider.dart';
 import '../services/metadata_reader.dart';
+import '../services/cover_cache.dart';
 import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
@@ -848,6 +849,12 @@ class PipelineOrchestrator {
   /// `24/7 Shining - AKB48 Team TP` 盤面變 `24_7 Shining - AKB48 Team TP`
   /// 比對永遠失敗 → 每次 pipeline 重複下載同一批（實測三輪
   /// 都「6 成功」，音檔庫數量卻一直停在 4971）。
-  static String _normSong(String s) =>
-      s.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim().toLowerCase();
+  static String _normSong(String s) {
+    // 先去結尾的重複後綴 (2)(3)，再用 CoverCache.norm 強正規化
+    // （小寫、只留英數與中日韓文字）：NBSP/標點/全半形差異都消掉，
+    // 否則同一首歌因寫法差異被判缺檔、每輪重複下載再靠後綴區隔。
+    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
+    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    return CoverCache.norm(t);
+  }
 }
