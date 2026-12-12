@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:logger/logger.dart';
 import 'process_runner.dart';
+import 'cover_cache.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
 
@@ -375,21 +376,35 @@ class YoutubeService {
       //   「假性愛 歌詞」 -> 5 個結果，第一筆就是目標
       // 先用便宜的 flat-playlist 探詢確認，再決定要不要換詞
       // （比直接下載失敗後才換詞省時間，也不影響原本能工作的流程）。
-      var effectiveQuery = query;
-      try {
-        if (!await _searchHasResult(baseArgs, query)) {
-          for (final v in _searchVariants(query)) {
-            if (await _searchHasResult(baseArgs, v)) {
-              _log.i('搜尋「$query」無結果，改用「$v」');
-              effectiveQuery = v;
-              break;
-            }
+      // 搜尋後挑標題最吻合的結果再下載：ytsearch1 直接下第一筆在登入
+      // 個人化排序下常命中別首歌（實測下到 BOYNEXTDOOR/BIDO 的別首歌，
+      // 再被標籤去重隔離，每輪白下載）。分數太低就失敗，不下錯首歌。
+      String? pickedUrl;
+      for (final q in [query, ..._searchVariants(query)]) {
+        final entries = await _searchEntries(baseArgs, q);
+        Map<String, dynamic>? best;
+        var bestScore = -1;
+        for (final e in entries) {
+          final sc = scoreSearchEntry(q, e);
+          print('[search] score=$sc id=${e['id']} title=${e['title']}');
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = e;
           }
         }
-      } catch (_) {}
+        final bid = best?['id']?.toString();
+        if (best != null && bestScore >= 60 && bid != null && bid.isNotEmpty) {
+          pickedUrl = 'https://www.youtube.com/watch?v=$bid';
+          _log.i('搜尋「$q」命中（分數 $bestScore）: ${best['title']}');
+          break;
+        }
+      }
+      if (pickedUrl == null) {
+        onError?.call('搜尋不到符合的影片（避免下錯首歌）: $query');
+        return null;
+      }
+      final proc = await _startYtDlp([...baseArgs, pickedUrl]);
 
-      // 用 ytsearch1: 讓 yt-dlp 搜尋+下載一步到位
-      final proc = await _startYtDlp([...baseArgs, 'ytsearch1:$effectiveQuery']);
 
       String lastErr = '';
       String? finalPath;
@@ -507,28 +522,73 @@ class YoutubeService {
     }
   }
 
-  /// 用扁平清單模式快速確認搜尋有沒有結果（不下載，很便宜）。
-  static Future<bool> _searchHasResult(
+  /// 扁平搜尋取前 5 筆候選（id/title/channel），不下載。
+  /// 只沿用 baseArgs 裡的 header 與 cookies（與下載相同的搜尋環境）。
+  static Future<List<Map<String, dynamic>>> _searchEntries(
       List<String> baseArgs, String query) async {
     try {
+      final keep = <String>[];
+      for (var i = 0; i < baseArgs.length; i++) {
+        if ((baseArgs[i] == '--add-header' || baseArgs[i] == '--cookies') &&
+            i + 1 < baseArgs.length) {
+          keep
+            ..add(baseArgs[i])
+            ..add(baseArgs[i + 1]);
+        }
+      }
       final proc = await _startYtDlp([
-        ...baseArgs,
+        ...keep,
         '--flat-playlist',
-        '--print', '%(id)s',
+        '-J',
         '--no-update',
-        'ytsearch1:$query',
+        'ytsearch5:$query',
       ]);
-      final out = StringBuffer();
+      final buf = StringBuffer();
       proc.stdout
           .transform(const SystemEncoding().decoder)
-          .transform(const LineSplitter())
-          .listen(out.write);
+          .listen(buf.write);
       final code = await proc.exitCode.timeout(const Duration(seconds: 30));
-      if (code != 0) return false;
-      return out.toString().trim().isNotEmpty;
-    } catch (_) {
-      return false;
+      if (code != 0) return const [];
+      final decoded = jsonDecode(buf.toString()) as Map<String, dynamic>;
+      final entries = decoded['entries'] as List<dynamic>? ?? const [];
+      return entries
+          .whereType<Map<String, dynamic>>()
+          // 首播中（is_upcoming）的影片現在下不了，排除避免每輪白試下載。
+          .where((e) => e['live_status'] != 'is_upcoming')
+          .toList(growable: false);
+    } catch (e) {
+      print('[search] entries fail: $e');
+      return const [];
     }
+  }
+
+  /// 搜尋結果與期望歌名的吻合分數（越高越好）。
+  /// 標題核心（去括號段）完整包含 +60、歌手命中 +30、頻道全等 +10。
+  static int scoreSearchEntry(String query, Map<String, dynamic> e) {
+    final parts = query.split(' - ');
+    final coreTitle = parts
+        .first
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
+        .trim();
+    var firstArtist = '';
+    if (parts.length > 1) {
+      firstArtist =
+          parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
+    }
+    final ct = CoverCache.norm(coreTitle);
+    final ca = CoverCache.norm(firstArtist);
+    final et = CoverCache.norm('${e['title'] ?? ''}');
+    final ch = CoverCache.norm('${e['channel'] ?? e['uploader'] ?? ''}');
+    var score = 0;
+    if (ct.isNotEmpty && et.contains(ct)) {
+      score += 60;
+    } else if (ct.length >= 4 && et.contains(ct.substring(0, 4))) {
+      score += 25;
+    }
+    if (ca.isNotEmpty && (et.contains(ca) || ch.contains(ca))) score += 30;
+    if (ca.isNotEmpty && ch == ca) score += 10;
+    return score;
   }
 
   /// 搜尋無結果時的替代查詢詞。

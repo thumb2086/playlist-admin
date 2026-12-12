@@ -284,17 +284,46 @@ class PipelineOrchestrator {
     // Check which already exist in musicPath.
     // recursive：歌曲可能已被整理進子資料夾（未分類），不可誤判缺檔而重下。
     final existing = <String>{};
+    final titleArtists = <String, Set<String>>{};
+    var existingFiles = 0;
     if (await musicDir.exists()) {
       await for (final f in musicDir.list(recursive: true, followLinks: false)) {
         if (f is File) {
           final stem = File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
           existing.add(_normSong(stem));
+          existing.add(_songKey(stem));
+          final lowPath = f.path.toLowerCase();
+          if (lowPath.endsWith('.mp3') ||
+              lowPath.endsWith('.m4a') ||
+              lowPath.endsWith('.flac')) {
+            existingFiles++;
+          }
+          final (tc0, fa0) = _songKeyParts(stem);
+          if (tc0.isNotEmpty) {
+            titleArtists.putIfAbsent(tc0, () => <String>{}).add(fa0);
+          }
         }
       }
     }
-    final missing =
-        allSongs.where((s) => !existing.contains(_normSong(s))).toList();
-    onLog('已有 ${existing.length} 首，需下載 ${missing.length} 首');
+    // 缺檔判定：完整正規化或「標題核心＋第一歌手」任一命中即視為已有；
+    // 藝人別名（Patrick Brasca vs 派偉俊）字串對不上時，長標題（>=10 字）
+    // 在庫中唯一命中也算已有。變體去重後同一首只下一次。
+    final missing = <String>[];
+    final seenKeys = <String>{};
+    for (final s in allSongs) {
+      final key = _songKey(s);
+      if (existing.contains(key) || existing.contains(_normSong(s))) continue;
+      final (tc, _) = _songKeyParts(s);
+      final artistsForTitle = titleArtists[tc];
+      if (tc.length >= 10 &&
+          artistsForTitle != null &&
+          artistsForTitle.length == 1) {
+        continue;
+      }
+      if (!seenKeys.add(key)) continue;
+      missing.add(s);
+    }
+    onLog('已有 $existingFiles 首，需下載 ${missing.length} 首');
 
     if (missing.isEmpty) {
       onLog('所有歌曲已下載');
@@ -849,6 +878,29 @@ class PipelineOrchestrator {
   /// `24/7 Shining - AKB48 Team TP` 盤面變 `24_7 Shining - AKB48 Team TP`
   /// 比對永遠失敗 → 每次 pipeline 重複下載同一批（實測三輪
   /// 都「6 成功」，音檔庫數量卻一直停在 4971）。
+  /// 「標題核心|第一歌手」鍵：標題內的括號/方括號段（feat./ft./from…）
+  /// 與第一位歌手之後的歌手都不影響同一首歌的認定，避免寫法變體
+  /// 被判缺檔而重複下載（實測 Fly Away / Flower 同輪下了兩份）。
+  static (String, String) _songKeyParts(String s) {
+    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
+    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final parts = t.split(' - ');
+    final coreTitle = parts.first
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
+    var firstArtist = '';
+    if (parts.length > 1) {
+      firstArtist =
+          parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
+    }
+    return (CoverCache.norm(coreTitle), CoverCache.norm(firstArtist));
+  }
+
+  static String _songKey(String s) {
+    final (tc, fa) = _songKeyParts(s);
+    return '$tc|$fa';
+  }
+
   static String _normSong(String s) {
     // 先去結尾的重複後綴 (2)(3)，再用 CoverCache.norm 強正規化
     // （小寫、只留英數與中日韓文字）：NBSP/標點/全半形差異都消掉，

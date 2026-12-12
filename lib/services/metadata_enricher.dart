@@ -481,13 +481,12 @@ class MetadataEnricher {
       // 但 album/date 全空的檔案永遠不會被處理，RAG 就顯示「未知的專輯」。
       final t = (meta.title ?? '').trim();
       final a = (meta.artist ?? '').trim();
-      final al = (meta.album ?? '').trim();
       final badTitle = t.isEmpty || t == _unknownTitle;
       final badArtist = a.isEmpty || a == _unknownArtist;
-      final badAlbum = al.isEmpty || al == _unknownAlbum;
-      // date 不在 TrackMetadata（ffprobe 沒讀），靠 year 流程補，
-      // 這裡只挑 title/artist/album 缺任一者。
-      if (badTitle || badArtist || badAlbum) missing.add(e.path);
+      // album 空不單獨算缺：單曲/YouTube 來源常無專輯，算進去會每輪
+      // 重掃重寫數百檔（實測每輪固定 670 個不收斂）。檔案因
+      // title/artist 有缺陷被處理時，流程仍會順便補 album。
+      if (badTitle || badArtist) missing.add(e.path);
     }
     return missing;
   }
@@ -602,10 +601,42 @@ if (title == null || title.isEmpty) {
           ? stemKey.contains(cacheKey)
           : cacheKey.contains(stemKey);
       if (!hit2) continue;
-      // 曲名必須也相符（雙向包含，>=2 字才算），否則跳過這筆。
-      if (stemTitle.length >= 2 && cacheKey.length >= 2 &&
-          !stemTitle.contains(cacheKey) && !cacheKey.contains(stemTitle)) {
-        continue;
+      // 曲名相符要夠強：短標題是長標題的子字串不算（「Fly Away」
+      // 不該命中「Fly Away Pt. 2 (feat. Summer Walker)」），
+      // 要求雙向包含且長度比 >= 0.6。
+      if (stemTitle.isNotEmpty && cacheKey.isNotEmpty) {
+        final shorter = stemTitle.length < cacheKey.length
+            ? stemTitle.length
+            : cacheKey.length;
+        final longer = stemTitle.length > cacheKey.length
+            ? stemTitle.length
+            : cacheKey.length;
+        final titleOk =
+            (stemTitle.contains(cacheKey) || cacheKey.contains(stemTitle)) &&
+                shorter / longer >= 0.6;
+        if (!titleOk) continue;
+      }
+      // 歌手也要交集：快取歌手與檔名歌手任一段 token 互含才算同首歌
+      // （別名藝人如 Patrick Brasca/派偉俊靠協演歌手 token 兜底）。
+      final cachedArtistRaw = (data['artist'] as String? ?? '');
+      final stemArtistRaw = stem.contains(' - ')
+          ? stem.split(' - ').sublist(1).join(' - ')
+          : '';
+      final cachedArtist = fuzzyKey(cachedArtistRaw);
+      final stemArtist = fuzzyKey(stemArtistRaw);
+      if (cachedArtist.isNotEmpty && stemArtist.isNotEmpty) {
+        final sep = RegExp(r'[,，、/&]');
+        final cachedTokens = cachedArtistRaw
+            .split(sep)
+            .map(fuzzyKey)
+            .where((t) => t.length >= 2);
+        final stemTokens = stemArtistRaw
+            .split(sep)
+            .map(fuzzyKey)
+            .where((t) => t.length >= 2);
+        final artistOk = cachedTokens.any((t) => stemArtist.contains(t)) ||
+            stemTokens.any((t) => cachedArtist.contains(t));
+        if (!artistOk) continue;
       }
       return data;
     }

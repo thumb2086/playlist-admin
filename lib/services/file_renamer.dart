@@ -73,44 +73,67 @@ class FileRenamer {
     }
 
     if (await File(newPath).exists()) {
-      // 目標被別的檔案佔住：同錄音（同大小，或時長差 <=2 秒）是重複下載，
-      // 把多餘那份移去待刪區、保留較大那份當正本，音樂庫只留一份；
-      // 不同錄音才用專輯名區隔（不用括號後綴），專輯一樣才落回後綴規則。
-      final existing = File(newPath);
+      // 同名家族（正本＋(2)(3)…）去重：同錄音判定＝同大小或時長差 <=10 秒
+      // （YouTube 不同上傳的片頭沉默可差數秒，2 秒太嚴；實測同首歌
+      // 221.2s 與 224.9s 是同一錄音的不同 rip）。家族裡有同錄音且
+      // 不比自己小的 → 自己進待刪區；自己最大 → 同錄音舊份進待刪區。
+      // 不同錄音才走專輯名區隔／後綴規則。
       try {
-        final a = await existing.length();
-        final b = await File(filePath).length();
-        final otherMeta = await MetadataReader.read(newPath);
-        final sameRecording = a == b ||
-            (meta.durationSeconds != null &&
-                otherMeta.durationSeconds != null &&
-                (meta.durationSeconds! - otherMeta.durationSeconds!).abs() <=
-                    2.0);
-        if (sameRecording) {
-          if (b > a) {
-            // 自己較大：舊檔進待刪區，自己改名佔正本名。
-            if (dryRun) {
-              log('  📝 將移至待刪區（重複舊檔）: ${existing.path.split('\\').last}');
-            } else {
-              final q = await _quarantine(existing.path);
-              log('  🧹 重複檔移至待刪區: ${existing.path.split('\\').last} → $q（保留較大份）');
-            }
-          } else {
-            if (dryRun) {
-              log('  📝 將移至待刪區（重複檔）: ${filePath.split('\\').last}');
-            } else {
-              final q = await _quarantine(filePath);
-              log('  🧹 重複檔移至待刪區: ${filePath.split('\\').last} → $q');
-            }
-            return RenameResult(
-                success: true,
-                oldPath: filePath,
-                newPath: filePath,
-                message: '重複檔，已移至待刪區');
+        final selfSize = await File(filePath).length();
+        final family = <String>[newPath];
+        final dotN = newName.lastIndexOf('.');
+        final stemN = dotN > 0 ? newName.substring(0, dotN) : newName;
+        final extN = dotN > 0 ? newName.substring(dotN) : '';
+        for (var n = 2; n <= 20; n++) {
+          final candPath = '$dir\\$stemN ($n)$extN';
+          if (!await File(candPath).exists()) break;
+          if (!isSelf(candPath)) family.add(candPath);
+        }
+        final sameRec = <String>[];
+        String? sameRecBiggerOrEqual;
+        for (final famPath in family) {
+          if (isSelf(famPath)) continue;
+          final famSize = await File(famPath).length();
+          var same = famSize == selfSize;
+          if (!same && meta.durationSeconds != null) {
+            final famMeta = await MetadataReader.read(famPath);
+            final fd = famMeta.durationSeconds;
+            same = fd != null && (meta.durationSeconds! - fd).abs() <= 10.0;
           }
-        } else if (artist.isNotEmpty &&
+          if (same) {
+            sameRec.add(famPath);
+            if (famSize >= selfSize) sameRecBiggerOrEqual = famPath;
+          }
+        }
+        if (sameRecBiggerOrEqual != null) {
+          if (dryRun) {
+            log('  📝 將移至待刪區（重複檔）: ${filePath.split('\\').last}');
+          } else {
+            final q = await _quarantine(filePath);
+            log('  🧹 重複檔移至待刪區: ${filePath.split('\\').last} → $q');
+          }
+          return RenameResult(
+              success: true,
+              oldPath: filePath,
+              newPath: filePath,
+              message: '重複檔，已移至待刪區');
+        }
+        for (final famPath in sameRec) {
+          if (dryRun) {
+            log('  📝 將移至待刪區（重複舊檔）: ${famPath.split('\\').last}');
+          } else {
+            final q = await _quarantine(famPath);
+            log('  🧹 重複檔移至待刪區: ${famPath.split('\\').last} → $q（保留較大份）');
+          }
+        }
+        // 家族同錄音舊份移走後若正本名空出，下方 resolveTargetName 會用正本名；
+        // 正本仍是不同錄音時，專輯名不同才用專輯區隔（不用括號後綴）。
+        if (!sameRec.contains(newPath) &&
+            await File(newPath).exists() &&
+            artist.isNotEmpty &&
             title.isNotEmpty &&
             (meta.album ?? '').trim().isNotEmpty) {
+          final otherMeta = await MetadataReader.read(newPath);
           final album = meta.album!.trim();
           final otherAlbum = (otherMeta.album ?? '').trim();
           if (album.toLowerCase() != otherAlbum.toLowerCase()) {
@@ -120,16 +143,14 @@ class FileRenamer {
                 .trim();
             final altPath = '$dir\\$altName';
             if (!await File(altPath).exists() && !isSelf(altPath)) {
-              newPath = altPath;
-              newName = altName;
               if (!dryRun) {
-                await File(filePath).rename(newPath);
-                log('  ✅ 已重新命名: ${filePath.split('\\').last} → $newName');
+                await File(filePath).rename(altPath);
+                log('  ✅ 已重新命名: ${filePath.split('\\').last} → $altName');
               } else {
-                log('  📝 將重新命名: ${filePath.split('\\').last} → $newName');
+                log('  📝 將重新命名: ${filePath.split('\\').last} → $altName');
               }
               return RenameResult(
-                  success: true, oldPath: filePath, newPath: newPath, message: 'OK');
+                  success: true, oldPath: filePath, newPath: altPath, message: 'OK');
             }
           }
         }
