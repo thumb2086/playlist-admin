@@ -334,14 +334,30 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
     VoidCallback? onCopy,
   }) {
     return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
               child: Row(children: [
-                Text(title, style: TextStyle(
-                  color: accentColor, fontSize: 12, fontWeight: FontWeight.w600)),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                      color: accentColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+                Text(title,
+                    style: TextStyle(
+                        color: AppColors.text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
                 const Spacer(),
                 if (onCopy != null && logs.isNotEmpty)
                   IconButton(
@@ -349,42 +365,54 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                     color: AppColors.textMuted,
                     tooltip: '複製日誌',
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    constraints:
+                        const BoxConstraints(minWidth: 28, minHeight: 28),
                     onPressed: onCopy,
                   ),
               ]),
-          ),
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              clipBehavior: Clip.antiAlias,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Divider(height: 1, color: AppColors.border),
+            ),
+            Expanded(
               child: logs.isEmpty
-                  ? Center(child: Text(empty ? '' : t('pipeline.log_placeholder'),
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12)))
-                  : SelectionArea(child: ListView.builder(
+                  ? Center(
+                      child: Text(empty ? '' : t('pipeline.log_placeholder'),
+                          style: TextStyle(
+                              color: AppColors.textMuted, fontSize: 12)))
+                  : SelectionArea(
+                      child: ListView.builder(
                       controller: scrollCtrl,
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
                       itemCount: logs.length,
                       itemBuilder: (ctx, i) {
                         final line = logs[i];
-                        Color? color;
-                        if (line.contains('❌')) { color = Colors.red[300]; }
-                        else if (line.contains('✅') || line.contains('完成')) { color = accentColor; }
-                        else if (line.contains('---')) { color = Colors.cyan[300]; }
+                        Color color = AppColors.textSecondary;
+                        FontWeight? weight;
+                        if (line.contains('❌')) {
+                          color = AppColors.error;
+                        } else if (line.contains('✅') ||
+                            line.contains('完成')) {
+                          color = accentColor;
+                        } else if (line.contains('---')) {
+                          weight = FontWeight.w600;
+                        }
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 1),
-                          child: Text(line, style: TextStyle(fontSize: 11, fontFamily: 'Consolas',
-                              color: color ?? AppColors.textMuted, height: 1.4)),
+                          child: Text(line,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontFamily: 'Consolas',
+                                  color: color,
+                                  fontWeight: weight,
+                                  height: 1.4)),
                         );
                       },
                     )),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -406,7 +434,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -494,7 +521,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border),
                     ),
                     child: Column(children: [
                       if (_artworkRunning || _artworkProgress > 0) ...[
@@ -539,7 +565,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                         ),
                       ),
                       const SizedBox(height: 5),
-                      Text(_stepLabels[i], style: TextStyle(
+                      Text(_stepLabels[i], textAlign: TextAlign.center, style: TextStyle(
                         color: done ? AppColors.accent : (active ? AppColors.text : AppColors.textMuted),
                         fontSize: 10, fontWeight: done || active ? FontWeight.w600 : FontWeight.normal,
                       )),
@@ -547,12 +573,6 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                   ),
                 );
               }),
-            ),
-          if (_podcastRunning)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text('Podcast Pipeline 執行中…',
-                  style: TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
           const SizedBox(height: 12),
           Expanded(
@@ -606,11 +626,10 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(width: 8),
         Text('${(value * 100).toStringAsFixed(0)}%',
-            style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
-        const Spacer(),
-        if (running)
-          const SizedBox(width: 12, height: 12,
-              child: CircularProgressIndicator(strokeWidth: 2)),
+            style: TextStyle(
+                color: running ? color : AppColors.textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
       ]),
       const SizedBox(height: 6),
       ClipRRect(
@@ -636,8 +655,16 @@ class _PButton extends StatelessWidget {
       icon: Icon(icon, size: 15),
       label: Text(label, style: const TextStyle(fontSize: 12)),
       style: ElevatedButton.styleFrom(
-        backgroundColor: color ?? (isPrimary ? AppColors.accent : AppColors.surfaceLight),
-        foregroundColor: isPrimary ? Colors.black : AppColors.text,
+        backgroundColor: isPrimary
+            ? AppColors.accent
+            : (color != null ? Colors.transparent : AppColors.surfaceLight),
+        foregroundColor:
+            isPrimary ? Colors.black : (color ?? AppColors.text),
+        side: color != null && !isPrimary
+            ? BorderSide(color: color!.withValues(alpha: 0.65))
+            : (isPrimary
+                ? BorderSide.none
+                : BorderSide(color: AppColors.border)),
         disabledBackgroundColor: AppColors.surfaceLight.withValues(alpha: 0.5),
         disabledForegroundColor: AppColors.textMuted,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
