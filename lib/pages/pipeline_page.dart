@@ -9,6 +9,8 @@ import '../services/artwork_embedder.dart';
 import '../services/history_recorder.dart';
 import '../services/log_manager.dart';
 import '../services/traffic_estimator.dart';
+import '../services/cookie_export.dart';
+import '../services/youtube_service.dart';
 import '../version.dart';
 import '../pipeline/pipeline_orchestrator.dart';
 import '../pipeline/podcast_pipeline.dart';
@@ -41,6 +43,9 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
   double _artworkProgress = 0;
   int _musicStep = 0;
   String _traffic = '';
+  bool _cookieRunning = false;
+  int _cookieAuth = 0;
+  String? _cookiePath;
 
   // ── Log 節流：pipeline 每秒幾十行 log，若每行都 setState + animateTo，
   // 兩條一起跑會直接塞爆主 thread。改為 300ms 批量 flush 一次。
@@ -60,7 +65,7 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
     _rebuildStepLabels();
     I18N.instance.addListener(_rebuildStepLabels);
     _loadTraffic();
-    _loadTraffic();
+    _refreshCookieStatus();
   }
 
   @override
@@ -93,6 +98,51 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
       }
       if (mounted) setState(() => _traffic = s);
     } catch (_) {}
+  }
+
+  bool get _cookieValid => _cookiePath != null && _cookieAuth >= 3;
+
+  String get _cookieStatusText {
+    if (_cookiePath == null) {
+      return '尚未取得 YouTube cookie（音樂下載會跳過）';
+    }
+    if (_cookieAuth < 3) {
+      return 'YouTube cookie 登入不足（$_cookieAuth/${CookieExport.authCookieCount}）';
+    }
+    return 'YouTube cookie 已就緒（$_cookieAuth/${CookieExport.authCookieCount}）';
+  }
+
+  void _refreshCookieStatus() {
+    final diag = CookieExport.inspect(YoutubeService.cookiesPathForDiag);
+    _cookiePath = diag.path;
+    _cookieAuth = diag.auth;
+    if (mounted) setState(() {});
+  }
+
+  /// 取得 YouTube cookie 流程：開專用 Chrome，使用者登入一次，
+  /// 程式經 CDP 自動匯出到桌面並更新狀態列（之後免登入）。
+  Future<void> _runCookieExport() async {
+    if (_cookieRunning) return;
+    setState(() => _cookieRunning = true);
+    _musicLog('🍪 啟動 cookie 取得流程：將開專用 Chrome，請登入 Google…');
+    try {
+      final (ok, msg) = await CookieExport.interactiveExport(
+        basePath: ConfigService.instance.config.basePath,
+        onStatus: (s) => _musicLog('🍪 $s'),
+      );
+      _musicLog(ok ? '🍪 $msg' : '🍪 取得失敗：$msg');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ok ? 'YouTube cookie 取得完成' : 'Cookie 取得失敗，見下方日誌'),
+          duration: const Duration(seconds: 2),
+        ));
+      }
+    } catch (e) {
+      _musicLog('🍪 取得錯誤：$e');
+    } finally {
+      if (mounted) setState(() => _cookieRunning = false);
+      _refreshCookieStatus();
+    }
   }
 
   void _rebuildStepLabels() {
@@ -460,6 +510,31 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                   const SizedBox(height: 14),
                 ],
                 Row(children: [
+                  Icon(
+                      _cookieValid
+                          ? Icons.check_circle_rounded
+                          : Icons.warning_amber_rounded,
+                      size: 16,
+                      color: _cookieValid
+                          ? AppColors.accent
+                          : AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(_cookieStatusText,
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary)),
+                  ),
+                  if (!_cookieValid)
+                    TextButton(
+                      onPressed: _cookieRunning ? null : _runCookieExport,
+                      child: Text(_cookieRunning ? '取得中…' : '取得 Cookie',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.accent)),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
                   _PButton(t('pipeline.run_all'), Icons.play_arrow_rounded,
                       () => _run(), _musicRunning, isPrimary: true),
                   const SizedBox(width: 10),
@@ -477,6 +552,8 @@ class _PipelinePageState extends State<PipelinePage> with AutomaticKeepAliveClie
                       _openExtractor, false),
                   _PButton('下載與訂閱', Icons.download_outlined,
                       _openDownload, false),
+                  _PButton('取得 YouTube Cookie', Icons.cookie_outlined,
+                      _runCookieExport, _cookieRunning),
                 ]),
                 if (_artworkRunning || _musicRunning || _podcastRunning) ...[
                   SizedBox(height: 14),
