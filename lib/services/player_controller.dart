@@ -12,7 +12,6 @@ import '../services/stream_server.dart';
 import '../services/smtc_service.dart';
 import '../services/playback_history.dart';
 import '../services/metadata_reader.dart';
-import '../services/youtube_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/lufs_service.dart';
 import '../services/player_core.dart';
@@ -22,7 +21,6 @@ import '../services/jam_service.dart';
 import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
 import '../services/podcast_service.dart';
-import '../services/sync_client.dart';
 import '../services/snapshot_manager.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
@@ -387,41 +385,23 @@ class PlayerController {
   /// [fromDesktopFallback] 為 true 時錯誤文案不提轉播（桌面用戶用不上）。
   Future<bool> _playStreamDirect(String query,
       {bool fromDesktopFallback = false}) async {
-    final cleanQuery = PlaybackSources.cleanStreamQuery(query);
-    final q = cleanQuery.isEmpty ? query : cleanQuery;
-    // ① 直連。
-    try {
-      final r = await YoutubeService.instance.resolveStreamDirect(q);
-      if (r != null && r.audioUrl.isNotEmpty) {
-        _sourceKind = '線上串流（YouTube 直連）';
-        _sourceDetail = Uri.tryParse(r.audioUrl)?.host ?? '';
-        if ((_coverPath ?? '').isEmpty) _coverPath = r.thumbnailUrl;
-        await _player.open(Media(r.audioUrl));
+    final ok = await PlaybackSources.tryDirectOrRelay(
+      query,
+      isMobile: !kIsWeb && (Platform.isAndroid || Platform.isIOS),
+      lastSyncHost: ConfigService.instance.config.lastSyncHost,
+      token: ConfigService.instance.config.syncServerToken,
+      open: (c) async {
+        _sourceKind = c.kindLabel;
+        _sourceDetail = c.sourceDetail;
+        if (c.thumbnailUrl != null && (_coverPath ?? '').isEmpty) {
+          _coverPath = c.thumbnailUrl;
+        }
+        await _player.open(Media(c.uri));
         _pushSmtc();
         _warmLyrics();
-        return true;
-      }
-    } catch (_) {
-      // 掉下去試轉播。
-    }
-    // ② 經電腦轉播（只在手機試；桌面 fallback 不需要繞自己）。
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      try {
-        final host =
-            ConfigService.instance.config.lastSyncHost.trim();
-        if (host.isNotEmpty && await _pingRelay(host)) {
-          _sourceKind = '線上串流（經電腦轉播）';
-          _sourceDetail = SyncClient.baseOf(host);
-          final url = _relayUrl(host, q);
-          await _player.open(Media(url));
-          _pushSmtc();
-          _warmLyrics();
-          return true;
-        }
-      } catch (_) {
-        // 掉下去報錯。
-      }
-    }
+      },
+    );
+    if (ok) return true;
     _statusText = fromDesktopFallback
         ? '串流錯誤: 管線與直連都失敗（換首歌或檢查網路/cookies）'
         : '串流錯誤: 直連被擋且電腦轉播連不上（電腦開了同步開關？同 Wi-Fi？曾連線同步過？）';
@@ -431,24 +411,6 @@ class PlayerController {
     return false;
   }
 
-  /// 轉播位址：lastSyncHost 已是完整基址（區網 http:// 或隧道 https://），
-  /// 統一經 SyncClient.baseOf 正規；伺服器要 Token 時帶在查詢參數（mpv 不能帶標頭）。
-  String _relayUrl(String host, String q) => PlaybackSources.relayUrl(host, q,
-      token: ConfigService.instance.config.syncServerToken);
-
-  /// 轉播前先 ping：電腦不在線就不讓 mpv 對著黑洞空等。
-  Future<bool> _pingRelay(String host) async {
-    try {
-      final tok = ConfigService.instance.config.syncServerToken;
-      final resp = await http
-          .get(Uri.parse('${SyncClient.baseOf(host)}/api/ping'),
-              headers: tok.isNotEmpty ? {'x-sync-token': tok} : const {})
-          .timeout(const Duration(seconds: 3));
-      return resp.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
-  }
 
   /// 目前本機檔案對應的 .lrc 路徑（歌詞服務先讀它，抓到再回寫）。
   String? _localLyricsPath() {
@@ -1095,31 +1057,21 @@ class PlayerController {
     _notify();
     await _applyLoudnessFor(null);
     // 手機：房主 URL 最後才試（通常已過期/被擋），先用自己的路。
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      final q = '$_artist $_title'.trim();
-      if (q.isNotEmpty) {
-        try {
-          final r = await YoutubeService.instance.resolveStreamDirect(q);
-          if (r != null && r.audioUrl.isNotEmpty) {
-            _sourceKind = '一起聽（YouTube 直連）';
-            _sourceDetail = Uri.tryParse(r.audioUrl)?.host ?? '';
-            await _player.open(Media(r.audioUrl));
-            _pushSmtc();
-            return;
-          }
-        } catch (_) {}
-        try {
-          final host = ConfigService.instance.config.lastSyncHost.trim();
-          if (host.isNotEmpty && await _pingRelay(host)) {
-            _sourceKind = '一起聽（經電腦轉播）';
-            _sourceDetail = SyncClient.baseOf(host);
-            await _player.open(Media(_relayUrl(host, q)));
-            _pushSmtc();
-            return;
-          }
-        } catch (_) {}
-      }
-    }
+    final jamOk = await PlaybackSources.tryJamCandidates(
+      artist: _artist,
+      title: _title,
+      isMobile: !kIsWeb && (Platform.isAndroid || Platform.isIOS),
+      lastSyncHost: ConfigService.instance.config.lastSyncHost,
+      token: ConfigService.instance.config.syncServerToken,
+      open: (c) async {
+        _sourceKind = c.kindLabel;
+        _sourceDetail = c.sourceDetail;
+        await _player.open(Media(c.uri));
+        _pushSmtc();
+      },
+    );
+    if (jamOk) return;
+
     try {
       _sourceKind = '一起聽（房主串流）';
       _sourceDetail = Uri.tryParse(url)?.host ?? '';

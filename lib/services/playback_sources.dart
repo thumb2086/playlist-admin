@@ -7,6 +7,22 @@ import 'config_service.dart';
 import 'fs_paths.dart';
 import 'podcast_service.dart';
 import 'sync_client.dart';
+import 'youtube_service.dart';
+import 'package:http/http.dart' as http;
+
+/// 解析結果（只回資料，不開檔；由呼叫端套狀態並開啟）。
+class ResolvedPlayback {
+  final String uri;
+  final String kindLabel;
+  final String sourceDetail;
+  final String? thumbnailUrl;
+  const ResolvedPlayback({
+    required this.uri,
+    required this.kindLabel,
+    required this.sourceDetail,
+    this.thumbnailUrl,
+  });
+}
 
 /// 播放來源解析的純函式集合（Phase 3-1）：只做字串/路徑/XML 解析，不碰播放器狀態。
 /// PlayerController 保留同名 wrapper 委派，行為與呼叫端簽章不變。
@@ -80,8 +96,102 @@ class PlaybackSources {
     }
     return hint;
   }
-}
 
+  /// 轉播前探活：GET /api/ping（帶 x-sync-token 標頭），token 由呼叫端傳入。
+  static Future<bool> pingRelay(String host, {required String token}) async {
+    try {
+      final resp = await http
+          .get(Uri.parse('${SyncClient.baseOf(host)}/api/ping'),
+              headers: token.isNotEmpty ? {'x-sync-token': token} : const {})
+          .timeout(const Duration(seconds: 3));
+      return resp.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 二段式解析並嘗試開啟：① YouTube 直連 ②（手機限定）經電腦轉播。
+  /// [open] 由呼叫端實作（套狀態 + 開檔）；任一段 open 失敗自動掉下一段，
+  /// 與舊 _playStreamDirect 行為一致。全部失敗回 false（錯誤文案由呼叫端設定）。
+  static Future<bool> tryDirectOrRelay(
+    String query, {
+    required bool isMobile,
+    required String lastSyncHost,
+    required String token,
+    required Future<void> Function(ResolvedPlayback candidate) open,
+  }) async {
+    final clean = cleanStreamQuery(query);
+    final q = clean.isEmpty ? query : clean;
+    try {
+      final r = await YoutubeService.instance.resolveStreamDirect(q);
+      if (r != null && r.audioUrl.isNotEmpty) {
+        try {
+          await open(ResolvedPlayback(
+            uri: r.audioUrl,
+            kindLabel: '線上串流（YouTube 直連）',
+            sourceDetail: Uri.tryParse(r.audioUrl)?.host ?? '',
+            thumbnailUrl: r.thumbnailUrl,
+          ));
+          return true;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    if (isMobile) {
+      try {
+        final host = lastSyncHost.trim();
+        if (host.isNotEmpty && await pingRelay(host, token: token)) {
+          await open(ResolvedPlayback(
+            uri: relayUrl(host, q, token: token),
+            kindLabel: '線上串流（經電腦轉播）',
+            sourceDetail: SyncClient.baseOf(host),
+          ));
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Jam 手機候選：自己的直連 → 經電腦轉播（房主 URL 由呼叫端最後兜底）。
+  static Future<bool> tryJamCandidates({
+    required String artist,
+    required String title,
+    required bool isMobile,
+    required String lastSyncHost,
+    required String token,
+    required Future<void> Function(ResolvedPlayback candidate) open,
+  }) async {
+    if (!isMobile) return false;
+    final q = '$artist $title'.trim();
+    if (q.isEmpty) return false;
+    try {
+      final r = await YoutubeService.instance.resolveStreamDirect(q);
+      if (r != null && r.audioUrl.isNotEmpty) {
+        try {
+          await open(ResolvedPlayback(
+            uri: r.audioUrl,
+            kindLabel: '一起聽（YouTube 直連）',
+            sourceDetail: Uri.tryParse(r.audioUrl)?.host ?? '',
+            thumbnailUrl: r.thumbnailUrl,
+          ));
+          return true;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    try {
+      final host = lastSyncHost.trim();
+      if (host.isNotEmpty && await pingRelay(host, token: token)) {
+        await open(ResolvedPlayback(
+          uri: relayUrl(host, q, token: token),
+          kindLabel: '一起聽（經電腦轉播）',
+          sourceDetail: SyncClient.baseOf(host),
+        ));
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+}
 
 /// 本機音樂庫 stem 索引（30 秒 TTL；Phase 3-2 自 PlayerController 搬入，語意不變）。
 class LocalTrackIndex {
