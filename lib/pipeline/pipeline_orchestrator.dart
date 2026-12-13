@@ -348,87 +348,124 @@ class PipelineOrchestrator {
       progress(100); return;
     }
 
-    // Download missing songs using yt-dlp — serial with retry.
+    // Download missing songs using yt-dlp — 併發 4（Spotube DownloadManager 同款節制）。
+    // 每首：搜尋評分挑選（YoutubeService）→ staging 暫存下載 → 移入庫 + 嵌封面。
+    // 連續失敗退避在 worker 內（只佔用自己的 slot），連續失敗 >=10 中止派發，
+    // 已派發的讓它跑完；取消同理。
     int done = 0;
     int ok = 0;
     int fail = 0;
     int consecutiveFails = 0;
+    bool abortDownload = false;
     const maxConsecutiveFails = 10;
+    const downloadConcurrency = 4;
     final total = missing.length;
     final yt = YoutubeService.instance;
 
-    for (final song in missing) {
-      if (state.isCancelled) return;
-      await state.waitIfPaused();
-      if (state.isCancelled) return;
-
-      // 歌名是空白 → 送給 yt-dlp 的是 "ytsearch1" 空查詢，這種情況直接跳過並記錄。
-      // Spotify 偶爾會給空標題的項目，這裡直接跳過並記錄。
-      if (song.trim().isEmpty) {
-        onLog('  ⏭️ 跳過空白歌名（playlist 項目沒有標題）');
-        continue;
+    int running = 0;
+    final slotWaiters = <Completer<void>>[];
+    Future<void> acquireSlot() async {
+      while (running >= downloadConcurrency) {
+        final c = Completer<void>();
+        slotWaiters.add(c);
+        await c.future;
       }
+      running++;
+    }
 
-      // 連續失敗太多次 → 中止（YouTube bot detection / 封鎖）。
-      if (consecutiveFails >= maxConsecutiveFails) {
-        onLog('  🛑 連續失敗 $consecutiveFails 次，疑似被 YouTube 封鎖，中止下載');
+    void releaseSlot() {
+      running--;
+      if (slotWaiters.isNotEmpty) {
+        slotWaiters.removeAt(0).complete();
+      }
+    }
+
+    void noteFailure() {
+      fail++;
+      consecutiveFails++;
+      if (consecutiveFails >= maxConsecutiveFails && !abortDownload) {
+        abortDownload = true;
+        onLog('  🛑 連續失敗 $consecutiveFails 次，疑似被 YouTube 封鎖，中止派發新下載（已派發的繼續完成）');
         onLog('  💡 請確認 yt_cookies.txt 存在且有效（桌面或文件夾）');
+      }
+    }
+
+    Future<void> downloadOne(String song, int index) async {
+      try {
+        if (song.trim().isEmpty) {
+          onLog('  ⏭️ 跳過空白歌名（playlist 項目沒有標題）');
+          return;
+        }
+        final safeName = song.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+        final outPath = '${musicDir.path}\\$safeName.mp3';
+        onLog('  [$index/$total] $song');
+
+        String? failReason;
+        try {
+          onLog('    ⬇️ 搜尋+下載中…');
+          final tmpPath = '${musicDir.path}\\dl_${safeName.hashCode.toRadixString(16)}.mp3';
+          final savedPath = await yt.searchAndDownload(
+            song,
+            outputPath: tmpPath,
+            onTitle: (title) { if (title != null) onLog('    ⬇️ $title'); },
+            isCancelled: () => state.isCancelled,
+            onError: (err) { failReason = err; },
+          );
+          if (savedPath != null && File(tmpPath).existsSync()) {
+            if (File(outPath).existsSync()) await File(outPath).delete();
+            await File(tmpPath).rename(outPath);
+            // 內嵌封面（YouTube 音源無圖 + 下載本來就 -vn：不嵌就永遠沒圖）。
+            final parts = ArtworkEmbedder.splitStem(
+                File(outPath).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), ''));
+            final art = await ArtworkEmbedder.instance.embedForFile(
+              outPath, title: parts.$1, artist: parts.$2);
+            if (art == ArtworkResult.embedded) onLog('    🖼️ 已嵌封面');
+            onLog('    ✅ 完成');
+            ok++;
+            consecutiveFails = 0;
+          } else {
+            onLog('    ❌ 下載失敗${failReason != null ? '：$failReason' : ''}');
+            noteFailure();
+            // 連續失敗退避（只佔自己的 slot，不拖整批）。
+            if (consecutiveFails >= 3 && consecutiveFails < maxConsecutiveFails) {
+              final waitSec = ((consecutiveFails - 2) * 15).clamp(0, 60);
+              onLog('    ⏳ 連續失敗 $consecutiveFails 次，等待 ${waitSec}s 後繼續…');
+              for (int s2 = 0; s2 < waitSec; s2++) {
+                if (state.isCancelled) return;
+                await state.waitIfPaused();
+                if (state.isCancelled) return;
+                await Future<void>.delayed(const Duration(seconds: 1));
+              }
+            }
+          }
+        } catch (e) {
+          onLog('  ❌ 異常: $song → $e${failReason != null ? '（$failReason）' : ''}');
+          noteFailure();
+        }
+      } finally {
+        done++;
+        progress((done / total * 100).toDouble());
+      }
+    }
+
+    onLog('開始下載（併發 $downloadConcurrency）：共 $total 首');
+    final tasks = <Future<void>>[];
+    var dispatchIndex = 0;
+    for (final song in missing) {
+      if (state.isCancelled || abortDownload) break;
+      await state.waitIfPaused();
+      if (state.isCancelled || abortDownload) break;
+      await acquireSlot();
+      if (state.isCancelled || abortDownload) {
+        releaseSlot();
         break;
       }
-
-      // 如果連續失敗 >= 3 次，等待 backoff（上限 60s）。
-      if (consecutiveFails >= 3) {
-        final waitSec = ((consecutiveFails - 2) * 15).clamp(0, 60);
-        onLog('  ⏳ 連續失敗 $consecutiveFails 次，等待 ${waitSec}s 後重試…');
-        for (int s = 0; s < waitSec; s++) {
-          if (state.isCancelled) return;
-          await state.waitIfPaused();
-          if (state.isCancelled) return;
-          await Future<void>.delayed(const Duration(seconds: 1));
-        }
-      }
-
-      final safeName = song.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-      final outPath = '${musicDir.path}\\$safeName.mp3';
-
-      onLog('  [$done/$total] $song');
-
-      String? failReason;
-      try {
-        onLog('    ⬇️ 搜尋+下載中…');
-        final tmpPath = '${musicDir.path}\\dl_${safeName.hashCode.toRadixString(16)}.mp3';
-        final savedPath = await yt.searchAndDownload(
-          song,
-          outputPath: tmpPath,
-          onTitle: (title) { if (title != null) onLog('    ⬇️ $title'); },
-          isCancelled: () => state.isCancelled,
-          onError: (err) { failReason = err; },
-        );
-        if (savedPath != null && File(tmpPath).existsSync()) {
-          if (File(outPath).existsSync()) await File(outPath).delete();
-          await File(tmpPath).rename(outPath);
-          // 內嵌封面（YouTube 音源無圖 + 下載本來就 -vn：不嵌就永遠沒圖）。
-          final parts = ArtworkEmbedder.splitStem(
-              File(outPath).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), ''));
-          final art = await ArtworkEmbedder.instance.embedForFile(
-            outPath, title: parts.$1, artist: parts.$2);
-          if (art == ArtworkResult.embedded) onLog('    🖼️ 已嵌封面');
-          onLog('    ✅ 完成');
-          ok++;
-          consecutiveFails = 0;
-        } else {
-          onLog('    ❌ 下載失敗${failReason != null ? '：$failReason' : ''}');
-          fail++;
-          consecutiveFails++;
-        }
-      } catch (e) {
-        onLog('  ❌ 異常: $song → $e${failReason != null ? '（$failReason）' : ''}');
-        fail++;
-        consecutiveFails++;
-      }
-      done++;
-      progress((done / total * 100).toDouble());
+      dispatchIndex++;
+      final task = downloadOne(song, dispatchIndex);
+      tasks.add(task);
+      task.whenComplete(releaseSlot);
     }
+    await Future.wait(tasks);
 
     final skipped = total - done;
     final parts = ['$ok 成功', '$fail 失敗'];

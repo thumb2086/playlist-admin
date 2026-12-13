@@ -5,6 +5,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:logger/logger.dart';
 import 'process_runner.dart';
 import 'cover_cache.dart';
+import 'config_service.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
 
@@ -319,6 +320,44 @@ class YoutubeService {
     return savedPath;
   }
 
+  // ── 配對源快取（Spotube matchedTracks 同款）：歌名 → 已驗證的 YouTube id ──
+  // 搜尋評分命中後存起來，下次同歌直接下載跳過 ytsearch；來源失效自動清快取改走搜尋。
+  static Map<String, Map<String, dynamic>>? _matchedCache;
+  static bool _matchedDirty = false;
+
+  static String get _matchedCacheFile =>
+      '${ConfigService.instance.config.basePath}\\data\\matched_tracks.json';
+
+  static Future<Map<String, Map<String, dynamic>>> _loadMatched() async {
+    if (_matchedCache != null) return _matchedCache!;
+    try {
+      final f = File(_matchedCacheFile);
+      if (await f.exists()) {
+        final decoded =
+            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        _matchedCache = decoded.map(
+            (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
+        return _matchedCache!;
+      }
+    } catch (_) {}
+    _matchedCache = {};
+    return _matchedCache!;
+  }
+
+  static Future<void> _saveMatched() async {
+    if (!_matchedDirty) return;
+    _matchedDirty = false;
+    try {
+      final cache = await _loadMatched();
+      await File(_matchedCacheFile).parent.create(recursive: true);
+      final tmp = File('$_matchedCacheFile.tmp');
+      await tmp.writeAsString(jsonEncode(cache));
+      await tmp.rename(_matchedCacheFile);
+    } catch (_) {}
+  }
+
+  static String _matchedKey(String query) => CoverCache.norm(query);
+
   // ── 搜尋 + 下載一步到位（取代 resolveStream + downloadAudio） ──
   /// 用 yt-dlp 的 ytsearch: 一次搞定搜尋+下載，避免雙重 HTTP 被 YouTube bot 偵測。
   Future<String?> searchAndDownload(
@@ -329,6 +368,7 @@ class YoutubeService {
     void Function(double progress)? onProgress,
     bool Function()? isCancelled,
     void Function(String err)? onError,
+    bool bypassMatchedCache = false,
   }) async {
     onProgress?.call(0.05);
     final dlDir = Directory.systemTemp.createTempSync('yt_dl_');
@@ -380,23 +420,46 @@ class YoutubeService {
       // 個人化排序下常命中別首歌（實測下到 BOYNEXTDOOR/BIDO 的別首歌，
       // 再被標籤去重隔離，每輪白下載）。分數太低就失敗，不下錯首歌。
       String? pickedUrl;
-      for (final q in [query, ..._searchVariants(query)]) {
-        final entries = await _searchEntries(baseArgs, q);
-        Map<String, dynamic>? best;
-        var bestScore = -1;
-        for (final e in entries) {
-          final sc = scoreSearchEntry(q, e);
-          print('[search] score=$sc id=${e['id']} title=${e['title']}');
-          if (sc > bestScore) {
-            bestScore = sc;
-            best = e;
+      String? pickedId;
+      String? pickedTitle;
+      var fromMatched = false;
+      if (!bypassMatchedCache) {
+        final matched = await _loadMatched();
+        final hid = matched[_matchedKey(query)]?['id']?.toString();
+        if (hid != null && hid.isNotEmpty) {
+          pickedId = hid;
+          pickedUrl = 'https://www.youtube.com/watch?v=$hid';
+          fromMatched = true;
+          _log.i('配對快取命中，跳過搜尋: $query -> $hid');
+        }
+      }
+      if (!fromMatched) {
+        for (final q in [query, ..._searchVariants(query)]) {
+          final entries = await _searchEntries(baseArgs, q);
+          Map<String, dynamic>? best;
+          var bestScore = -1;
+          for (final e in entries) {
+            final sc = scoreSearchEntry(q, e);
+            print('[search] score=$sc id=${e['id']} title=${e['title']}');
+            if (sc > bestScore) {
+              bestScore = sc;
+              best = e;
+            }
+          }
+          final bid = best?['id']?.toString();
+          if (best != null && bestScore >= 60 && bid != null && bid.isNotEmpty) {
+            pickedUrl = 'https://www.youtube.com/watch?v=$bid';
+            pickedId = bid;
+            pickedTitle = best['title']?.toString();
+            _log.i('搜尋「$q」命中（分數 $bestScore）: ${best['title']}');
+            break;
           }
         }
-        final bid = best?['id']?.toString();
-        if (best != null && bestScore >= 60 && bid != null && bid.isNotEmpty) {
-          pickedUrl = 'https://www.youtube.com/watch?v=$bid';
-          _log.i('搜尋「$q」命中（分數 $bestScore）: ${best['title']}');
-          break;
+        if (pickedId != null) {
+          final matched = await _loadMatched();
+          matched[_matchedKey(query)] = {'id': pickedId, 'title': pickedTitle};
+          _matchedDirty = true;
+          unawaited(_saveMatched());
         }
       }
       if (pickedUrl == null) {
@@ -472,6 +535,23 @@ class YoutubeService {
 
       if (code != 0) {
         _log.w('yt-dlp 搜尋下載失敗 (exit $code): $lastErr');
+        if (fromMatched && !bypassMatchedCache) {
+          // 配對來源失效（下架/被擋）：清快取改走搜尋重試一次。
+          final matched = await _loadMatched();
+          matched.remove(_matchedKey(query));
+          _matchedDirty = true;
+          unawaited(_saveMatched());
+          return searchAndDownload(
+            query,
+            outputPath: outputPath,
+            format: format,
+            onTitle: onTitle,
+            onProgress: onProgress,
+            isCancelled: isCancelled,
+            onError: onError,
+            bypassMatchedCache: true,
+          );
+        }
         onError?.call(_summarizeYtDlpError(lastErr, code));
         _safeDeleteDir(dlDir);
         return null;
