@@ -353,7 +353,10 @@ class SpotifyScraper {
 
       final cleanName = _sanitize(displayName);
       final file = File('${_cacheDir()}\\$cleanName.json');
-      await file.writeAsString(jsonEncode(meta.toJson()), flush: true);
+      // Phase 5：同目錄 tmp 原子改名（讀取端不會讀到半截檔）；佈局不變。
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(meta.toJson()), flush: true);
+      await tmp.rename(file.path);
     } catch (_) {}
   }
 
