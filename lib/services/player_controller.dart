@@ -16,7 +16,6 @@ import '../services/lyrics_service.dart';
 import '../services/lufs_service.dart';
 import '../services/player_core.dart';
 import '../services/queue_state.dart';
-import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
 import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
@@ -573,63 +572,56 @@ class PlayerController {
     _recordedSongKey = '';
     _notify();
 
-    // 1. Direct RSS URL (podcast).
-    if (item.audioUrl != null && item.audioUrl!.isNotEmpty) {
-      _statusText = ''; // 標題已足夠；舊的「播放: …」會永久蓋掉歌名顯示
-      _sourceKind = 'RSS 直連（Podcast）';
-      _sourceDetail = Uri.tryParse(item.audioUrl!)?.host ?? '';
-      // 本機優先：podcasts\<節目>\ 已下載過 → 播檔案，不燒網路。
-      final localEp = _findLocalEpisode(item.name, item.artist);
-      if (localEp != null) {
+    // 分支查詢已搬入 ItemResolver；下列每分支的狀態操作與舊 playItem 逐字一致。
+    final res = await _itemResolver.resolveItem(item);
+    switch (res.kind) {
+      case ItemResolutionKind.rssLocalEpisode:
+        _statusText = ''; // 標題已足夠；舊的「播放: …」會永久蓋掉歌名顯示
+        _sourceKind = 'RSS 直連（Podcast）';
+        _sourceDetail = Uri.tryParse(item.audioUrl!)?.host ?? '';
+        // 本機優先：podcasts\<節目>\ 已下載過 → 播檔案，不燒網路。
         _currentIsPodcast = true; // 單集播完不接音樂電台
-        await playFile(localEp, title: item.name, artist: item.artist, coverUrl: item.coverUrl);
+        await playFile(res.path!,
+            title: item.name, artist: item.artist, coverUrl: item.coverUrl);
         return;
-      }
-      _isPlaying = true;
-      _notify();
-      // Cache RSS audio: play URL, cache in background.
-      _cacheRssAudio(item);
-      _currentIsPodcast = true;
-      await _applyLoudnessFor(null);
-      await _player.open(Media(item.audioUrl!));
-      _pushSmtc();
-      _notify();
-      return;
+      case ItemResolutionKind.rssDirect:
+        _statusText = '';
+        _sourceKind = 'RSS 直連（Podcast）';
+        _sourceDetail = Uri.tryParse(item.audioUrl!)?.host ?? '';
+        _isPlaying = true;
+        _notify();
+        // Cache RSS audio: play URL, cache in background.
+        _itemResolver.cacheRssAudio(item);
+        _currentIsPodcast = true;
+        await _applyLoudnessFor(null);
+        await _player.open(Media(item.audioUrl!));
+        _pushSmtc();
+        _notify();
+        return;
+      case ItemResolutionKind.streamCachedFile:
+      case ItemResolutionKind.libraryFile:
+        _currentIsPodcast = false;
+        await playFile(res.path!,
+            title: item.name, artist: item.artist, coverUrl: item.coverUrl);
+        return;
+      case ItemResolutionKind.directLocalEpisode:
+        _currentIsPodcast = true;
+        await playFile(res.path!,
+            title: item.name, artist: item.artist, coverUrl: item.coverUrl);
+        return;
+      case ItemResolutionKind.resolvedEpisode:
+        _statusText = '';
+        await playItem(res.episode!);
+        return;
+      case ItemResolutionKind.streamFallback:
+        // 4. Stream via YouTube.
+        await playStream(item.audioQuery,
+            title: item.name,
+            artist: item.artist,
+            isrc: item.isrc,
+            coverUrl: item.coverUrl);
+        return;
     }
-
-    // 2. Check cache\stream\ first.
-    final cached = StreamServer.instance.findCached(item.audioQuery);
-    if (cached != null && File(cached).existsSync()) {
-      _currentIsPodcast = false;
-      await playFile(cached, title: item.name, artist: item.artist, coverUrl: item.coverUrl);
-      return;
-    }
-
-    // 3. Check local music library.
-    final local = await _findLocalTrack(item.audioQuery);
-    if (local != null) {
-      _currentIsPodcast = false;
-      await playFile(local, title: item.name, artist: item.artist, coverUrl: item.coverUrl);
-      return;
-    }
-
-    // 3.5. 本機單集優先（podcasts\ 是天然索引，不需要 M3U8）；
-    //      沒有本機檔才做 RSS 二段解析（已訂閱 → iTunes showHint）。
-    final localEpDirect = _findLocalEpisode(item.name, item.artist);
-    if (localEpDirect != null) {
-      _currentIsPodcast = true;
-      await playFile(localEpDirect, title: item.name, artist: item.artist, coverUrl: item.coverUrl);
-      return;
-    }
-    final ep = await findEpisodeByTitle(item.name, showHint: item.artist);
-    if (ep != null) {
-      _statusText = '';
-      await playItem(ep);
-      return;
-    }
-
-    // 4. Stream via YouTube.
-    await playStream(item.audioQuery, title: item.name, artist: item.artist, isrc: item.isrc, coverUrl: item.coverUrl);
   }
 
   /// 單集標題解析（public：PlaylistDetailPage 下載也走同一套判別）。
@@ -647,56 +639,14 @@ class PlayerController {
       hint, ConfigService.instance.config.podcastSubscriptions.keys);
 
 
-  /// 找本機單集檔：podcasts\<節目>\（含對回的訂閱 key 資料夾）與根目錄。
-  /// 找不到回 null；資料夾不存在時 podcastDir 會建（無害）。
-  String? _findLocalEpisode(String title, String show) =>
-      _episodes.findLocalEpisode(title, show);
-
   // 播放路徑 stem 索引（LocalTrackIndex 持有，30 秒 TTL）。
   final LocalTrackIndex _localTracks = LocalTrackIndex();
+  late final ItemResolver _itemResolver = ItemResolver(_localTracks, _episodes);
 
   Future<void> _ensureStemIndex() => _localTracks.ensureFresh();
 
   Future<String?> _findLocalTrack(String query) =>
       _localTracks.findLocalTrack(query);
-
-  void _cacheRssAudio(PlaylistItem item) async {
-    try {
-      final cacheDir = Directory(ConfigService.instance.config.streamCachePath);
-      await cacheDir.create(recursive: true);
-      final safeName = item.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-      final outPath = joinPath(cacheDir.path, '$safeName.mp3');
-      if (await File(outPath).exists()) return;
-      // 串流寫檔：整集 bodyBytes 進 RAM，大檔直接爆記憶體。
-      final client = http.Client();
-      try {
-        final req = http.Request('GET', Uri.parse(item.audioUrl!));
-        final resp = await client.send(req).timeout(const Duration(seconds: 60));
-        if (resp.statusCode != 200) return;
-        final total = resp.contentLength ?? -1;
-        final sink = File(outPath).openWrite();
-        int got = 0;
-        try {
-          await for (final chunk in resp.stream.timeout(const Duration(seconds: 60))) {
-            sink.add(chunk);
-            got += chunk.length;
-          }
-          await sink.flush();
-          await sink.close();
-        } catch (_) {
-          try { await sink.close(); } catch (_) {}
-          try { await File(outPath).delete(); } catch (_) {}
-          return;
-        }
-        // 提早斷流的截斷檔不可入庫（舊 http.get 會直接拋錯不寫檔）。
-        if (total > 0 && got < total) {
-          try { await File(outPath).delete(); } catch (_) {}
-        }
-      } finally {
-        client.close();
-      }
-    } catch (_) {}
-  }
 
 
   /// Prefetch next track in background (download ahead of time).

@@ -6,6 +6,7 @@ import 'audio_exts.dart';
 import 'config_service.dart';
 import 'fs_paths.dart';
 import 'podcast_service.dart';
+import 'stream_server.dart';
 import 'sync_client.dart';
 import 'youtube_service.dart';
 import 'package:http/http.dart' as http;
@@ -363,5 +364,118 @@ class EpisodeResolver {
       }
     } catch (_) {}
     return null;
+  }
+}
+
+
+/// playItem 分支解析結果（區分命中哪條分支，PC 逐分支套用原有狀態操作）。
+enum ItemResolutionKind {
+  rssLocalEpisode,
+  rssDirect,
+  streamCachedFile,
+  libraryFile,
+  directLocalEpisode,
+  resolvedEpisode,
+  streamFallback,
+}
+
+class ItemResolution {
+  final ItemResolutionKind kind;
+  final String? path;
+  final PlaylistItem? episode;
+  const ItemResolution(this.kind, {this.path, this.episode});
+}
+
+/// 歌曲/單集查詢解析（Phase 3-3b）：只做查詢與判斷，不開檔、不動狀態。
+/// 查詢順序與舊 playItem 分支逐字一致：RSS 本機單集 → RSS 直連 →
+/// 串流快取 → 音樂庫 → 本機單集 → RSS 標題解析 → 串流兜底。
+class ItemResolver {
+  ItemResolver(this._tracks, this._episodes);
+
+  final LocalTrackIndex _tracks;
+  final EpisodeResolver _episodes;
+
+  Future<ItemResolution> resolveItem(PlaylistItem item) async {
+    // 1. Direct RSS URL (podcast)：本機單集優先，否則直連。
+    if (item.audioUrl != null && item.audioUrl!.isNotEmpty) {
+      final localEp = _episodes.findLocalEpisode(item.name, item.artist);
+      if (localEp != null) {
+        return ItemResolution(ItemResolutionKind.rssLocalEpisode,
+            path: localEp);
+      }
+      return const ItemResolution(ItemResolutionKind.rssDirect);
+    }
+    // 2. Check cache\stream\ first.
+    final cached = StreamServer.instance.findCached(item.audioQuery);
+    if (cached != null && File(cached).existsSync()) {
+      return ItemResolution(ItemResolutionKind.streamCachedFile, path: cached);
+    }
+    // 3. Check local music library.
+    final local = await _tracks.findLocalTrack(item.audioQuery);
+    if (local != null) {
+      return ItemResolution(ItemResolutionKind.libraryFile, path: local);
+    }
+    // 3.5. 本機單集優先；沒有本機檔才做 RSS 二段解析。
+    final localEpDirect = _episodes.findLocalEpisode(item.name, item.artist);
+    if (localEpDirect != null) {
+      return ItemResolution(ItemResolutionKind.directLocalEpisode,
+          path: localEpDirect);
+    }
+    final ep =
+        await _episodes.findEpisodeByTitle(item.name, showHint: item.artist);
+    if (ep != null) {
+      return ItemResolution(ItemResolutionKind.resolvedEpisode, episode: ep);
+    }
+    // 4. Stream via YouTube（由呼叫端走 playStream）。
+    return const ItemResolution(ItemResolutionKind.streamFallback);
+  }
+
+  /// RSS 音訊串流寫入快取（背景、串流落盤避免整檔進 RAM）。
+  Future<void> cacheRssAudio(PlaylistItem item) async {
+    try {
+      final cacheDir =
+          Directory(ConfigService.instance.config.streamCachePath);
+      await cacheDir.create(recursive: true);
+      final safeName =
+          item.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+      final outPath = joinPath(cacheDir.path, '$safeName.mp3');
+      if (await File(outPath).exists()) return;
+      // 串流寫檔：整集 bodyBytes 進 RAM，大檔直接爆記憶體。
+      final client = http.Client();
+      try {
+        final req = http.Request('GET', Uri.parse(item.audioUrl!));
+        final resp =
+            await client.send(req).timeout(const Duration(seconds: 60));
+        if (resp.statusCode != 200) return;
+        final total = resp.contentLength ?? -1;
+        final sink = File(outPath).openWrite();
+        int got = 0;
+        try {
+          await for (final chunk
+              in resp.stream.timeout(const Duration(seconds: 60))) {
+            sink.add(chunk);
+            got += chunk.length;
+          }
+          await sink.flush();
+          await sink.close();
+        } catch (_) {
+          try {
+            await sink.close();
+          } catch (_) {}
+          try {
+            await File(outPath).delete();
+          } catch (_) {}
+          return;
+        }
+        // 提早斷流的截斷檔不可入庫（舊 http.get 會直接拋錯不寫檔）。
+        if (total > 0 && got < total) {
+          try {
+            await File(outPath).delete();
+          } catch (_) {}
+        }
+      } finally {
+        client.close();
+      }
+    } catch (_) {}
   }
 }
