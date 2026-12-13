@@ -17,7 +17,6 @@ import '../services/lyrics_service.dart';
 import '../services/lufs_service.dart';
 import '../services/player_core.dart';
 import '../services/queue_state.dart';
-import '../services/audio_exts.dart';
 import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
 import '../services/playback_sources.dart';
@@ -25,7 +24,6 @@ import '../services/log_manager.dart';
 import '../services/podcast_service.dart';
 import '../services/sync_client.dart';
 import '../services/snapshot_manager.dart';
-import '../models/podcast_episode.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
 /// Used by both PlayerBar (bottom bar) and the queue drawer / PlayerPage.
@@ -676,150 +674,29 @@ class PlayerController {
   /// 1) 已訂閱節目的 RSS（平行、feed 快取 10 分鐘）
   /// 2) showHint（Spotify episode 的 artist 位常是節目名）→ iTunes 搜節目
   ///    → 取前 3 個 feed 找該集 — 覆蓋「沒訂閱但歌單裡有」的單集。
-  final Map<String, ({DateTime at, List<PodcastEpisode> eps})> _epFeedCache = {};
-  final Map<String, ({DateTime at, PlaylistItem? item})> _epResolveCache = {};
+  final EpisodeResolver _episodes = EpisodeResolver();
 
-  Future<List<PodcastEpisode>> _episodesCached(String feedUrl) async {
-    final hit = _epFeedCache[feedUrl];
-    if (hit != null && DateTime.now().difference(hit.at) < const Duration(minutes: 10)) {
-      return hit.eps;
-    }
-    final eps = (await PodcastService.instance.fetchEpisodes(feedUrl)).episodes;
-    if (_epFeedCache.length > 64) _epFeedCache.clear();
-    _epFeedCache[feedUrl] = (at: DateTime.now(), eps: eps);
-    return eps;
-  }
-
-  Future<PlaylistItem?> findEpisodeByTitle(String title, {String? showHint}) async {
-    final t = title.trim();
-    if (t.isEmpty) return null;
-    final mem = _epResolveCache[t];
-    if (mem != null && DateTime.now().difference(mem.at) < const Duration(minutes: 10)) {
-      return mem.item;
-    }
-    PlaylistItem? found;
-
-    // Phase 1: subscribed feeds.
-    final subs = ConfigService.instance.config.podcastSubscriptions;
-    if (subs.isNotEmpty) {
-      final results = await Future.wait(subs.entries.map((e) async {
-        try {
-          final eps = await _episodesCached(e.value);
-          for (final ep in eps) {
-            if (ep.title == t && ep.audioUrl.startsWith('http')) {
-              return _epItem(ep.title, e.key, ep.audioUrl);
-            }
-          }
-        } catch (_) {}
-        return null;
-      }));
-      for (final r in results) {
-        if (r != null) { found = r; break; }
-      }
-    }
-
-    // Phase 2: iTunes search by show hint.
-    final hint = (showHint ?? '').trim();
-    if (found == null && hint.isNotEmpty) {
-      try {
-        final shows = await PodcastService.instance.searchPodcasts(hint);
-        final feeds = shows.take(3).map((s) => s.feedUrl).where((u) => u.isNotEmpty);
-        final results = await Future.wait(feeds.map((u) async {
-          try {
-            final eps = await _episodesCached(u);
-            for (final ep in eps) {
-              if (ep.title == t && ep.audioUrl.startsWith('http')) {
-                return _epItem(ep.title, matchSubscribedShow(hint), ep.audioUrl);
-              }
-            }
-          } catch (_) {}
-          return null;
-        }));
-        for (final r in results) {
-          if (r != null) { found = r; break; }
-        }
-      } catch (_) {}
-    }
-
-    if (_epResolveCache.length > 256) _epResolveCache.clear();
-    _epResolveCache[t] = (at: DateTime.now(), item: found);
-    return found;
-  }
+  Future<PlaylistItem?> findEpisodeByTitle(String title, {String? showHint}) =>
+      _episodes.findEpisodeByTitle(title, showHint: showHint);
 
   /// show 提示對回訂閱 key（Spotify artist='科技浪' vs 訂閱 key='科技浪 Tech.wav'），
   /// 確保下載落在 pipeline 同一個 podcasts\<節目>\ 資料夾。Public：下載頁共用。
   String matchSubscribedShow(String hint) => PlaybackSources.matchSubscribedShow(
       hint, ConfigService.instance.config.podcastSubscriptions.keys);
 
-  PlaylistItem _epItem(String title, String show, String audioUrl) => PlaylistItem(
-      name: title, artist: show, audioQuery: title, audioUrl: audioUrl);
 
   /// 找本機單集檔：podcasts\<節目>\（含對回的訂閱 key 資料夾）與根目錄。
   /// 找不到回 null；資料夾不存在時 podcastDir 會建（無害）。
-  String? _findLocalEpisode(String title, String show) {
-    try {
-      final safe = PodcastService.normalizeFileName(title);
-      if (safe.isEmpty) return null;
-      final roots = <String>{};
-      final key = matchSubscribedShow(show);
-      if (key.isNotEmpty) roots.add(PodcastService.instance.podcastDir(key));
-      final raw = show.trim();
-      if (raw.isNotEmpty) roots.add(PodcastService.instance.podcastDir(raw));
-      roots.add(PodcastService.instance.podcastDir(''));
-      for (final dir in roots) {
-        for (final ext in ['mp3', 'm4a', 'mp4', 'wav', 'aac']) {
-          final f = File(joinPath(dir, '$safe.$ext'));
-          if (f.existsSync()) return f.path;
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
+  String? _findLocalEpisode(String title, String show) =>
+      _episodes.findLocalEpisode(title, show);
 
-  // 播放路徑 stem 索引：30 秒 TTL。原本每次點播都 listSync 全目錄凍 UI。
-  Map<String, String> _localStemIndex = {};
-  DateTime _localStemAt = DateTime.fromMillisecondsSinceEpoch(0);
+  // 播放路徑 stem 索引（LocalTrackIndex 持有，30 秒 TTL）。
+  final LocalTrackIndex _localTracks = LocalTrackIndex();
 
-  /// 確保 stem 索引新鮮（_findLocalTrack 與電台共用）。
-  Future<void> _ensureStemIndex() async {
-    final now = DateTime.now();
-    if (now.difference(_localStemAt).inSeconds <= 30 &&
-        _localStemIndex.isNotEmpty) {
-      return;
-    }
-    final idx = <String, String>{};
-    try {
-      final musicDir = Directory(ConfigService.instance.config.musicPath);
-      if (await musicDir.exists()) {
-        await for (final f in musicDir.list(recursive: true, followLinks: false)) {
-          // 全站正規集合：m4a/webm 過渡檔也要認（播得到），同步會再換成 MP3。
-          if (f is File && isAudioFile(f.path)) {
-            idx[File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase()] = f.path;
-          }
-        }
-      }
-    } catch (_) {}
-    _localStemIndex = idx;
-    _localStemAt = now;
-  }
+  Future<void> _ensureStemIndex() => _localTracks.ensureFresh();
 
-  Future<String?> _findLocalTrack(String query) async {
-    await _ensureStemIndex();
-    final lower = query.toLowerCase();
-    // Exact match first
-    final hit = _localStemIndex[lower];
-    if (hit != null) return hit;
-    // Then try exact stem match (query contains stem or vice versa, but only if both are substantial)
-    for (final e in _localStemIndex.entries) {
-      if (e.key == lower) return e.value;
-    }
-    // Fallback to contains only if no exact match found
-    for (final e in _localStemIndex.entries) {
-      if (e.key.contains(lower) && e.key.length <= lower.length + 5) return e.value;
-      if (lower.contains(e.key) && lower.length <= e.key.length + 5) return e.value;
-    }
-    return null;
-  }
+  Future<String?> _findLocalTrack(String query) =>
+      _localTracks.findLocalTrack(query);
 
   void _cacheRssAudio(PlaylistItem item) async {
     try {
@@ -1019,7 +896,7 @@ class PlayerController {
         if (artistNorm.length >= 2) {
           await _ensureStemIndex();
           final same = <String>[];
-          for (final e in _localStemIndex.entries) {
+          for (final e in _localTracks.stemIndex.entries) {
             if (seen.contains(e.key)) continue;
             if (e.key.contains(artistNorm)) {
               seen.add(e.key);
@@ -1037,7 +914,7 @@ class PlayerController {
       // 3. 隨機本機補滿。
       if (queries.length < 25) {
         await _ensureStemIndex();
-        final rest = _localStemIndex.entries
+        final rest = _localTracks.stemIndex.entries
             .where((e) => !seen.contains(e.key))
             .map((e) => e.value)
             .toList();
