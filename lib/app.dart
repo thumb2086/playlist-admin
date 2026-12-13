@@ -9,7 +9,7 @@ import 'features/home/home_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/jam/jam_screen.dart';
 import 'features/library/library_screen.dart';
-import 'pages/pipeline_page.dart';
+import 'features/pipeline/pipeline_screen.dart';
 import 'features/stats/stats_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/playlist_detail/playlist_detail_screen.dart';

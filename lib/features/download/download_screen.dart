@@ -6,7 +6,7 @@ import '../../services/podcast_service.dart';
 import '../../models/podcast_search_result.dart';
 import '../../widgets/dark_theme.dart';
 import 'download_viewmodel.dart';
-import '../../pages/pipeline_page.dart';
+import '../../features/pipeline/pipeline_screen.dart';
 
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key});
