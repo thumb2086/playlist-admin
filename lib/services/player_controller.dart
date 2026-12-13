@@ -15,6 +15,8 @@ import '../services/metadata_reader.dart';
 import '../services/youtube_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/lufs_service.dart';
+import '../services/player_core.dart';
+import '../services/queue_state.dart';
 import '../services/audio_exts.dart';
 import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
@@ -31,7 +33,8 @@ class PlayerController {
   static PlayerController get instance => _instance ??= PlayerController._();
   PlayerController._();
 
-  final Player _player = Player();
+  final PlayerCore _core = PlayerCore();
+  Player get _player => _core.player;
   final List<String> _queue = [];           // local file paths
   final List<String> _queueTitles = [];     // display names
   int _index = -1;
@@ -190,11 +193,7 @@ class PlayerController {
     // media_kit 音量刻度是 0~100（mpv），app 內部是 0~1（audioplayers 遷移遺跡）。
     // 不 ×100 的話 UI 顯示100%實際只有1%，再乘系統主音量 = 人耳聽不見的無聲播放。
     _player.setVolume(_volume * 100);
-    // mpv 預設 volume 上限 100：響度 boost 需要 >100%，先把上限拉高（失敗不影響播放）
-    try {
-      unawaited((_player.platform as dynamic)
-          .setProperty('volume-max', '1000'));
-    } catch (_) {}
+    unawaited(_core.raiseVolumeMax());
     unawaited(LufsService.instance.preloadAnalysis());
     _playerSubs.add(_player.stream.completed.listen((_) async {
       if (jamFollowMode) return;
@@ -1149,11 +1148,20 @@ class PlayerController {
     if (_shuffle) {
       if (_shuffleOrder.isEmpty) _buildShuffleOrder();
       final pos = _shuffleOrder.indexOf(_index);
-      final nextPos = (pos + 1) % _shuffleOrder.length;
-      _index = _shuffleOrder[nextPos];
-      if (nextPos == 0) _buildShuffleOrder(); // 重新洗牌
+      _index = QueueState.nextIndex(
+          current: _index,
+          length: _queue.length,
+          shuffle: true,
+          shuffleOrder: _shuffleOrder);
+      if (pos < 0 || pos + 1 >= _shuffleOrder.length) {
+        _buildShuffleOrder(); // 繞回開頭 → 重新洗牌
+      }
     } else {
-      _index = (_index + 1) % _queue.length;
+      _index = QueueState.nextIndex(
+          current: _index,
+          length: _queue.length,
+          shuffle: false,
+          shuffleOrder: const []);
     }
     if (_index < _queueItems.length) {
       playItem(_queueItems[_index]);
@@ -1171,14 +1179,12 @@ class PlayerController {
       if (_title.isNotEmpty) _replayCurrent(); // 單曲 → 回到開頭
       return;
     }
-    if (_shuffle) {
-      if (_shuffleOrder.isEmpty) _buildShuffleOrder();
-      final pos = _shuffleOrder.indexOf(_index);
-      final prevPos = (pos - 1 + _shuffleOrder.length) % _shuffleOrder.length;
-      _index = _shuffleOrder[prevPos];
-    } else {
-      _index = (_index - 1 + _queue.length) % _queue.length;
-    }
+    if (_shuffle && _shuffleOrder.isEmpty) _buildShuffleOrder();
+    _index = QueueState.previousIndex(
+        current: _index,
+        length: _queue.length,
+        shuffle: _shuffle,
+        shuffleOrder: _shuffleOrder);
     if (_index < _queueItems.length) {
       playItem(_queueItems[_index]);
     } else {
@@ -1363,14 +1369,12 @@ class PlayerController {
 
   String? _nextQueuePath() {
     if (_queue.isEmpty) return null;
-    if (_shuffle && _shuffleOrder.isNotEmpty) {
-      final pos = _shuffleOrder.indexOf(_index);
-      if (pos >= 0 && pos + 1 < _shuffleOrder.length) {
-        return _queue[_shuffleOrder[pos + 1]];
-      }
-      return null;
-    }
-    return (_index + 1 < _queue.length) ? _queue[_index + 1] : null;
+    final n = QueueState.nextIndex(
+        current: _index,
+        length: _queue.length,
+        shuffle: _shuffle,
+        shuffleOrder: _shuffleOrder);
+    return n >= 0 ? _queue[n] : null;
   }
 
   Future<void> setVolume(double v) async {
