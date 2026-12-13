@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/dark_theme.dart';
-import 'pages/home_page.dart';
+import 'features/home/home_screen.dart';
 import 'pages/search_page.dart';
 import 'features/jam/jam_screen.dart';
 import 'pages/library_page.dart';
