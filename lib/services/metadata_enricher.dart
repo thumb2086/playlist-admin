@@ -566,7 +566,9 @@ if (title == null || title.isEmpty) {
     try {
       final base = ConfigService.instance.config.basePath;
       if (base.isEmpty) return index;
-      final cacheDir = Directory('$base\\spotify_cache');
+      final newDir = Directory('$base\\data\\spotify_cache');
+      final cacheDir =
+          newDir.existsSync() ? newDir : Directory('$base\\spotify_cache');
       if (!await cacheDir.exists()) return index;
       await for (final f in cacheDir.list()) {
         if (f is File && f.path.endsWith('.json')) {

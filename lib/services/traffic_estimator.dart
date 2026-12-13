@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'config_service.dart';
 import 'process_runner.dart';
+import 'snapshot_manager.dart';
 
 /// 下載網路用量估算（在真的下載之前先給數字）。
 ///
@@ -70,7 +71,7 @@ class TrafficEstimator {
     final avg = avgBytesPerTrack ?? defaultMusicBytesPerTrack;
 
     final allSongs = <String>{};
-    final snapFile = File('${cfg.basePath}${Platform.pathSeparator}snapshot_cache.json');
+    final snapFile = File(SnapshotManager.resolvePath(cfg.basePath));
     try {
       if (await snapFile.exists()) {
         final snap = jsonDecode(await snapFile.readAsString()) as Map<String, dynamic>;

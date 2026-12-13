@@ -319,12 +319,12 @@ class SpotifyScraper {
   void _ensureCacheDir() {
     final base = ConfigService.instance.config.basePath;
     if (base.isEmpty) return;
-    final dir = Directory('$base\\spotify_cache');
+    final dir = Directory('$base\\data\\spotify_cache');
     if (!dir.existsSync()) dir.createSync(recursive: true);
   }
 
   String _cacheDir() =>
-      '${ConfigService.instance.config.basePath}\\spotify_cache';
+      '${ConfigService.instance.config.basePath}\\data\\spotify_cache';
 
   Future<void> _saveTrackCache(String displayName, String title, String artists, Map<String, dynamic> track) async {
     try {

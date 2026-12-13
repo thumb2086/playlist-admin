@@ -1,57 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
-import '../services/player_controller.dart';
 import 'process_runner.dart';
 
-/// Global semaphore to limit concurrent ffmpeg/ffprobe processes
-class _ProcessSemaphore {
-  static final _ProcessSemaphore _instance = _ProcessSemaphore._internal();
-  factory _ProcessSemaphore() => _instance;
-  _ProcessSemaphore._internal();
-
-  /// 並發數：預設 = CPU 核心數（上限 8），可用 PA_LUFS_CONCURRENCY 覆寫。
-  /// 原本固定 4，在 8 核以上機器等於自縛；太低又會讓 ffmpeg 互相搶 I/O。
-  late final int maxConcurrent = () {
-    final env = Platform.environment['PA_LUFS_CONCURRENCY'];
-    final n = int.tryParse(env ?? '') ?? 0;
-    if (n > 0) return n.clamp(1, 16);
-    final cores = Platform.numberOfProcessors;
-    return (cores * 2).clamp(2, 8);
-  }();
-  int _current = 0;
-  final _waiters = <Completer<void>>[];
-
-  Future<void> acquire() async {
-    if (_current < maxConcurrent) {
-      _current++;
-      return;
-    }
-    final completer = Completer<void>();
-    _waiters.add(completer);
-    await completer.future;
-    _current++;
-  }
-
-  void release() {
-    _current--;
-    if (_waiters.isNotEmpty) {
-      _waiters.removeAt(0).complete();
-    }
-  }
-
-  Future<T> run<T>(Future<T> Function() action) async {
-    await acquire();
-    try {
-      return await action();
-    } finally {
-      release();
-    }
-  }
+/// 一首歌的響度分析結果（integrated LUFS + true peak；peak 未知=null 不 boost）。
+class LoudnessAnalysis {
+  final double integratedLufs;
+  final double? peakDb;
+  const LoudnessAnalysis(this.integratedLufs, this.peakDb);
 }
-
-final _processSemaphore = _ProcessSemaphore();
 
 class LufsService {
   static final LufsService _instance = LufsService._();
@@ -59,13 +18,17 @@ class LufsService {
   LufsService._();
 
   String get _cacheDir => ConfigService.instance.config.basePath;
-  String _cacheFile(String fmt) => '$_cacheDir\\${fmt}_lufs_cache.json';
+  String _cacheFile(String fmt) => '$_cacheDir\\data\\${fmt}_lufs_cache.json';
 
   Future<Map<String, double>> _load(String fmt) async {
     return _withCacheLock(fmt, () async {
       try {
-        final f = File(_cacheFile(fmt));
-        if (!f.existsSync()) return {};
+        var f = File(_cacheFile(fmt));
+        if (!f.existsSync()) {
+          final old = File('$_cacheDir\\${fmt}_lufs_cache.json');
+          if (!old.existsSync()) return {};
+          f = old;
+        }
         final json = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         final result = <String, double>{};
         for (final e in json.entries) {
@@ -88,7 +51,7 @@ class LufsService {
 
   /// Simple file-based lock for cache operations
   Future<T> _withCacheLock<T>(String fmt, Future<T> Function() action) async {
-    final lockFile = File('$_cacheDir\\${fmt}_lufs_cache.lock');
+    final lockFile = File('$_cacheDir\\data\\${fmt}_lufs_cache.lock');
     const maxRetries = 50;
     const retryDelay = Duration(milliseconds: 100);
 
@@ -115,6 +78,7 @@ class LufsService {
     // Use lock for thread-safe cache writes
     await _withCacheLock(fmt, () async {
       try {
+        await File(_cacheFile(fmt)).parent.create(recursive: true);
         await File(_cacheFile(fmt)).writeAsString(jsonEncode(cache), flush: true);
       } catch (_) {}
     });
@@ -196,14 +160,13 @@ class LufsService {
     return false;
   }
 
-  /// Normalize all playlisted MP3s to -14 LUFS in a single pass.
-  /// Captures the measured input LUFS from ffmpeg stderr to update cache.
-  /// This gives complete (whole-file) LUFS measurement + normalization together,
-  /// which is faster than measuring first then normalizing separately.
+  /// 量測歌單 MP3 響度寫入分析快取（**不重編檔案**）。
+  /// Spotube 式：統一響度在播放時套增益，管線只預熱快取；
+  /// 舊 mp3_lufs_cache 有值先遷移 seed（peak 未知，播放時懶補）。
   Future<void> measureAndNormalizePlaylistMp3s({
     required void Function(String log) onLog,
     void Function(int done, int total)? onProgress,
-    int concurrency = 8,
+    int concurrency = 4,
     double tolerance = 2.0,
     bool Function()? isCancelled,
   }) async {
@@ -225,216 +188,247 @@ class LufsService {
     }
     onLog('歌單內共 ${playlistFiles.length} 個 MP3');
 
-    final cache = await _load('mp3');
-    const target = -14.0;
-
-    // Determine which files actually need normalization (uncached or deviating)
-    final needsNormalize = <String>[];
-    int skipCount = 0;
-
-    // Get currently playing file path to skip it
-    String? playingPath;
-    try {
-      final pc = PlayerController.instance;
-      if (pc.hasTrack && pc.isPlaying) {
-        playingPath = pc.currentPlayingPath;
-      }
-    } catch (_) {}
-
+    final cache = await _loadAnalysis();
+    final legacy = await _load('mp3');
+    var seeded = 0;
     for (final path in playlistFiles) {
-      // Skip currently playing file to avoid corruption
-      if (playingPath != null && path == playingPath) {
-        onLog('⚠️ 跳過正在播放的檔案: $path');
-        skipCount++;
-        continue;
-      }
-
-      final cached = cache[path];
-      if (cached != null && (cached - target).abs() <= tolerance) {
-        skipCount++;
-      } else {
-        needsNormalize.add(path);
+      if (!cache.containsKey(path) && legacy.containsKey(path)) {
+        try {
+          final st = await File(path).stat();
+          cache[path] = {
+            's': st.size,
+            'm': st.modified.millisecondsSinceEpoch,
+            'i': legacy[path],
+            'p': null,
+          };
+          seeded++;
+        } catch (_) {}
       }
     }
+    if (seeded > 0) _analysisDirty = true;
 
-    if (needsNormalize.isEmpty) {
-      onLog('所有歌單 MP3 已在 $target±${tolerance}LUFS 範圍內 (已快取 $skipCount 檔)');
+    final toMeasure = playlistFiles.where((path) {
+      final e = cache[path];
+      return e == null || (e['i'] as num?) == null;
+    }).toList();
+    final already = playlistFiles.length - toMeasure.length;
+    if (toMeasure.isEmpty) {
+      await saveAnalysisCache();
+      onLog('所有歌單 MP3 已完成響度分析 (已有 $already 檔)；播放時套用增益，不改檔案');
       return;
     }
 
-    onLog('需 Normalize/測量: ${needsNormalize.length} 檔 ($skipCount 檔已合格)');
-    final ffmpeg = await _resolveFfmpeg();
+    onLog('需量測響度: ${toMeasure.length} 檔 ($already 檔已有分析${seeded > 0 ? '，含舊快取遷移 $seeded 檔' : ''})；播放時套用增益，不改檔案');
     int done = 0;
-    int total = needsNormalize.length;
+    int total = toMeasure.length;
     int lastSave = 0;
 
-    // Process with concurrency
     for (int i = 0; i < total; i += concurrency) {
       if (isCancelled?.call() ?? false) break;
-      final batch = needsNormalize.skip(i).take(concurrency).toList();
-      final futures = <Future<void>>[];
-      for (final path in batch) {
-        futures.add(_normalizeOne(path, ffmpeg, target, cache, onLog, isCancelled: isCancelled));
-      }
-      await Future.wait(futures);
+      final batch = toMeasure.skip(i).take(concurrency).toList();
+      await Future.wait(batch.map((path) async {
+        final r = await _measureFull(path);
+        if (r == null) return;
+        try {
+          final st = await File(path).stat();
+          cache[path] = {
+            's': st.size,
+            'm': st.modified.millisecondsSinceEpoch,
+            'i': r.integratedLufs,
+            'p': r.peakDb,
+          };
+          _analysisDirty = true;
+        } catch (_) {}
+      }));
       if (isCancelled?.call() ?? false) break;
       done += batch.length;
       onProgress?.call(done, total);
-
-      if (done - lastSave >= 10) {
-        await _save('mp3', cache);
+      if (done - lastSave >= 25) {
+        await saveAnalysisCache();
         lastSave = done;
         onLog('  進度: $done/$total');
       }
     }
 
-    await _save('mp3', cache);
+    await saveAnalysisCache();
     if (isCancelled?.call() ?? false) {
-      onLog('LUFS 已取消（已處理 $done 檔）');
+      onLog('響度量測已取消（已處理 $done 檔）');
     } else {
-      onLog('完成: $done 個檔案已統一至 $target LUFS');
+      onLog('完成: $done 檔已量測（播放時套用增益，不改檔案）');
     }
   }
 
-  /// 只用 ebur128 量測整合 LUFS（**只解碼、不重新編碼**）。
-  /// 這是最後的加速關鍵：原本每個檔都直接 loudnorm 重編，
-  /// 4000+ 檔等於把整庫 mp3 重編一次（慢 + 有損）。
-  /// 改成先量，已在目標 ±1 dB 內就完全不動這個檔案。
-  Future<double?> _measureLufs(String ffmpeg, String absPath) async {
-    Process? proc;
+  // ── 響度分析快取（Spotube 式播放增益）──────────────────
+  // 只存 integrated LUFS + true peak，鍵以 path+size+mtime 驗證；
+  // 播放時換歌瞬間套增益，未量測用中位數 fallback 且不 boost。
+  Map<String, Map<String, dynamic>>? _analysisCache;
+  final Map<String, Future<void>> _analysisInFlight = {};
+  Future<void> _analyzeTail = Future<void>.value();
+  bool _analysisDirty = false;
+  Timer? _analysisSaveTimer;
+
+  String get _analysisCacheFile => '$_cacheDir\\data\\loudness_cache.json';
+
+  Future<Map<String, Map<String, dynamic>>> _loadAnalysis() async {
+    if (_analysisCache != null) return _analysisCache!;
     try {
-      proc = await Process.start(ffmpeg, [
-        '-hide_banner', '-nostats', '-i', absPath,
-        '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-',
-      ]);
-      final err = StringBuffer();
-      proc.stderr.transform(const SystemEncoding().decoder).listen(err.write);
-      final code = await proc.exitCode.timeout(const Duration(seconds: 120));
-      if (code != 0) return null;
-      // 抓最後一個 "I:  -15.2 LUFS"（summary 段）
-      final all = RegExp(r'I:\s+(-?\d+(?:\.\d+)?)\s+LUFS')
-          .allMatches(err.toString()).toList();
-      if (all.isEmpty) return null;
-      final v = double.tryParse(all.last.group(1)!);
-      return v;
+      final f = File(_analysisCacheFile);
+      if (await f.exists()) {
+        final decoded =
+            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        _analysisCache = decoded.map(
+            (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
+        return _analysisCache!;
+      }
+    } catch (_) {}
+    _analysisCache = {};
+    return _analysisCache!;
+  }
+
+  /// 預載分析快取（App 啟動時呼叫，讓第一首歌就套得到已量測增益）。
+  Future<void> preloadAnalysis() async {
+    await _loadAnalysis();
+  }
+
+  /// 同步查快取（需已 preload；路徑/大小/mtime 不一致回 null）。
+  LoudnessAnalysis? cachedAnalysis(String path) {
+    final cache = _analysisCache;
+    if (cache == null) return null;
+    final e = cache[path];
+    if (e == null) return null;
+    try {
+      final st = File(path).statSync();
+      if (e['s'] != st.size ||
+          e['m'] != st.modified.millisecondsSinceEpoch) {
+        return null;
+      }
+      final i = (e['i'] as num?)?.toDouble();
+      if (i == null) return null;
+      return LoudnessAnalysis(i, (e['p'] as num?)?.toDouble());
     } catch (_) {
-      proc?.kill(ProcessSignal.sigkill);
       return null;
     }
   }
 
-  /// Run loudnorm normalization in one pass and capture input LUFS from stderr.
-  /// Uses a per-file lock to prevent concurrent normalization of the same file.
-  /// Uses a process semaphore to limit concurrent ffmpeg processes.
-  Future<void> _normalizeOne(String absPath, String ffmpeg, double target,
-      Map<String, double> cache, void Function(String) onLog,
-      {bool Function()? isCancelled}) async {
-    // Check if file is currently playing
-    final pc = PlayerController.instance;
-    if (pc.hasTrack && pc.isPlaying) {
-      final playingPath = pc.currentPlayingPath;
-      if (playingPath != null && playingPath == absPath) {
-        onLog('  ⚠️ 跳過正在播放的檔案: $absPath');
-        return;
-      }
-    }
+  List<double> recentLufsValues() {
+    final cache = _analysisCache;
+    if (cache == null) return const [];
+    return cache.values
+        .map((e) => (e['i'] as num?)?.toDouble())
+        .whereType<double>()
+        .toList();
+  }
 
-    final lockFile = File('$absPath.lock');
-    // Try to acquire file lock
-    const maxRetries = 30;
-    const retryDelay = Duration(milliseconds: 100);
-    for (int i = 0; i < maxRetries; i++) {
-      if (!await lockFile.exists()) {
-        try {
-          await lockFile.create(recursive: true);
-          break;
-        } catch (_) {}
-      }
-      // If file exists, check if it's stale (older than 5 minutes)
+  /// 懶量測（播放時用）：串行排隊只量一次；已有完整分析（含 peak）直接跳過。
+  Future<void> ensureAnalyzed(String path) {
+    final flying = _analysisInFlight[path];
+    if (flying != null) return flying;
+    if (cachedAnalysis(path)?.peakDb != null) return Future<void>.value();
+    final task = _analyzeTail = _analyzeTail.then((_) async {
       try {
-        final stat = await lockFile.stat();
-        if (DateTime.now().difference(stat.modified).inMinutes > 5) {
-          await lockFile.delete();
-          continue;
-        }
+        await _loadAnalysis();
+        if (cachedAnalysis(path)?.peakDb != null) return;
+        final r = await _measureFull(path);
+        if (r == null) return;
+        final cache = await _loadAnalysis();
+        final st = File(path).statSync();
+        cache[path] = {
+          's': st.size,
+          'm': st.modified.millisecondsSinceEpoch,
+          'i': r.integratedLufs,
+          'p': r.peakDb,
+        };
+        _analysisDirty = true;
+        _scheduleAnalysisSave();
       } catch (_) {}
-      await Future.delayed(retryDelay);
-    }
+    });
+    _analysisInFlight[path] = task;
+    task.whenComplete(() => _analysisInFlight.remove(path));
+    return task;
+  }
 
+  void _scheduleAnalysisSave() {
+    _analysisSaveTimer?.cancel();
+    _analysisSaveTimer = Timer(const Duration(seconds: 2), () {
+      saveAnalysisCache();
+    });
+  }
+
+  Future<void> saveAnalysisCache() async {
+    if (!_analysisDirty) return;
+    _analysisDirty = false;
     try {
-      final file = File(absPath);
-      if (!await file.exists()) return;
+      final cache = await _loadAnalysis();
+      cache.removeWhere((k, v) => !File(k).existsSync());
+      await File(_analysisCacheFile).parent.create(recursive: true);
+      final tmp = File('$_analysisCacheFile.tmp');
+      await tmp.writeAsString(jsonEncode(cache));
+      await tmp.rename(_analysisCacheFile);
+    } catch (_) {}
+  }
 
-      // Skip 0-byte files (corrupt/failed output) instead of failing every run.
-      try {
-        if (await file.length() == 0) {
-          onLog('  ⚠️ 跳過 0-byte 空檔（未計入快取，需重新轉檔）: $absPath');
-          return;
-        }
-      } catch (_) {}
-
-      final base = absPath.substring(0, absPath.lastIndexOf('.'));
-      final tmp = '${base}_tmp.mp3';
-      final name = absPath.split(Platform.pathSeparator).last;
-
-      // ★ 先量再決定要不要重編：已在目標 ±1 dB 內就跳過（不重新編碼）。
-      //   實測 686 檔裡多數已在目標附近，這一步省掉大部分 ffmpeg 重編。
-      final measured = await _processSemaphore.run(
-          () => _measureLufs(ffmpeg, absPath));
-      if (measured != null && (measured - target).abs() <= 1.0) {
-        cache[absPath] = target;
-        onLog('  ⏭️ $name  (${measured.toStringAsFixed(1)} LUFS 已達標，跳過重編)');
-        return;
-      }
-
-      try {
-        await _processSemaphore.run(() async {
-          final proc = await Process.start(ffmpeg, [
-            '-y', '-i', absPath,
-            '-vn',
-            '-af', 'loudnorm=I=$target:TP=-1:LRA=7',
-            '-c:a', 'libmp3lame', '-q:a', '2', tmp,
-          ]);
-
-          final result = await _runWithCancel(proc, isCancelled);
-          if (result == null) return; // cancelled
-
-          if (result.exitCode != 0 || !await File(tmp).exists()) {
-            onLog('  ❌ $name normalize 失敗');
-            return;
-          }
-
-          // Parse input LUFS from stderr: "Input Integrated:    -15.2 LUFS"
-          double inputLufs = target;
-          final stderr = result.stderr as String? ?? '';
-          final inputMatch = RegExp(r'Input Integrated:\s+([-\d.]+)').firstMatch(stderr);
-          if (inputMatch != null) {
-            inputLufs = double.tryParse(inputMatch.group(1)!) ?? target;
-          }
-
-          await File(tmp).rename(absPath);
-          cache[absPath] = target;
-
-          if ((inputLufs - target).abs() > 0.1) {
-            onLog('  ✅ $name  (${inputLufs.toStringAsFixed(1)} → $target)');
-          }
-        });
-      } catch (ex) {
-        onLog('  ⚠️ $name: $ex');
-      } finally {
-        // Release the file lock
-        try {
-          await lockFile.delete();
-        } catch (_) {}
-      }
-    } catch (ex) {
-      onLog('  ⚠️ $absPath: $ex');
-      // Release the file lock
-      try {
-        await lockFile.delete();
-      } catch (_) {}
+  /// 一次量測 integrated LUFS + true peak（loudnorm JSON 第一遍，不重編）。
+  Future<LoudnessAnalysis?> _measureFull(String path) async {
+    try {
+      final ffmpeg = await _resolveFfmpeg();
+      final proc = await Process.start(ffmpeg, [
+        '-hide_banner',
+        '-nostats',
+        '-i',
+        path,
+        '-af',
+        'loudnorm=print_format=json',
+        '-f',
+        'null',
+        '-',
+      ]);
+      final result = await _runWithCancel(proc, null,
+          timeout: const Duration(minutes: 2));
+      if (result == null || result.exitCode != 0) return null;
+      final stderr = result.stderr as String? ?? '';
+      final start = stderr.lastIndexOf('{');
+      if (start < 0) return null;
+      final data = jsonDecode(stderr.substring(start)) as Map<String, dynamic>;
+      final i = (data['input_i'] as num?)?.toDouble();
+      if (i == null || !i.isFinite) return null;
+      return LoudnessAnalysis(i, (data['input_tp'] as num?)?.toDouble());
+    } catch (_) {
+      return null;
     }
   }
+
+  static double? targetLufsForMode(String mode) => switch (mode) {
+        'off' => null,
+        'quiet' => -23.0,
+        'loud' => -11.0,
+        _ => -14.0,
+      };
+
+  /// 增益（dB）：cut 不受 peak 限制；boost 不超過 -1 dBFS peak 天花板。
+  static double normalizationGainDb(
+      double? integratedLufs, double? peakDb, double targetLufs) {
+    if (integratedLufs == null || !integratedLufs.isFinite) return 0;
+    final wanted = (targetLufs - integratedLufs).clamp(-24.0, 12.0).toDouble();
+    if (wanted <= 0) return wanted;
+    final headroom =
+        (peakDb != null && peakDb.isFinite) ? (-1.0 - peakDb) : 0.0;
+    final h = headroom < 0 ? 0.0 : headroom;
+    return wanted < h ? wanted : h;
+  }
+
+  /// 未量測曲目的 fallback 增益：最近量測中位數（不足 5 筆用 -9 LUFS 補齊），只減不增。
+  static double fallbackGainDb(List<double> recentLufs, double targetLufs) {
+    final finite = recentLufs.where((v) => v.isFinite).toList();
+    final values = finite.length >= 5
+        ? (List<double>.from(finite)..sort())
+        : (List<double>.from(finite)
+          ..addAll(List.filled(5 - finite.length, -9.0))
+          ..sort());
+    final median = values[values.length ~/ 2];
+    return (targetLufs - median).clamp(-24.0, 0.0).toDouble();
+  }
+
+  static double dbToGain(double db) => math.pow(10.0, db / 20.0).toDouble();
 
   /// Run a process while polling for cancellation; returns null if cancelled.
   /// [timeout] 到期時強制結束行程並回 exit code -2（呼叫端既有的失敗檢查會接住）。

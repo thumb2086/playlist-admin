@@ -97,8 +97,12 @@ class MetadataReader {
     try {
       final base = ConfigService.instance.config.basePath;
       if (base.isEmpty) return;
-      final f = File('$base\\metadata_cache.json');
-      if (!await f.exists()) return;
+      var f = File('$base\\data\\metadata_cache.json');
+      if (!await f.exists()) {
+        final old = File('$base\\metadata_cache.json');
+        if (!await old.exists()) return;
+        f = old;
+      }
       final decoded =
           jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       decoded.forEach((k, v) {
@@ -167,9 +171,10 @@ class MetadataReader {
       final base = ConfigService.instance.config.basePath;
       if (base.isEmpty) return;
       _lightCache.removeWhere((k, v) => !File(k).existsSync());
-      final tmp = File('$base\\metadata_cache.json.tmp');
+      await Directory('$base\\data').create(recursive: true);
+      final tmp = File('$base\\data\\metadata_cache.json.tmp');
       await tmp.writeAsString(jsonEncode(_lightCache));
-      await tmp.rename('$base\\metadata_cache.json');
+      await tmp.rename('$base\\data\\metadata_cache.json');
     } catch (_) {}
   }
 

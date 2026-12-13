@@ -243,7 +243,7 @@ class PipelineOrchestrator {
     await musicDir.create(recursive: true);
 
     // Load snapshot_cache.json (built by Step 1 via SnapshotManager).
-    final snapFile = File('${config.basePath}\\snapshot_cache.json');
+    final snapFile = File(SnapshotManager.resolvePath(config.basePath));
     if (!await snapFile.exists()) {
       onLog('找不到 snapshot_cache.json，跳過下載');
       progress(100); return;
@@ -446,7 +446,7 @@ class PipelineOrchestrator {
     }
 
     // Load snapshot (built by Step 1 via SnapshotManager).
-    final snapFile = File('${config.basePath}\\snapshot_cache.json');
+    final snapFile = File(SnapshotManager.resolvePath(config.basePath));
     if (!await snapFile.exists()) {
       onLog('找不到 snapshot_cache.json，跳過 M3U8 產生');
       progress(100); return;

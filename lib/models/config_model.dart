@@ -36,6 +36,8 @@ class AppConfig {
   double volume;
   bool crossfadeEnabled;
   double crossfadeSeconds;
+  /// 統一響度模式（Spotube 式播放增益）：off / quiet(-23) / normal(-14) / loud(-11)
+  String loudnessNormalization;
   bool streamCacheEnabled;
   int streamCacheMaxMb;
   String streamQuality; // low / standard / high — yt-dlp format selector
@@ -82,6 +84,7 @@ class AppConfig {
     this.volume = 0.7,
     this.crossfadeEnabled = false,
     this.crossfadeSeconds = 3.0,
+    this.loudnessNormalization = 'normal',
     this.streamCacheEnabled = true,
     this.streamCacheMaxMb = 2048,
     this.streamQuality = 'standard',
@@ -109,21 +112,44 @@ class AppConfig {
   List<PlaylistConfig> get playlists =>
       urlNames.entries.map((e) => PlaylistConfig(url: e.key, name: e.value)).toList();
 
-  /// Music library root — the single directory for all audio files.
+  /// 新結構資料根（快取/日誌/匯出集中放 data/）。
+  String get dataPath => '$basePath${Platform.pathSeparator}data';
+
+  /// Music library root — 新結構 library/tracks 優先，舊 music/native 相容。
   String get musicPath {
-    final p = '$basePath${Platform.pathSeparator}music';
+    final sep = Platform.pathSeparator;
+    final nw = '$basePath${sep}library${sep}tracks';
+    if (Directory(nw).existsSync()) return nw;
+    final p = '$basePath${sep}music';
     if (Directory(p).existsSync()) return p;
-    final legacy = '$basePath${Platform.pathSeparator}native';
+    final legacy = '$basePath${sep}native';
     if (Directory(legacy).existsSync()) return legacy;
-    return basePath;
+    return nw;
   }
 
   /// Legacy alias — same as musicPath.
   String get libraryPath => musicPath;
 
-  String get playlistsPath => '$basePath${Platform.pathSeparator}playlists';
-  String get exportPath => '$basePath${Platform.pathSeparator}exports';
-  String get lyricsPath => '$basePath${Platform.pathSeparator}$lyricsFolderName';
+  String get playlistsPath {
+    final sep = Platform.pathSeparator;
+    final nw = '$basePath${sep}library${sep}playlists';
+    if (Directory(nw).existsSync()) return nw;
+    return '$basePath${sep}playlists';
+  }
+
+  String get exportPath {
+    final sep = Platform.pathSeparator;
+    final nw = '$basePath${sep}data${sep}exports';
+    if (Directory(nw).existsSync()) return nw;
+    return '$basePath${sep}exports';
+  }
+
+  String get lyricsPath {
+    final sep = Platform.pathSeparator;
+    final nw = '$basePath${sep}data${sep}lyrics';
+    if (Directory(nw).existsSync()) return nw;
+    return '$basePath${sep}$lyricsFolderName';
+  }
   String get cachePath => '$basePath${Platform.pathSeparator}cache';
   String get spotifyCachePath => '$cachePath${Platform.pathSeparator}spotify';
   String get lufsCachePath => '$cachePath${Platform.pathSeparator}lufs';
@@ -211,6 +237,7 @@ class AppConfig {
         volume: (json['volume'] as num?)?.toDouble() ?? 0.7,
         crossfadeEnabled: json['crossfade_enabled'] as bool? ?? false,
         crossfadeSeconds: (json['crossfade_seconds'] as num?)?.toDouble() ?? 3.0,
+        loudnessNormalization: json['loudness_normalization'] as String? ?? 'normal',
         streamCacheEnabled: json['stream_cache_enabled'] as bool? ?? true,
         streamCacheMaxMb: json['stream_cache_max_mb'] as int? ?? 2048,
         streamQuality: json['stream_quality'] as String? ?? 'standard',
@@ -257,6 +284,7 @@ class AppConfig {
         'volume': volume,
         'crossfade_enabled': crossfadeEnabled,
         'crossfade_seconds': crossfadeSeconds,
+        'loudness_normalization': loudnessNormalization,
         'stream_cache_enabled': streamCacheEnabled,
         'stream_cache_max_mb': streamCacheMaxMb,
         'stream_quality': streamQuality,

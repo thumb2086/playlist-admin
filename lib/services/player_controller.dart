@@ -14,12 +14,14 @@ import '../services/playback_history.dart';
 import '../services/metadata_reader.dart';
 import '../services/youtube_service.dart';
 import '../services/lyrics_service.dart';
+import '../services/lufs_service.dart';
 import '../services/audio_exts.dart';
 import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
 import '../services/log_manager.dart';
 import '../services/podcast_service.dart';
 import '../services/sync_client.dart';
+import '../services/snapshot_manager.dart';
 import '../models/podcast_episode.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
@@ -46,6 +48,7 @@ class PlayerController {
   bool _radioBusy = false;
   List<int> _shuffleOrder = [];
   double _volume = 0.7;
+  double _trackGainLinear = 1.0; // 目前曲目的響度增益（線性，1=不變）
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String _title = '';
@@ -187,6 +190,12 @@ class PlayerController {
     // media_kit 音量刻度是 0~100（mpv），app 內部是 0~1（audioplayers 遷移遺跡）。
     // 不 ×100 的話 UI 顯示100%實際只有1%，再乘系統主音量 = 人耳聽不見的無聲播放。
     _player.setVolume(_volume * 100);
+    // mpv 預設 volume 上限 100：響度 boost 需要 >100%，先把上限拉高（失敗不影響播放）
+    try {
+      unawaited((_player.platform as dynamic)
+          .setProperty('volume-max', '1000'));
+    } catch (_) {}
+    unawaited(LufsService.instance.preloadAnalysis());
     _playerSubs.add(_player.stream.completed.listen((_) async {
       if (jamFollowMode) return;
       if (_jamHostActive) {
@@ -317,6 +326,7 @@ class PlayerController {
     if (_coverPath == null) {
       _loadEmbeddedArtwork(path);
     }
+    await _applyLoudnessFor(path);
     final uri = Uri.file(path).toString();
     await _player.open(Media(uri));
     _pushSmtc();
@@ -342,6 +352,7 @@ class PlayerController {
     _statusText = '';
     _isPlaying = true;
     _notify();
+    await _applyLoudnessFor(null);
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       // 手機沒有 yt-dlp 執行檔，StreamServer 管線播不了：
       // 改走 youtube_explode 直鏈（Spotube 同款，純 Dart）。
@@ -570,6 +581,7 @@ class PlayerController {
       _artist = showName;
       _statusText = ''; // 標題已足夠；舊的「播放: …」會永久佔著狀態列（橘字）
       _notify();
+      await _applyLoudnessFor(null);
       await _player.open(Media(ep['url']!));
       _isPlaying = true;
       _pushSmtc();
@@ -644,6 +656,7 @@ class PlayerController {
       // Cache RSS audio: play URL, cache in background.
       _cacheRssAudio(item);
       _currentIsPodcast = true;
+      await _applyLoudnessFor(null);
       await _player.open(Media(item.audioUrl!));
       _pushSmtc();
       _notify();
@@ -1003,8 +1016,8 @@ class PlayerController {
       final seen = <String>{_radioNorm('$_title - $_artist')};
       // 1. 同歌單其他歌（snapshot 快照，順序保留）。
       try {
-        final snapFile = File(joinPath(
-            ConfigService.instance.config.basePath, 'snapshot_cache.json'));
+        final snapFile = File(SnapshotManager.resolvePath(
+            ConfigService.instance.config.basePath));
         if (await snapFile.exists()) {
           final snap =
               jsonDecode(await snapFile.readAsString()) as Map<String, dynamic>;
@@ -1238,6 +1251,7 @@ class PlayerController {
     _statusText = '';
     _isPlaying = true;
     _notify();
+    await _applyLoudnessFor(null);
     // 手機：房主 URL 最後才試（通常已過期/被擋），先用自己的路。
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       final q = '$_artist $_title'.trim();
@@ -1313,9 +1327,55 @@ class PlayerController {
   bool get autoplay => _autoplay;
   void toggleAutoplay() { _autoplay = !_autoplay; _notify(); }
 
+  Future<void> _applyEffectiveVolume() async {
+    await _player.setVolume(
+        (_volume * _trackGainLinear * 100).clamp(0.0, 1000.0));
+  }
+
+  /// Spotube 式響度增益：換歌瞬間取值（有分析用分析、沒量過用中位數 fallback 且不 boost），
+  /// 背景量測本首+下一首存快取供下次。串流（無本機檔）只套 fallback。
+  Future<void> _applyLoudnessFor(String? localPath) async {
+    final target = LufsService.targetLufsForMode(
+        ConfigService.instance.config.loudnessNormalization);
+    if (target == null) {
+      _trackGainLinear = 1.0;
+      await _applyEffectiveVolume();
+      return;
+    }
+    final cached = localPath == null
+        ? null
+        : LufsService.instance.cachedAnalysis(localPath);
+    final gainDb = cached != null
+        ? LufsService.normalizationGainDb(
+            cached.integratedLufs, cached.peakDb, target)
+        : LufsService.fallbackGainDb(
+            LufsService.instance.recentLufsValues(), target);
+    _trackGainLinear = LufsService.dbToGain(gainDb);
+    await _applyEffectiveVolume();
+    if (localPath != null) {
+      unawaited(LufsService.instance.ensureAnalyzed(localPath));
+      final next = _nextQueuePath();
+      if (next != null) {
+        unawaited(LufsService.instance.ensureAnalyzed(next));
+      }
+    }
+  }
+
+  String? _nextQueuePath() {
+    if (_queue.isEmpty) return null;
+    if (_shuffle && _shuffleOrder.isNotEmpty) {
+      final pos = _shuffleOrder.indexOf(_index);
+      if (pos >= 0 && pos + 1 < _shuffleOrder.length) {
+        return _queue[_shuffleOrder[pos + 1]];
+      }
+      return null;
+    }
+    return (_index + 1 < _queue.length) ? _queue[_index + 1] : null;
+  }
+
   Future<void> setVolume(double v) async {
     _volume = v.clamp(0.0, 1.0);
-    await _player.setVolume(_volume * 100); // media_kit 0~100，見 init()
+    await _applyEffectiveVolume(); // 使用者音量 × 目前曲目響度增益（見 init()）
     ConfigService.instance.config.volume = _volume;
     // 拖拽中每個 tick 都寫 config.json 會把滑桿拖到卡：debounce 500ms。
     _volumeSaveTimer?.cancel();

@@ -6,10 +6,18 @@ class SnapshotManager {
   static const _cacheFile = 'snapshot_cache.json';
 
   static String get _cachePath =>
-      '${ConfigService.instance.config.basePath}\\$_cacheFile';
+      '${ConfigService.instance.config.basePath}\\data\\$_cacheFile';
 
   static File _lockFile() {
-    return File('${ConfigService.instance.config.basePath}\\snapshot_cache.lock');
+    return File('${ConfigService.instance.config.basePath}\\data\\snapshot_cache.lock');
+  }
+
+  /// 解析快取檔位置：新位置 (data/) 優先，否則舊根位置（遷移期相容）。
+  static String resolvePath(String basePath) {
+    final nw = '$basePath\\data\\$_cacheFile';
+    if (File(nw).existsSync()) return nw;
+    final old = '$basePath\\$_cacheFile';
+    return File(old).existsSync() ? old : nw;
   }
 
   static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) async {
@@ -37,7 +45,7 @@ class SnapshotManager {
 
   static Map<String, dynamic> _loadCache() {
     try {
-      final f = File(_cachePath);
+      final f = File(resolvePath(ConfigService.instance.config.basePath));
       if (!f.existsSync()) return {'playlists': <String, dynamic>{}, 'version': '1.0'};
       final data = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
       if (data.containsKey('playlists')) return data;
@@ -49,6 +57,7 @@ class SnapshotManager {
 
   static void _saveCache(Map<String, dynamic> cache) {
     try {
+      File(_cachePath).parent.createSync(recursive: true);
       File(_cachePath).writeAsStringSync(jsonEncode(cache), flush: true);
     } catch (_) {}
   }

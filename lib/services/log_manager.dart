@@ -19,7 +19,8 @@ class LogManager {
   void enable(String basePath, {int maxFiles = 10}) {
     _maxFiles = maxFiles;
     _enabled = true;
-    final logDir = Directory(joinPath(basePath, 'logs'));
+    final logDir =
+        Directory(joinPath(joinPath(basePath, 'data'), 'logs'));
     logDir.createSync(recursive: true);
     final now = DateTime.now();
     final name = 'session_${now.year}${_p2(now.month)}${_p2(now.day)}_'
@@ -53,8 +54,11 @@ class LogManager {
     try {
       final p = _logPath;
       if (p != null && File(p).existsSync()) return p;
-      final dir = Directory(joinPath(
-          ConfigService.instance.config.basePath, 'logs'));
+      final baseP = ConfigService.instance.config.basePath;
+      var dir = Directory(joinPath(joinPath(baseP, 'data'), 'logs'));
+      if (!dir.existsSync()) {
+        dir = Directory(joinPath(baseP, 'logs'));
+      }
       if (!dir.existsSync()) return null;
       final files = dir
           .listSync()

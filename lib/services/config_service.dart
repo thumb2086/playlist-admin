@@ -11,6 +11,7 @@ class ConfigService extends ChangeNotifier {
 
   late AppConfig config;
   String? _configPath;
+  String? _legacyConfigPath; // 載入自舊位置時，存檔遷移後刪除舊檔
 
   String get _appDataDir => AppDataDir.dir;
 
@@ -45,9 +46,16 @@ class ConfigService extends ChangeNotifier {
         final data = jsonDecode(await localFile.readAsString()) as Map<String, dynamic>;
         final basePath = data['base_path'] as String?;
         if (basePath != null && basePath.isNotEmpty) {
-          final mainFile = File(_join(basePath, 'config.json'));
-          if (await mainFile.exists()) {
-            _configPath = mainFile.path;
+          // 新結構：data/config.json 優先；舊位置 config.json 相容讀取，存檔時遷移。
+          final newFile = File(_join(_join(basePath, 'data'), 'config.json'));
+          final oldFile = File(_join(basePath, 'config.json'));
+          final File? mainFile = await newFile.exists()
+              ? newFile
+              : (await oldFile.exists() ? oldFile : null);
+          if (mainFile != null) {
+            _configPath = newFile.path;
+            _legacyConfigPath =
+                mainFile.path == newFile.path ? null : mainFile.path;
             config = AppConfig.fromJson(jsonDecode(await mainFile.readAsString()) as Map<String, dynamic>);
             config.basePath = basePath;
             return;
@@ -80,7 +88,7 @@ class ConfigService extends ChangeNotifier {
       savePath = _configPath!;
     } else if (basePath.isNotEmpty) {
       await Directory(basePath).create(recursive: true);
-      savePath = _join(basePath, 'config.json');
+      savePath = _join(_join(basePath, 'data'), 'config.json');
       _configPath = savePath;
 
       final pointerDir = Directory(_appDataDir);
@@ -105,8 +113,16 @@ class ConfigService extends ChangeNotifier {
       try { await lockFile.delete(); } catch (_) {}
     }
     try {
+      await File(savePath).parent.create(recursive: true);
       await lockFile.writeAsString('');
       await File(savePath).writeAsString(jsonEncode(json));
+      final legacy = _legacyConfigPath;
+      if (legacy != null && legacy != savePath) {
+        try {
+          await File(legacy).delete();
+        } catch (_) {}
+        _legacyConfigPath = null;
+      }
     } finally {
       try { await lockFile.delete(); } catch (_) {}
     }

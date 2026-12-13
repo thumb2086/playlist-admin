@@ -161,6 +161,18 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
             onChanged: (v) { c.streamQuality = v; _saveQuiet(); setState(() {}); },
           ),
+          const SizedBox(height: 4),
+          const _DropdownLabel('統一響度（播放時套增益，不改檔案）'),
+          _Dropdown(
+            value: c.loudnessNormalization,
+            items: const [
+              DropdownMenuItem(value: 'off', child: Text('關閉')),
+              DropdownMenuItem(value: 'quiet', child: Text('安靜（-23 LUFS）')),
+              DropdownMenuItem(value: 'normal', child: Text('標準（-14 LUFS）')),
+              DropdownMenuItem(value: 'loud', child: Text('響亮（-11 LUFS）')),
+            ],
+            onChanged: (v) { c.loudnessNormalization = v; _saveQuiet(); setState(() {}); },
+          ),
           SizedBox(height: 4),
           _UpdateCheckRow(),
           SizedBox(height: 4),
