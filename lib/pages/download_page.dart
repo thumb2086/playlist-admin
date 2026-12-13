@@ -9,7 +9,6 @@ import '../models/podcast_episode.dart';
 import '../models/podcast_search_result.dart';
 import '../widgets/dark_theme.dart';
 import 'pipeline_page.dart';
-import 'spotube_page.dart';
 
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key});
@@ -51,7 +50,6 @@ class _DownloadPageState extends State<DownloadPage> {
               children: [
                 _tabButton(0, Icons.podcasts, t('download.tab_podcast')),
                 _tabButton(1, Icons.music_note, t('download.tab_song')),
-                _tabButton(2, Icons.download, '批量下載'),
               ],
             ),
           ),
@@ -62,7 +60,6 @@ class _DownloadPageState extends State<DownloadPage> {
               children: const [
                 _PodcastTab(),
                 _SongDownloadTab(),
-                SpotubePage(),
               ],
             ),
           ),

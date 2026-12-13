@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app.dart';
 import '../pages/lyrics_page.dart';
-import '../services/config_service.dart';
 import '../services/player_controller.dart';
 import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
@@ -343,20 +342,6 @@ class _PlayerBarState extends State<PlayerBar> {
               color: _ctrl.sleepEndsAt != null ? Colors.orange : AppColors.textMuted),
           onPressed: canPlay ? () => _showSleepMenu(context) : null,
           tooltip: _ctrl.sleepEndsAt != null ? '睡眠定時器 (${_ctrl.sleepRemainingText})' : '睡眠定時器',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 28),
-        ),
-        // --- Crossfade toggle ---
-        IconButton(
-          icon: Icon(Icons.linear_scale_rounded, size: 18,
-              color: ConfigService.instance.config.crossfadeEnabled ? AppColors.accent : AppColors.textMuted),
-          onPressed: () {
-            final c = ConfigService.instance.config;
-            c.crossfadeEnabled = !c.crossfadeEnabled;
-            ConfigService.instance.save();
-            setState(() {});
-          },
-          tooltip: ConfigService.instance.config.crossfadeEnabled ? 'Crossfade 開' : 'Crossfade 關',
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 28),
         ),

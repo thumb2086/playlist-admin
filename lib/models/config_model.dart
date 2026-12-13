@@ -34,8 +34,6 @@ class AppConfig {
   bool discordPresenceEnabled;
   String discordApplicationId;
   double volume;
-  bool crossfadeEnabled;
-  double crossfadeSeconds;
   /// 統一響度模式（Spotube 式播放增益）：off / quiet(-23) / normal(-14) / loud(-11)
   String loudnessNormalization;
   bool streamCacheEnabled;
@@ -82,8 +80,6 @@ class AppConfig {
     this.discordPresenceEnabled = true,
     this.discordApplicationId = defaultDiscordAppId,
     this.volume = 0.7,
-    this.crossfadeEnabled = false,
-    this.crossfadeSeconds = 3.0,
     this.loudnessNormalization = 'normal',
     this.streamCacheEnabled = true,
     this.streamCacheMaxMb = 2048,
@@ -235,8 +231,6 @@ class AppConfig {
             ? json['discord_application_id'] as String
             : defaultDiscordAppId,
         volume: (json['volume'] as num?)?.toDouble() ?? 0.7,
-        crossfadeEnabled: json['crossfade_enabled'] as bool? ?? false,
-        crossfadeSeconds: (json['crossfade_seconds'] as num?)?.toDouble() ?? 3.0,
         loudnessNormalization: json['loudness_normalization'] as String? ?? 'normal',
         streamCacheEnabled: json['stream_cache_enabled'] as bool? ?? true,
         streamCacheMaxMb: json['stream_cache_max_mb'] as int? ?? 2048,
@@ -282,8 +276,6 @@ class AppConfig {
         'discord_presence_enabled': discordPresenceEnabled,
         'discord_application_id': discordApplicationId,
         'volume': volume,
-        'crossfade_enabled': crossfadeEnabled,
-        'crossfade_seconds': crossfadeSeconds,
         'loudness_normalization': loudnessNormalization,
         'stream_cache_enabled': streamCacheEnabled,
         'stream_cache_max_mb': streamCacheMaxMb,
