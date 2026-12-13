@@ -2,23 +2,18 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../app.dart';
-import '../services/config_service.dart';
-import '../services/i18n.dart';
-import '../services/playlist_parser.dart';
-import '../services/usb_exporter.dart';
-import '../services/fs_paths.dart';
-import '../models/playlist.dart';
-import 'playlist_detail_page.dart';
-import '../features/spotify_library/spotify_library_screen.dart';
-import 'sync_page.dart';
-import '../services/history_recorder.dart';
-import '../services/chinese_converter.dart';
-import '../services/library_organizer.dart';
-import '../widgets/dark_theme.dart';
-import '../services/spotify_gql_client.dart';
-import '../services/spotify_session.dart';
-import '../services/sync_client.dart';
+import '../../app.dart';
+import '../../services/config_service.dart';
+import '../../services/i18n.dart';
+import '../../services/playlist_parser.dart';
+import '../../models/playlist.dart';
+import '../../pages/playlist_detail_page.dart';
+import '../spotify_library/spotify_library_screen.dart';
+import '../../pages/sync_page.dart';
+import '../../services/library_organizer.dart';
+import '../../widgets/dark_theme.dart';
+import 'library_viewmodel.dart';
+import '../../services/sync_client.dart';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key});
@@ -27,24 +22,15 @@ class LibraryPage extends StatefulWidget {
 }
 
 class LibraryPageState extends State<LibraryPage> {
-  bool _exporting = false;
-  bool _organizing = false;
   final _urlCtrl = TextEditingController();
-  Map<String, _PlStats> _stats = {};
-  List<PlaylistConfig> _playlists = [];
-  String _sourceFilter = 'all'; // all / spotify / local
-  bool _loading = false;
-  int _refreshVersion = 0;
-  Timer? _refreshDebounce;
-  final Map<String, String> _covers = {};
-  final Set<String> _coverLoading = {};
+  late final LibraryViewModel _vm;
 
   @override
   void dispose() {
-    _refreshDebounce?.cancel();
     I18N.instance.removeListener(_onI18n);
+    _vm.removeListener(_onVm);
+    _vm.dispose();
     _urlCtrl.dispose();
-    ConfigService.instance.removeListener(_onConfigChanged);
     super.dispose();
   }
 
@@ -54,271 +40,31 @@ class LibraryPageState extends State<LibraryPage> {
   void initState() {
     super.initState();
     I18N.instance.addListener(_onI18n);
-    ConfigService.instance.addListener(_onConfigChanged);
-    _refresh();
+    _vm = LibraryViewModel();
+    _vm.addListener(_onVm);
   }
 
-  void _onConfigChanged() {
-    // 每次存檔都全量掃描太傷：debounce 500ms 合併。
-    _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(const Duration(milliseconds: 500), () {
-      if (mounted) _refresh();
-    });
-  }
-
-  Future<void> _refresh({bool cleanOrphans = false}) async {
-    final version = ++_refreshVersion;
-    setState(() => _loading = true);
-    final cfg = ConfigService.instance.config;
-    final plDir = Directory(cfg.playlistsPath);
-    final libDir = Directory(cfg.libraryPath);
-    final stats = <String, _PlStats>{};
-
-    // Build a set of all audio file stems from the library (recursive)
-    // Only match MP3 & FLAC in playlists; M4A stays as source only
-    final libStems = <String>{};
-    if (await libDir.exists()) {
-      await for (final f in libDir.list(recursive: true, followLinks: false)) {
-        if (f is File) {
-          final low = f.path.toLowerCase();
-          if (low.endsWith('.mp3') || low.endsWith('.flac')) {
-            libStems.add(File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
-          }
-        }
-      }
-    }
-
-    // Also scan mp3/m4a/flac subdirectories of basePath if libraryPath doesn't contain them
-    final baseDir = Directory(cfg.basePath);
-    if (baseDir.path.toLowerCase() != libDir.path.toLowerCase() && await baseDir.exists()) {
-      for (final sub in ['mp3', 'm4a', 'flac']) {
-        final subDir = Directory(joinPath(cfg.basePath, sub));
-        if (await subDir.exists()) {
-          await for (final f in subDir.list(recursive: true, followLinks: false)) {
-            if (f is File) {
-              final low = f.path.toLowerCase();
-              if (low.endsWith('.mp3') || low.endsWith('.flac')) {
-                libStems.add(File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
-              }
-            }
-          }
-        }
-      }
-    }
-
-    final knownNames = cfg.urlNames.values.map((n) => n.toLowerCase()).toSet();
-    if (await plDir.exists()) {
-      final toDelete = <String>[];
-      await for (final e in plDir.list()) {
-        if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
-          try {
-            final baseName = File(e.path).uri.pathSegments.last;
-            if (PlaylistParser.isInternalPlaylist(baseName)) continue;
-            final nameNoExt = baseName.replaceAll('.m3u8', '').toLowerCase();
-
-            // Orphan deletion only on explicit manual refresh
-            if (cleanOrphans && !knownNames.contains(nameNoExt)) {
-              toDelete.add(e.path);
-              continue;
-            }
-
-            final stat = await e.stat();
-            if (stat.size == 0) continue;
-
-            final lines = await e.readAsLines();
-            int total = 0, matched = 0;
-            for (final line in lines) {
-              if (!line.startsWith('#') && line.trim().isNotEmpty) {
-                total++;
-                // 歌單路徑是 URI-encoded（Echo 相容），先解碼再比對
-                var raw = line;
-                try { raw = Uri.decodeComponent(raw); } catch (_) {}
-                final sep = raw.contains('\\') || raw.contains('/');
-                final name = sep ? raw.split(RegExp(r'[\\/]')).last : raw;
-                final stem = name.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase();
-                if (libStems.contains(stem)) { matched++; continue; }
-                if (stem.contains(' - ')) {
-                  final parts = stem.split(' - ');
-                  if (parts.length >= 2) {
-                    final reversed = '${parts[1]} - ${parts[0]}';
-                    if (libStems.contains(reversed)) { matched++; continue; }
-                    final titlePart = parts[0].trim();
-                    if (titlePart.length >= 2 &&
-                        libStems.any((s) => s.startsWith(titlePart) || s.contains(' $titlePart '))) {
-                      matched++; continue;
-                    }
-                  }
-                }
-              }
-            }
-            stats[baseName.replaceAll('.m3u8', '')] = _PlStats(total, matched);
-          } catch (e) {
-            debugPrint('[LibraryPage] 處理檔案失敗: $e');
-          }
-        }
-      }
-      for (final path in toDelete) {
-        try { await File(path).delete(); } catch (e) {
-          debugPrint('[LibraryPage] 刪除 $path 失敗: $e');
-        }
-      }
-    }
-    if (version != _refreshVersion) return;
-    // 合併 Spotify 訂閱（remote）與本機 m3u8（local-only），加來源標記
-    // 簡繁正規化後比對：舊管線曾寫出簡體檔名的同名歌單，會與遠端歌單重複顯示
-    if (!ChineseConverter.instance.isLoaded) {
-      try { await ChineseConverter.instance.load(); } catch (_) {}
-    }
-    if (version != _refreshVersion) return;
-    String normKey(String s) {
-      var t = s.trim().toLowerCase();
-      if (ChineseConverter.instance.isLoaded) {
-        t = ChineseConverter.instance.toTraditional(t);
-      }
-      return t;
-    }
-    final remoteNames = cfg.urlNames.values.map(normKey).toSet();
-    final combined = <PlaylistConfig>[];
-    final seenKeys = <String>{};
-    for (final e in cfg.urlNames.entries) {
-      if (!seenKeys.add(normKey(e.value))) continue;
-      combined.add(PlaylistConfig(url: e.key, name: e.value));
-    }
-    final localNames = <String>[];
-    final seenLocal = <String>{};
-    if (await plDir.exists()) {
-      await for (final e in plDir.list()) {
-        if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
-          final base = File(e.path).uri.pathSegments.last.replaceAll('.m3u8', '');
-          if (PlaylistParser.isInternalPlaylist(base + '.m3u8')) continue;
-          if (!remoteNames.contains(normKey(base)) && seenLocal.add(normKey(base))) localNames.add(base);
-        }
-      }
-    }
-    for (final n in localNames) combined.add(PlaylistConfig(url: '', name: n));
-
-    if (mounted) setState(() { _stats = stats; _playlists = combined; _loading = false; });
-    unawaited(_loadCovers(combined));
-    HistoryRecorder.record().ignore();
-  }
-
-  /// 歌單真封面（Spotify URL -> parsePlaylistCover），只抓還沒有的，
-  /// 已在載入中的跳過；沒登入/失敗維持卡片漸層佔位。
-  Future<void> _loadCovers(List<PlaylistConfig> list) async {
-    if (!SpotifySession.instance.isLoggedIn) return;
-    final gql = SpotifyGqlClient();
-    final targets = list
-        .where((p) =>
-            p.url.isNotEmpty &&
-            !_covers.containsKey(p.url) &&
-            !_coverLoading.contains(p.url))
-        .toList();
-    if (targets.isEmpty) return;
-    await Future.wait(targets.map((p) async {
-      _coverLoading.add(p.url);
-      final id =
-          RegExp(r'playlist[/:]([A-Za-z0-9]+)').firstMatch(p.url)?.group(1);
-      if (id == null || id.isEmpty) {
-        _coverLoading.remove(p.url);
-        return;
-      }
-      try {
-        final data = await gql.fetchPlaylist(id, offset: 0, limit: 1);
-        final pc = SpotifyTrackItem.parsePlaylistCover(data);
-        if (pc != null && pc.isNotEmpty && mounted) {
-          setState(() => _covers[p.url] = pc);
-        }
-      } catch (_) {
-      } finally {
-        _coverLoading.remove(p.url);
-      }
-    }));
+  void _onVm() {
+    if (mounted) setState(() {});
   }
 
   void _addUrl() {
-    final url = _urlCtrl.text.trim();
-    if (url.isEmpty) return;
-    final cfg = ConfigService.instance.config;
-    final id = url.split('/').last.split('?').first;
-    cfg.urlNames[url] = id.substring(0, id.length.clamp(0, 12)).replaceAll(RegExp(r'[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]'), '').trim();
-    ConfigService.instance.save();
-    _urlCtrl.clear();
-    setState(() {});
+    if (_vm.addUrl(_urlCtrl.text)) _urlCtrl.clear();
   }
 
-  /// 歌單整理：歌單外歌曲 → 未分類\（歌單原位，m3u8 路徑不變）。
   Future<void> _organize() async {
-    if (_organizing) return;
-    // 手機通常沒有 m3u8（同步只拉音樂檔）：一點整理全庫搬進未分類，擋下。
-    try {
-      final plDir = Directory(ConfigService.instance.config.playlistsPath);
-      var hasM3u8 = false;
-      if (await plDir.exists()) {
-        await for (final e in plDir.list(followLinks: false)) {
-          if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
-            hasM3u8 = true;
-            break;
-          }
-        }
-      }
-      if (!hasM3u8) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('沒有本機歌單（m3u8），整理會把全部歌曲搬走，已拒絕'),
-              duration: Duration(seconds: 3)));
-        }
-        return;
-      }
-    } catch (_) {}
-    setState(() => _organizing = true);
-    try {
-      final r = await LibraryOrganizer.organize(log: (m) => debugPrint(m));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                '整理完成：歌單保留 ${r.kept} 首、移入${LibraryOrganizer.unsortedDirName} ${r.moved} 首'),
-            duration: const Duration(seconds: 3)));
-        await _refresh();
-      }
-    } finally {
-      if (mounted) setState(() => _organizing = false);
+    final msg = await _vm.organize();
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
     }
   }
 
   Future<void> _export() async {
-    if (_exporting) return;
-    final plDir = Directory(ConfigService.instance.config.playlistsPath);
-    if (!await plDir.exists()) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('播放清單資料夾不存在')));
-      }
-      return;
-    }
-
-    final files = <String>[];
-    await for (final e in plDir.list()) {
-      if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
-        files.add(e.path);
-      }
-    }
-
-    if (files.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('沒有可匯出的播放清單')));
-      }
-      return;
-    }
-
-    setState(() => _exporting = true);
-    final exporter = UsbExporter(log: (msg) => debugPrint(msg));
-    final result = await exporter.exportPlaylists(files);
-    setState(() => _exporting = false);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('匯出完成: ${result.copied}/${result.total} 首 → ${result.targetPath}'),
-        duration: const Duration(seconds: 3),
-      ));
+    final msg = await _vm.exportPlaylists();
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
     }
   }
 
@@ -338,16 +84,16 @@ class LibraryPageState extends State<LibraryPage> {
     // _items 只在 initState 讀一次，不清掉會顯示上一張歌單的歌（切換歌單歌不變）。
     MainShell.dismissDetail();
     MainShell.showDetail(PlaylistDetailPage(
-        title: name, spotifyUrl: url, items: items, coverUrl: url != null ? _covers[url] : null));
+        title: name, spotifyUrl: url, items: items, coverUrl: url != null ? _vm.coverOf(url) : null));
   }
 
   @override
   Widget build(BuildContext context) {
     final isMobile =
         !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-    final playlists = _playlists.where((p) {
-      if (_sourceFilter == 'spotify') return p.url.isNotEmpty;
-      if (_sourceFilter == 'local') return p.url.isEmpty;
+    final playlists = _vm.playlists.where((p) {
+      if (_vm.sourceFilter == 'spotify') return p.url.isNotEmpty;
+      if (_vm.sourceFilter == 'local') return p.url.isEmpty;
       return true;
     }).toList();
     return Padding(
@@ -393,8 +139,8 @@ class LibraryPageState extends State<LibraryPage> {
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  onPressed: () => _refresh(cleanOrphans: true),
-                  icon: _loading
+                  onPressed: () => _vm.refresh(cleanOrphans: true),
+                  icon: _vm.loading
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.refresh_rounded),
                   tooltip: t('library.refresh'),
@@ -403,8 +149,8 @@ class LibraryPageState extends State<LibraryPage> {
                 const SizedBox(width: 4),
                 const SizedBox(width: 4),
                 if (!isMobile) IconButton(
-                  onPressed: _organizing ? null : _organize,
-                  icon: _organizing
+                  onPressed: _vm.organizing ? null : _organize,
+                  icon: _vm.organizing
                       ? const SizedBox(
                           width: 18, height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2))
@@ -444,8 +190,8 @@ class LibraryPageState extends State<LibraryPage> {
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
                     label: Text(f.$2, style: const TextStyle(fontSize: 12)),
-                    selected: _sourceFilter == f.$1,
-                    onSelected: (_) => setState(() => _sourceFilter = f.$1),
+                    selected: _vm.sourceFilter == f.$1,
+                    onSelected: (_) => _vm.setSourceFilter(f.$1),
                   ),
                 ),
             ]),
@@ -470,7 +216,7 @@ class LibraryPageState extends State<LibraryPage> {
                     ),
                   )
                 : RefreshIndicator(
-                    onRefresh: () => _refresh(cleanOrphans: true),
+                    onRefresh: () => _vm.refresh(cleanOrphans: true),
                     child: GridView.builder(
                       padding: const EdgeInsets.only(bottom: 24),
                       gridDelegate: isMobile
@@ -490,14 +236,10 @@ class LibraryPageState extends State<LibraryPage> {
                       itemBuilder: (ctx, i) => _PlaylistCard(
                         playlist: playlists[i],
                         isMobile: isMobile,
-                        coverUrl: _covers[playlists[i].url],
-                        stats: _stats[playlists[i].name],
+                        coverUrl: _vm.coverOf(playlists[i].url),
+                        stats: _vm.stats[playlists[i].name],
                         onTap: () => _openPlaylist(playlists[i].name),
-                        onRemove: () {
-                          ConfigService.instance.config.urlNames.remove(playlists[i].url);
-                          ConfigService.instance.save();
-                          setState(() {});
-                        },
+                        onRemove: () => _vm.removePlaylist(playlists[i].url),
                       ),
                     ),
                   ),
@@ -510,7 +252,7 @@ class LibraryPageState extends State<LibraryPage> {
   Widget _buildStatsBar(List<PlaylistConfig> playlists) {
     int totalTracks = 0, totalMatched = 0;
     for (final p in playlists) {
-      final s = _stats[p.name];
+      final s = _vm.stats[p.name];
       if (s != null) { totalTracks += s.total; totalMatched += s.matched; }
     }
     return Container(
@@ -552,10 +294,8 @@ class _Chip extends StatelessWidget {
   ]);
 }
 
-class _PlStats { final int total; final int matched; _PlStats(this.total, this.matched); }
-
 class _PlaylistCard extends StatelessWidget {
-  final PlaylistConfig playlist; final _PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap; final String? coverUrl; final bool isMobile;
+  final PlaylistConfig playlist; final PlStats? stats; final VoidCallback onRemove; final VoidCallback onTap; final String? coverUrl; final bool isMobile;
   const _PlaylistCard({required this.playlist, this.stats, this.coverUrl, required this.onRemove, required this.onTap, this.isMobile = false});
 
   @override

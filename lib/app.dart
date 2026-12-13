@@ -8,7 +8,7 @@ import 'widgets/dark_theme.dart';
 import 'features/home/home_screen.dart';
 import 'pages/search_page.dart';
 import 'features/jam/jam_screen.dart';
-import 'pages/library_page.dart';
+import 'features/library/library_screen.dart';
 import 'pages/pipeline_page.dart';
 import 'features/stats/stats_screen.dart';
 import 'features/settings/settings_screen.dart';

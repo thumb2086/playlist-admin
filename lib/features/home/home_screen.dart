@@ -12,7 +12,7 @@ import '../../widgets/dark_theme.dart';
 import '../../widgets/spotify_login_dialog.dart';
 import 'home_viewmodel.dart';
 import '../../pages/playlist_detail_page.dart';
-import '../../pages/library_page.dart';
+import '../../features/library/library_screen.dart';
 
 /// Spotify-style home: greeting + sections (Made For You, Daily Mixes…),
 /// new releases and browse categories — all via the native Spotify GQL API.
