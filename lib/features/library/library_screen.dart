@@ -7,7 +7,7 @@ import '../../services/config_service.dart';
 import '../../services/i18n.dart';
 import '../../services/playlist_parser.dart';
 import '../../models/playlist.dart';
-import '../../pages/playlist_detail_page.dart';
+import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../spotify_library/spotify_library_screen.dart';
 import '../../pages/sync_page.dart';
 import '../../services/library_organizer.dart';

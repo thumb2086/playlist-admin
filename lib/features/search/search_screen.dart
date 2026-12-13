@@ -9,7 +9,7 @@ import '../../app.dart';
 import '../../services/player_controller.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/sync_client.dart';
-import '../../pages/playlist_detail_page.dart';
+import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/spotify_login_dialog.dart';
 import 'search_viewmodel.dart';

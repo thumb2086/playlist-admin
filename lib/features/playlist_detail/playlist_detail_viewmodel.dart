@@ -1,73 +1,37 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import '../models/playlist_item.dart';
-import '../services/player_controller.dart';
-import '../services/config_service.dart';
-import '../services/favorites_service.dart';
-import '../services/youtube_service.dart';
-import '../services/spotify_gql_client.dart';
-import '../services/spotify_session.dart';
-import '../services/cover_cache.dart';
-import '../widgets/dark_theme.dart';
-import '../services/podcast_service.dart';
-import '../services/artwork_embedder.dart';
-import '../services/audio_exts.dart';
-import '../services/fs_paths.dart';
-import '../services/sync_client.dart';
+import 'package:flutter/widgets.dart';
+import '../../models/playlist_item.dart';
+import '../../services/artwork_embedder.dart';
+import '../../services/audio_exts.dart';
+import '../../services/config_service.dart';
+import '../../services/cover_cache.dart';
+import '../../services/favorites_service.dart';
+import '../../services/fs_paths.dart';
+import '../../services/player_controller.dart';
+import '../../services/podcast_service.dart';
+import '../../services/spotify_gql_client.dart';
+import '../../services/spotify_session.dart';
+import '../../services/youtube_service.dart';
 
-/// Unified detail page for music playlists AND podcast shows.
-/// Supports per-track download with checkmarks for already-downloaded items.
-class PlaylistDetailPage extends StatefulWidget {
-  final String title;
-  final String? subtitle;
-  final String? coverUrl;
-  final List<PlaylistItem> items;
-  final bool isPodcast;
-  final String? spotifyUrl;
-  /// Podcast 節目的 RSS feed — 提供時 header 顯示「訂閱」鈕（未訂閱可就地訂閱）。
-  final String? subscribeUrl;
-
-  const PlaylistDetailPage({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.coverUrl,
-    required this.items,
-    this.isPodcast = false,
-    this.spotifyUrl,
-    this.subscribeUrl,
-  });
-
-  @override
-  State<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
-}
-
-class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
-  /// Track indices currently being downloaded.
-  final Set<int> _downloading = {};
-  /// Track indices that have been downloaded in this session.
-  final Set<int> _downloaded = {};
-  /// Download progress per track (0.0 - 1.0).
-  final Map<int, double> _progress = {};
-  /// Which tracks are already on disk (filled async after first frame).
-  Set<int> _localTracks = {};
-  // index -> 對應的本機檔 stem（單曲封面檔名與它對齊用）。
-  Map<int, String> _localStems = {};
-  Set<String> _favorites = {};
-  bool _subscribed = false;
-  // 封面/時長補齊用的可變副本（widget.items 是 final，enrichment 只加
-  // coverUrl/durationMs/album，name/artist/audioQuery 絕不動 → 播放匹配不受影響）。
-  late List<PlaylistItem> _items;
-  String? _headerCover;
-  int _coverGen = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _items = List.of(widget.items);
+/// 歌單詳情頁狀態（Phase 4）：曲目副本與封面補齊（世代守衛）、本機掃描比對、
+/// 收藏、訂閱、逐曲/整單下載。SnackBar 經 onMessage 回呼交還 Screen 顯示；
+/// 播放（playAll）等導覽操作留 Screen，builder 只讀本 VM 欄位。
+class PlaylistDetailViewModel extends ChangeNotifier {
+  PlaylistDetailViewModel({
+    required String title,
+    required List<PlaylistItem> items,
+    String? coverUrl,
+    String? spotifyUrl,
+    String? subscribeUrl,
+  })  : _title = title,
+        _coverUrlParam = coverUrl,
+        _spotifyUrl = spotifyUrl,
+        _subscribeUrl = subscribeUrl {
+    _items = List.of(items);
     _loadFavorites();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scanLocalTracks();
@@ -75,33 +39,85 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     });
   }
 
-  // 同一 State 被重用時（showDetail 直接換 widget、dismiss+show 同幀合併），
-  // 只靠 initState 讀的 _items 不會更新 → 封面(參數)換了但歌曲沒換。
-  // title 或 items 引用變更就整份重置，_coverGen++ 作廢上一首的背景 enrich。
+  String _title;
+  final String? _coverUrlParam;
+  String? _spotifyUrl;
+  final String? _subscribeUrl;
+  bool _disposed = false;
+
+  /// Track indices currently being downloaded.
+  final Set<int> downloading = {};
+  /// Track indices that have been downloaded in this session.
+  final Set<int> downloaded = {};
+  /// Download progress per track (0.0 - 1.0).
+  final Map<int, double> progress = {};
+  /// Which tracks are already on disk (filled async after first frame).
+  Set<int> localTracks = {};
+  // index -> 對應的本機檔 stem（單曲封面檔名與它對齊用）。
+  Map<int, String> localStems = {};
+  Set<String> favorites = {};
+  bool subscribed = false;
+  bool downloadingAll = false;
+  // 封面/時長補齊用的可變副本（widget.items 是 final，enrichment 只加
+  // coverUrl/durationMs/album，name/artist/audioQuery 絕不動 → 播放匹配不受影響）。
+  late List<PlaylistItem> _items;
+  String? _headerCover;
+  int _coverGen = 0;
+
+  /// 訊息回呼：(訊息, 秒數>0 時顯示秒數，0=預設) — 由 Screen 顯示 SnackBar。
+  void Function(String msg, int secs)? onMessage;
+
+  List<PlaylistItem> get items => _items;
+
+  /// 頁面封面：補齊後的 header 封面 > 呼叫端給的 > null（佔位圖）。
+  String? get pageCover => _headerCover ?? _coverUrlParam;
+
+  /// 已訂閱狀態：進頁面即判 config（不只依賴點過訂閱鈕的 flag）。
+  bool get alreadySubscribed =>
+      subscribed ||
+      ConfigService.instance.config.podcastSubscriptions.containsKey(_title);
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   @override
-  void didUpdateWidget(PlaylistDetailPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.title == widget.title &&
-        identical(oldWidget.items, widget.items)) {
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  /// 同一 State 被重用時整份重置（見 Screen.didUpdateWidget 轉呼）。
+  void updateParams({
+    required String title,
+    required List<PlaylistItem> items,
+    String? coverUrl,
+    String? spotifyUrl,
+    String? subscribeUrl,
+  }) {
+    if (title == _title &&
+        _lastItemsIdentical(items)) {
       return;
     }
+    _title = title;
+    _spotifyUrl = spotifyUrl;
     _coverGen++;
-    _items = List.of(widget.items);
+    _items = List.of(items);
     _headerCover = null;
-    _downloading.clear();
-    _downloaded.clear();
-    _progress.clear();
-    _localTracks = {};
-    _subscribed = false;
+    downloading.clear();
+    downloaded.clear();
+    progress.clear();
+    localTracks = {};
+    subscribed = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (_disposed) return;
       _scanLocalTracks();
       _enrichCovers();
     });
   }
 
-  /// 頁面封面：補齊後的 header 封面 > 呼叫端給的 > null（佔位圖）。
-  String? get _pageCover => _headerCover ?? widget.coverUrl;
+  bool _lastItemsIdentical(List<PlaylistItem> items) =>
+      identical(_items, items);
 
   /// 封面快取 key：ISRC 優先，否則正規化「曲名 - 歌手」（共用 CoverCache）。
   static String _coverKey(String? isrc, String name, String artist) =>
@@ -135,11 +151,11 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     if (_items.every((e) => (e.coverUrl ?? '').isNotEmpty)) {
       return;
     }
-    var url = widget.spotifyUrl;
+    var url = _spotifyUrl;
     if (url == null || url.isEmpty) {
       try {
         url = ConfigService.instance.config.urlNames.entries
-            .firstWhere((e) => e.value == widget.title)
+            .firstWhere((e) => e.value == _title)
             .key;
       } catch (_) {
         url = null;
@@ -149,9 +165,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     if (id == null || id.isEmpty) return;
     if (!SpotifySession.instance.isLoggedIn) return;
     final cache = await _loadCoverCache();
-    if (gen != _coverGen || !mounted) return;
+    if (gen != _coverGen || _disposed) return;
     var changed = _applyCoverCache(cache);
-    if (changed && mounted && gen == _coverGen) setState(() {});
+    if (changed && gen == _coverGen) _notify();
     final missing =
         _items.where((e) => (e.coverUrl ?? '').isEmpty).length;
     if (missing == 0) return;
@@ -162,11 +178,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       const step = 50;
       while (true) {
         final data = await gql.fetchPlaylist(id, offset: offset, limit: step);
-        if (gen != _coverGen || !mounted) return;
+        if (gen != _coverGen || _disposed) return;
         if (offset == 0) {
           final pc = SpotifyTrackItem.parsePlaylistCover(data);
           if (pc != null) {
-            setState(() => _headerCover = pc);
+            _headerCover = pc;
+            _notify();
           }
         }
         final tracks = SpotifyTrackItem.parsePlaylistTracks(data);
@@ -175,7 +192,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         if (tracks.length < step || all.length >= _items.length) break;
         offset += step;
       }
-      if (gen != _coverGen || !mounted) return;
+      if (gen != _coverGen || _disposed) return;
       if (_matchAndApply(all, cache)) {
         if (_headerCover == null) {
           final first = _items
@@ -184,7 +201,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           if (first != null) _headerCover = first;
         }
         await _saveCoverCache(cache);
-        if (mounted && gen == _coverGen) setState(() {});
+        if (!_disposed && gen == _coverGen) _notify();
       }
       // 輪替掉的曲目（playlist fetch 沒有）→ 逐曲搜尋兜底。
       // 3 並行、可取消、結果寫透快取（一次成本，之後秒開）。
@@ -192,7 +209,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       try {
         await _enrichMissingBySearch(gql, cache, gen);
       } catch (_) {}
-      if (mounted && gen == _coverGen) setState(() {});
+      if (!_disposed && gen == _coverGen) _notify();
     } catch (_) {}
   }
 
@@ -205,7 +222,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     }
     var saved = false;
     for (int k = 0; k < missing.length; k += 3) {
-      if (gen != _coverGen || !mounted) return;
+      if (gen != _coverGen || _disposed) return;
       final chunk = missing.sublist(k, (k + 3).clamp(0, missing.length));
       final results = await Future.wait(chunk.map((i) async {
         final it = _items[i];
@@ -218,7 +235,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           return <SpotifyTrackItem>[];
         }
       }));
-      if (gen != _coverGen || !mounted) return;
+      if (gen != _coverGen || _disposed) return;
       var changed = false;
       for (int j = 0; j < chunk.length; j++) {
         if (results[j].isEmpty) continue;
@@ -240,7 +257,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       if (changed) {
         await _saveCoverCache(cache);
         saved = true;
-        if (mounted && gen == _coverGen) setState(() {});
+        if (!_disposed && gen == _coverGen) _notify();
       }
     }
     if (!saved) await _saveCoverCache(cache);
@@ -358,26 +375,29 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   Future<void> _scanLocalTracks() async {
     final found = await _findLocalTracksAsync();
-    if (mounted) setState(() => _localTracks = found);
+    if (!_disposed) {
+      localTracks = found;
+      _notify();
+    }
   }
 
   Future<void> _loadFavorites() async {
     final favs = await FavoritesService.load();
-    if (mounted) setState(() => _favorites = favs);
+    if (!_disposed) {
+      favorites = favs;
+      _notify();
+    }
   }
 
   static String _favKey(String s) =>
       s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
-  /// 手機是 PC 的離線分身：不下載（歌從電腦同步，串流走轉播/直連）。
-  bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-
-  bool _isFav(PlaylistItem item) {
+  bool isFav(PlaylistItem item) {
     final key = _favKey('${item.name} - ${item.artist}');
-    return _favorites.any((f) => _favKey(f) == key);
+    return favorites.any((f) => _favKey(f) == key);
   }
 
-  Future<void> _toggleFav(PlaylistItem item) async {
+  Future<void> toggleFav(PlaylistItem item) async {
     final key = '${item.name} - ${item.artist}';
     final favs = await FavoritesService.load();
     final match = favs.firstWhere(
@@ -467,23 +487,25 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         if (matchedStem != null) stemMap[i] = matchedStem;
       }
     }
-    _localStems = stemMap;
+    localStems = stemMap;
     return result;
   }
 
-  bool _isLocal(int index) => _localTracks.contains(index) || _downloaded.contains(index);
-  bool _isDownloading(int index) => _downloading.contains(index);
+  bool isLocal(int index) => localTracks.contains(index) || downloaded.contains(index);
+  bool isDownloading(int index) => downloading.contains(index);
 
   /// Register the Spotify playlist URL in config so Pipeline can scrape it.
-  void _registerSpotifyUrl() {
-    if (widget.spotifyUrl == null || widget.isPodcast) return;
-    ConfigService.registerSpotifyUrl(widget.spotifyUrl!, widget.title);
+  void registerSpotifyUrl() {
+    if (_spotifyUrl == null) return;
+    ConfigService.registerSpotifyUrl(_spotifyUrl!, _title);
   }
 
-  Future<void> _downloadTrack(int index) async {
-    if (_isLocal(index) || _isDownloading(index)) return;
+  Future<void> downloadTrack(int index) async {
+    if (isLocal(index) || isDownloading(index)) return;
     final item = _items[index];
-    if (mounted) setState(() { _downloading.add(index); _progress[index] = 0; });
+    downloading.add(index);
+    progress[index] = 0;
+    _notify();
     try {
       // ── 單集判別：有 audioUrl，或無 ISRC（Spotify episode 沒有 isrc）→
       //    RSS 解析 → 下載到 podcasts\<節目>\（跟 podcast pipeline 同資料夾），
@@ -503,7 +525,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         await PodcastService.instance.downloadEpisode(
           '',
           0,
-          (p) { if (mounted) setState(() => _progress[index] = p * 0.95); },
+          (p) { if (!_disposed) { progress[index] = p * 0.95; _notify(); } },
           podcastName: show,
           knownTitle: ep.name,
           knownAudioUrl: ep.audioUrl,
@@ -511,13 +533,13 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         final ok = PodcastService.instance
             .isEpisodeDownloaded(ep.name, ep.audioUrl ?? '', podcastName: show);
         if (ok) {
-          if (mounted) {
-            setState(() { _downloaded.add(index); _progress[index] = 1.0; });
+          if (!_disposed) {
+            downloaded.add(index);
+            progress[index] = 1.0;
+            _notify();
           }
-        } else if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('單集下載失敗: ${ep.name}'),
-              duration: const Duration(seconds: 2)));
+        } else if (!_disposed) {
+          onMessage?.call('單集下載失敗: ${ep.name}', 2);
         }
         return;
       }
@@ -545,7 +567,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       }
       final finalPath = joinPath(musicDir.path, '$finalName.mp3');
       if (haveLocal) {
-        if (mounted) { _localTracks.add(index); setState(() { _downloaded.add(index); _progress[index] = 1.0; }); }
+        if (!_disposed) {
+          localTracks.add(index);
+          downloaded.add(index);
+          progress[index] = 1.0;
+          _notify();
+        }
         return;
       }
       // Prefer artist+title for better YouTube matching, not ISRC.
@@ -559,14 +586,16 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       });
       if (streamResult == null) {
         debugPrint('[DL] $index NOT FOUND: ${item.name}');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('找不到: ${item.name}'), duration: const Duration(seconds: 2)));
+        if (!_disposed) {
+          onMessage?.call('找不到: ${item.name}', 2);
         }
         return;
       }
       debugPrint('[DL] $index resolved: ${streamResult.title}');
-      if (mounted) setState(() { _progress[index] = 0.3; });
+      if (!_disposed) {
+        progress[index] = 0.3;
+        _notify();
+      }
       final tmpPath = joinPath(musicDir.path, 'dl_${finalName.hashCode.toRadixString(16)}.mp3');
       final ffmpeg = cfg.resolvedFfmpegPath;
       debugPrint('[DL] $index ffmpeg: $ffmpeg');
@@ -586,7 +615,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       // Capture stderr for debugging.
       final stderrOutput = await stderrFuture.timeout(
         const Duration(seconds: 10), onTimeout: () => '');
-      if (mounted) setState(() { _progress[index] = 0.5; });
+      if (!_disposed) {
+        progress[index] = 0.5;
+        _notify();
+      }
       if (code == 0 && File(tmpPath).existsSync()) {
         if (File(finalPath).existsSync()) await File(finalPath).delete();
         await File(tmpPath).rename(finalPath);
@@ -595,330 +627,63 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         final art = await ArtworkEmbedder.instance.embedForFile(
           finalPath, title: item.name, artist: item.artist);
         debugPrint('[DL] $index artwork: $art');
-        if (mounted) { _localTracks.add(index); setState(() { _downloaded.add(index); _progress[index] = 1.0; }); }
+        if (!_disposed) {
+          localTracks.add(index);
+          downloaded.add(index);
+          progress[index] = 1.0;
+          _notify();
+        }
       } else {
         debugPrint('[DL] $index ffmpeg FAILED exit=$code stderr=$stderrOutput');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('下載失敗: ${item.name} (exit=$code)'), duration: const Duration(seconds: 3)));
+        if (!_disposed) {
+          onMessage?.call('下載失敗: ${item.name} (exit=$code)', 3);
         }
       }
     } catch (e) {
       debugPrint('[DL] error: $e');
     } finally {
-      if (mounted) setState(() { _downloading.remove(index); });
+      if (!_disposed) {
+        downloading.remove(index);
+        _notify();
+      }
     }
   }
 
-  /// 整單下載開關：true 跑 serial，false 停在當前這首後。
-  /// （手機無下載：整單鈕已隱藏，只剩桌面用。）
-  bool _downloadingAll = false;
-
-  /// 已訂閱狀態：進頁面即判 config（不只依賴點過訂閱鈕的 flag）。
-  bool get _alreadySubscribed =>
-      _subscribed ||
-      ConfigService.instance.config.podcastSubscriptions.containsKey(widget.title);
-
   /// 就地訂閱：寫入 config（跟 Download 頁同一份 podcastSubscriptions）。
-  void _subscribe() {
-    final url = widget.subscribeUrl;
-    if (url == null || url.isEmpty) return;
+  /// 回傳要顯示的 SnackBar 訊息（null=無事發生）。
+  String? subscribe() {
+    final url = _subscribeUrl;
+    if (url == null || url.isEmpty) return null;
     final cfg = ConfigService.instance.config;
-    cfg.podcastSubscriptions[widget.title] = url;
+    cfg.podcastSubscriptions[_title] = url;
     ConfigService.instance.save();
-    if (mounted) setState(() => _subscribed = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已訂閱「${widget.title}」— Pipeline 也會抓它的新集數')));
+    subscribed = true;
+    _notify();
+    return '已訂閱「$_title」— Pipeline 也會抓它的新集數';
   }
 
-  Future<void> _downloadAll() async {
+  Future<void> downloadAll() async {
     // 跑一半再按一次 = 取消。
-    if (_downloadingAll) { _downloadingAll = false; return; }
-    _registerSpotifyUrl();
+    if (downloadingAll) { downloadingAll = false; _notify(); return; }
+    registerSpotifyUrl();
     final toDownload = <int>[];
     for (int i = 0; i < _items.length; i++) {
-      if (!_isLocal(i) && !_isDownloading(i)) {
+      if (!isLocal(i) && !isDownloading(i)) {
         toDownload.add(i);
       }
     }
     if (toDownload.isEmpty) return;
-    if (mounted) setState(() => _downloadingAll = true);
+    downloadingAll = true;
+    _notify();
     try {
       // Serial：跟音樂鏈路一致（YouTube 限流只能 serial），百首單可中途取消。
       for (final i in toDownload) {
-        if (!_downloadingAll) break;
-        if (!_isLocal(i)) await _downloadTrack(i);
+        if (!downloadingAll) break;
+        if (!isLocal(i)) await downloadTrack(i);
       }
     } finally {
-      _downloadingAll = false;
-      if (mounted) setState(() {});
+      downloadingAll = false;
+      _notify();
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final localCount = _localTracks.length + _downloaded.length;
-    final totalCount = _items.length;
-
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(child: _buildHeader(context, localCount, totalCount)),
-          SliverToBoxAdapter(child: _buildColumnHeader()),
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (ctx, i) => _buildTrackRow(ctx, i),
-              childCount: _items.length,
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: 80)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, int localCount, int totalCount) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CachedCover(
-            url: _pageCover,
-            filePath: SyncClient.localPlaylistCoverPath(widget.title),
-            width: 140,
-            height: 140,
-            radius: 12,
-            label: widget.title,
-            subtitle: widget.subtitle,
-            icon: widget.isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.isPodcast ? 'Podcast 節目' : '歌單',
-                  style: TextStyle(fontSize: 11, color: AppColors.textMuted.withValues(alpha: 0.7)),
-                ),
-                const SizedBox(height: 4),
-                Text(widget.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(widget.subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: AppColors.textMuted.withValues(alpha: 0.8))),
-                ],
-                const SizedBox(height: 8),
-                Text('$totalCount 首', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                const SizedBox(height: 12),
-                Row(children: [
-                  ElevatedButton.icon(
-                    onPressed: () => _playAll(context, 0),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: const Text('播放全部'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _playAll(context, -1),
-                    icon: const Icon(Icons.shuffle_rounded, size: 16),
-                    label: const Text('隨機'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.text,
-                      side: BorderSide(color: AppColors.border),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                  ),
-                  // Podcast 節目：可就地訂閱（不用回 Download 頁）。
-                  if (widget.isPodcast && (widget.subscribeUrl?.isNotEmpty ?? false)) ...[
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _alreadySubscribed ? null : _subscribe,
-                      icon: Icon(_alreadySubscribed ? Icons.check_rounded : Icons.add_rounded, size: 16),
-                      label: Text(_alreadySubscribed ? '已訂閱' : '訂閱'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _alreadySubscribed ? AppColors.textMuted : AppColors.accent,
-                        side: BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  // 手機無下載：歌從電腦同步來。這顆（含整單）只在桌面顯示。
-                  if (!_isMobile)
-                    OutlinedButton.icon(
-                      onPressed: _downloadAll,
-                      icon: Icon(_downloadingAll ? Icons.stop_rounded : Icons.download_rounded, size: 16),
-                      label: Text(_downloadingAll ? '取消下載' : (localCount > 0 ? '下載 ($localCount/$totalCount)' : '下載全部')),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.text,
-                        side: BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                    ),
-                ]),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildColumnHeader() {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
-      ),
-      child: Row(children: [
-        SizedBox(width: 32, child: Text('#', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
-        const SizedBox(width: 48),
-        Expanded(flex: 5, child: Text('標題', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
-        if (!widget.isPodcast)
-          Expanded(flex: 3, child: Text('專輯', style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
-        SizedBox(width: 50, child: Text('時長', textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 11, color: AppColors.textMuted))),
-        const SizedBox(width: 32),
-        const SizedBox(width: 32),
-      ]),
-    );
-  }
-
-  Widget _buildTrackRow(BuildContext context, int index) {
-    final item = _items[index];
-    final isLocal = _isLocal(index);
-    final isDownloading = _isDownloading(index);
-    // Cover thumbnail：音樂列沒配對到就放佔位圖，不可拿歌單封面充數
-    //（之前全列共用第一首的圖，看起來像一堆錯誤縮圖）。
-    // Podcast 單集沒圖才退回節目封面。
-    final rowCover =
-        item.coverUrl ?? (widget.isPodcast ? _pageCover : null);
-
-    return InkWell(
-      onTap: isDownloading ? null : () => _playTrack(context, index),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-        child: Row(children: [
-          // Number / play icon
-          SizedBox(
-            width: 32,
-            child: isDownloading
-                ? const Icon(Icons.downloading_rounded, size: 16, color: AppColors.accent)
-                : Text('${index + 1}',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          ),
-          // Cover thumbnail (rowCover computed above).
-          CachedCover(
-            url: rowCover,
-            filePath: _localStems[index] == null
-                ? null
-                : SyncClient.localTrackCoverPath(_localStems[index]!),
-            width: 40,
-            height: 40,
-            radius: 4,
-            label: item.name,
-            subtitle: item.artist,
-          ),
-          const SizedBox(width: 12),
-          // Title + Artist
-          Expanded(
-            flex: 5,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
-                        color: isLocal ? AppColors.accent : AppColors.text)),
-                if (item.artist.isNotEmpty)
-                  Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-              ],
-            ),
-          ),
-          // Album (music only)
-          if (!widget.isPodcast)
-            const Expanded(flex: 3, child: SizedBox()),
-          // Duration
-          SizedBox(
-            width: 50,
-            child: Text(item.durationText, textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontFamily: 'Consolas')),
-          ),
-          // Favorite star
-          SizedBox(
-            width: 32,
-            child: IconButton(
-              icon: Icon(
-                _isFav(item) ? Icons.star_rounded : Icons.star_border_rounded,
-                size: 18,
-                color: _isFav(item) ? AppColors.accent : AppColors.textMuted,
-              ),
-              onPressed: () => _toggleFav(item),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32),
-            ),
-          ),
-          // Download / play button：
-          // 手機顯示本機狀態（勾勾）但無下載鈕；podcast 列是播放鈕（點列也能播）。
-          if (!widget.isPodcast)
-            SizedBox(
-              width: 32,
-              child: isLocal
-                  ? const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.accent)
-                  : isDownloading
-                      ? const SizedBox(width: 18, height: 18)
-                      : _isMobile
-                          ? IconButton(
-                              icon: const Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent),
-                              onPressed: () => _playTrack(context, index),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 32),
-                            )
-                          : IconButton(
-                              icon: Icon(Icons.download_rounded, size: 18, color: AppColors.textMuted),
-                              onPressed: () => _downloadTrack(index),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 32),
-                            ),
-            )
-          else
-            IconButton(
-              icon: Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.textMuted),
-              onPressed: () => _playTrack(context, index),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32),
-            ),
-        ]),
-      ),
-    );
-  }
-
-  void _playAll(BuildContext context, int startIndex) {
-    final ctrl = PlayerController.instance;
-    final queries = _items.map((i) => i.audioQuery).toList();
-    final titles = _items.map((i) => i.name).toList();
-    ctrl.setQueue(queries, titles: titles, startIndex: startIndex < 0 ? 0 : startIndex, items: _items);
-    final first = _items[startIndex < 0 ? 0 : startIndex];
-    ctrl.playItem(first);
-  }
-
-  void _playTrack(BuildContext context, int index) {
-    final ctrl = PlayerController.instance;
-    final queries = _items.map((i) => i.audioQuery).toList();
-    final titles = _items.map((i) => i.name).toList();
-    ctrl.setQueue(queries, titles: titles, startIndex: index, items: _items);
-    ctrl.playItem(_items[index]);
   }
 }

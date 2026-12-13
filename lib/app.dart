@@ -12,7 +12,7 @@ import 'features/library/library_screen.dart';
 import 'pages/pipeline_page.dart';
 import 'features/stats/stats_screen.dart';
 import 'features/settings/settings_screen.dart';
-import 'pages/playlist_detail_page.dart';
+import 'features/playlist_detail/playlist_detail_screen.dart';
 import 'services/i18n.dart';
 import 'services/config_service.dart';
 import 'services/playlist_parser.dart';
