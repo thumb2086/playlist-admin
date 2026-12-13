@@ -4,16 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../app.dart';
 import '../../models/config_model.dart';
 import '../../services/config_service.dart';
 import '../../services/cover_cache.dart';
 import '../../services/i18n.dart';
-import '../../services/library_doctor.dart';
 import '../../services/log_manager.dart';
 import '../../services/tunnel_service.dart';
-import '../../services/update_service.dart';
 import '../../services/version_checker.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/update_dialog.dart';
@@ -310,50 +307,39 @@ class _LibraryHealthPanel extends StatefulWidget {
 }
 
 class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
-  bool _running = false;
-  bool _fast = true;
-  String _progress = '';
-  DoctorReport? _report;
-  String? _stt;
+  late final LibraryHealthViewModel _vm;
 
-  String get _podDir =>
-      '${widget.basePath}${Platform.pathSeparator}podcasts';
+  @override
+  void initState() {
+    super.initState();
+    _vm = LibraryHealthViewModel(widget.basePath);
+    _vm.addListener(_onVm);
+  }
+
+  @override
+  void dispose() {
+    _vm.removeListener(_onVm);
+    _vm.dispose();
+    super.dispose();
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
+  }
 
   Future<void> _run() async {
-    if (_running) return;
-    setState(() {
-      _running = true;
-      _progress = '0 / 0';
-      _stt = null;
-    });
-    final r = await LibraryDoctor.run(
-      podcastsDir: _podDir,
-      skipAudioProbe: _fast,
-      onProgress: (d, t) {
-        if (mounted) setState(() => _progress = '$d / $t');
-      },
-    );
-    if (!mounted) return;
-    final stt = await LibraryDoctor.probeStt();
-    if (!mounted) return;
-    setState(() {
-      _report = r;
-      _stt = stt;
-      _running = false;
-    });
-    if (!r.isHealthy) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('檢查完成：${r.needsWork} 個項目需要處理'),
-          backgroundColor: AppColors.accent,
-        ));
-      }
+    final msg = await _vm.run();
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: AppColors.accent,
+      ));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final r = _report;
+    final r = _vm.report;
     return _Section('音訊庫健康檢查', [
       Row(children: [
         Expanded(
@@ -366,33 +352,33 @@ class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
         Tooltip(
           message: '快速模式跳過 ffprobe（約 1 秒）',
           child: Checkbox(
-            value: _fast,
-            onChanged: _running
+            value: _vm.fast,
+            onChanged: _vm.running
                 ? null
-                : (v) => setState(() => _fast = v ?? true),
+                : (v) => _vm.setFast(v ?? true),
           ),
         ),
         Text('快速', style: TextStyle(fontSize: 11)),
         const SizedBox(width: 8),
         ElevatedButton.icon(
-          onPressed: _running ? null : _run,
-          icon: Icon(_running ? Icons.hourglass_empty : Icons.health_and_safety,
+          onPressed: _vm.running ? null : _run,
+          icon: Icon(_vm.running ? Icons.hourglass_empty : Icons.health_and_safety,
               size: 18),
-          label: Text(_running ? '檢查中...' : '檢查'),
+          label: Text(_vm.running ? '檢查中...' : '檢查'),
           style: ElevatedButton.styleFrom(
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           ),
         ),
       ]),
-      if (_running) ...[
+      if (_vm.running) ...[
         SizedBox(height: 8),
         LinearProgressIndicator(value: null),
         SizedBox(height: 4),
-        Text(_progress,
+        Text(_vm.progress,
             style:
                 TextStyle(fontSize: 11, color: AppColors.textSecondary)),
       ],
-      if (r != null && !_running) ...[
+      if (r != null && !_vm.running) ...[
         const SizedBox(height: 10),
         _row('音檔總數', '${r.totalAudio}'),
         _row('有逐字稿', '${r.withTranscript}  '
@@ -403,8 +389,8 @@ class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
         _row('疑似截斷', '${r.truncatedTranscript}',
             bad: r.truncatedTranscript > 0),
         _row('疑似被翻譯', '${r.wrongLanguage}', bad: r.wrongLanguage > 0),
-        if (_stt != null) _row('STT 額度', _stt!,
-            bad: _stt!.startsWith('不可用')),
+        if (_vm.stt != null) _row('STT 額度', _vm.stt!,
+            bad: _vm.stt!.startsWith('不可用')),
         const SizedBox(height: 6),
         Text(
           r.isHealthy ? '✅ 全部通過' : '⚠️  ${r.needsWork} 個項目需要處理'
@@ -534,30 +520,32 @@ class _ExportLogRow extends StatefulWidget {
 }
 
 class _ExportLogRowState extends State<_ExportLogRow> {
-  bool _busy = false;
+  late final ExportLogViewModel _vm;
+
+  @override
+  void initState() {
+    super.initState();
+    _vm = ExportLogViewModel();
+    _vm.addListener(_onVm);
+  }
+
+  @override
+  void dispose() {
+    _vm.removeListener(_onVm);
+    _vm.dispose();
+    super.dispose();
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
+  }
 
   Future<void> _export() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final p = LogManager.instance.latestLogPath;
-      if (!mounted) return;
-      if (p == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('沒有日誌檔（這次啟動還沒寫過日誌）'),
-            duration: Duration(seconds: 2)));
-        return;
-      }
-      await SharePlus.instance.share(
-          ShareParams(files: [XFile(p)], text: 'playlist-admin 診斷日誌'));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('匯出失敗：$e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final r = await _vm.export();
+    if (r == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(r.msg),
+        duration: Duration(seconds: r.secs > 0 ? r.secs : 4)));
   }
 
   @override
@@ -573,9 +561,9 @@ class _ExportLogRowState extends State<_ExportLogRow> {
           ]),
         ),
         OutlinedButton.icon(
-          onPressed: _busy ? null : _export,
+          onPressed: _vm.busy ? null : _export,
           icon: const Icon(Icons.ios_share_rounded, size: 16),
-          label: Text(_busy ? '準備中…' : '匯出'),
+          label: Text(_vm.busy ? '準備中…' : '匯出'),
         ),
       ]),
     );
@@ -593,46 +581,34 @@ class _UpdateCheckRow extends StatefulWidget {
 }
 
 class _UpdateCheckRowState extends State<_UpdateCheckRow> {
-  bool _checking = false;
+  late final UpdateCheckViewModel _vm;
+
+  @override
+  void initState() {
+    super.initState();
+    _vm = UpdateCheckViewModel();
+    _vm.addListener(_onVm);
+  }
+
+  @override
+  void dispose() {
+    _vm.removeListener(_onVm);
+    _vm.dispose();
+    super.dispose();
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
+  }
 
   Future<void> _check() async {
-    if (_checking) return;
-    if (VersionChecker.isDevBuild) {
-      // 開發版不打 GitHub（版本號是本地隨便填的，比新舊沒意義）。
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                '開發版不檢查更新（目前版本 ${VersionChecker.currentVersion}）'),
-            duration: const Duration(seconds: 2)));
-      }
-      return;
-    }
-    setState(() => _checking = true);
-    try {
-      final info = await VersionChecker.checkForUpdate();
-      if (!mounted) return;
-      if (info.hasUpdate) {
-        // 自動下載更新開 → 背景直接下載，不彈對話框。
-        if (ConfigService.instance.config.autoDownloadUpdate) {
-          UpdateService.instance.startDownload(info);
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('已開始背景下載更新，完成後會提示安裝'),
-              duration: Duration(seconds: 2)));
-        } else {
-          showDialog(context: context, builder: (_) => UpdateDialog(info: info));
-        }
-      } else if (info.htmlUrl.isEmpty) {
-        // checkForUpdate 失敗時回 htmlUrl='' 的空 VersionInfo。
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('檢查更新失敗：無法連線 GitHub'),
-            duration: Duration(seconds: 2)));
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('已是最新版本（${VersionChecker.currentVersion}）'),
-            duration: const Duration(seconds: 2)));
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
+    final r = await _vm.check();
+    if (!mounted) return;
+    if (r.kind == UpdateCheckOutcome.showUpdate) {
+      showDialog(context: context, builder: (_) => UpdateDialog(info: r.info!));
+    } else if (r.message.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(r.message), duration: const Duration(seconds: 2)));
     }
   }
 
@@ -649,13 +625,13 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           ]),
         ),
         OutlinedButton.icon(
-          onPressed: _checking ? null : _check,
-          icon: _checking
+          onPressed: _vm.checking ? null : _check,
+          icon: _vm.checking
               ? const SizedBox(
                   width: 14, height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.system_update_rounded, size: 16),
-          label: Text(_checking ? '檢查中…' : '檢查更新'),
+          label: Text(_vm.checking ? '檢查中…' : '檢查更新'),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.text,
             side: BorderSide(color: AppColors.border),
