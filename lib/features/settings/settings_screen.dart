@@ -5,19 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import '../app.dart';
-import '../models/config_model.dart';
-import '../services/config_service.dart';
-import '../services/cover_cache.dart';
-import '../services/i18n.dart';
-import '../services/library_doctor.dart';
-import '../services/log_manager.dart';
-import '../services/sync_server.dart';
-import '../services/tunnel_service.dart';
-import '../services/update_service.dart';
-import '../services/version_checker.dart';
-import '../widgets/dark_theme.dart';
-import '../widgets/update_dialog.dart';
+import '../../app.dart';
+import '../../models/config_model.dart';
+import '../../services/config_service.dart';
+import '../../services/cover_cache.dart';
+import '../../services/i18n.dart';
+import '../../services/library_doctor.dart';
+import '../../services/log_manager.dart';
+import '../../services/sync_server.dart';
+import '../../services/tunnel_service.dart';
+import '../../services/update_service.dart';
+import '../../services/version_checker.dart';
+import '../../widgets/dark_theme.dart';
+import '../../widgets/update_dialog.dart';
+import 'settings_viewmodel.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -28,6 +29,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late TextEditingController _basePathCtrl, _workersCtrl, _ffmpegCtrl,
       _lyricsFolderCtrl, _discordAppIdCtrl, _groqApiKeyCtrl, _groqBaseUrlCtrl, _jamRelayUrlCtrl;
+  final SettingsViewModel _vm = SettingsViewModel();
 
   void _onConfigChanged() { if (mounted) setState(() {}); }
 
@@ -58,51 +60,30 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _save() {
-    final c = ConfigService.instance.config;
-    c.basePath = _basePathCtrl.text;
-    c.maxThreads = int.tryParse(_workersCtrl.text) ?? 4;
-    c.ffmpegPath = _ffmpegCtrl.text;
-    c.lyricsFolderName = _lyricsFolderCtrl.text.trim().isEmpty ? 'Lyrics' : _lyricsFolderCtrl.text.trim();
-    c.discordApplicationId = _discordAppIdCtrl.text.trim();
-    c.groqApiKey = _groqApiKeyCtrl.text.trim();
-    c.groqBaseUrl = _groqBaseUrlCtrl.text.trim();
-    c.jamRelayUrl = _jamRelayUrlCtrl.text.trim();
-    ConfigService.instance.save();
+    _vm.save(
+      basePath: _basePathCtrl.text,
+      workersText: _workersCtrl.text,
+      ffmpegPath: _ffmpegCtrl.text,
+      lyricsFolder: _lyricsFolderCtrl.text,
+      discordAppId: _discordAppIdCtrl.text,
+      groqApiKey: _groqApiKeyCtrl.text,
+      groqBaseUrl: _groqBaseUrlCtrl.text,
+      jamRelayUrl: _jamRelayUrlCtrl.text,
+    );
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved')), duration: const Duration(seconds: 1)));
   }
 
   /// Toggle專用：只存當前config，不收割文字框。
   /// 舊寫法每個toggle都調_save()，打一半的路徑會被順手存掉。
-  void _saveQuiet() {
-    ConfigService.instance.save();
-  }
+  void _saveQuiet() => _vm.saveQuiet();
 
   /// 內附 opencode skill → 全域目錄（~/.config/opencode/skills/<name>/）。
   /// 來源是打包進 app 的 assets（CI 從 .opencode/skills 同步，見 flutter-release.yml）。
   Future<void> _installSkill() async {
-    const name = 'podcast-knowledge';
-    try {
-      final data = await rootBundle
-          .loadString('assets/skills/$name/SKILL.md');
-      final home = Platform.environment['USERPROFILE'] ??
-          Platform.environment['HOME'] ??
-          '';
-      if (home.isEmpty) throw Exception('找不到家目錄');
-      final sep = Platform.pathSeparator;
-      final dest = Directory('$home$sep.config${sep}opencode${sep}skills$sep$name');
-      await dest.create(recursive: true);
-      await File('${dest.path}${sep}SKILL.md')
-          .writeAsString(data, flush: true);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('已安裝 $name（opencode 重啟後生效）'),
-          duration: Duration(seconds: 3)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('安裝 Skill 失敗：$e'),
-          duration: const Duration(seconds: 3)));
-    }
+    final msg = await _vm.installSkill();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
   }
 
   @override

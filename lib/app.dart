@@ -11,7 +11,7 @@ import 'features/jam/jam_screen.dart';
 import 'pages/library_page.dart';
 import 'pages/pipeline_page.dart';
 import 'features/stats/stats_screen.dart';
-import 'pages/settings_page.dart';
+import 'features/settings/settings_screen.dart';
 import 'pages/playlist_detail_page.dart';
 import 'services/i18n.dart';
 import 'services/config_service.dart';
