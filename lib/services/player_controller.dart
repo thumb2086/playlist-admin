@@ -35,11 +35,8 @@ class PlayerController {
 
   final PlayerCore _core = PlayerCore();
   Player get _player => _core.player;
-  final List<String> _queue = [];           // local file paths
-  final List<String> _queueTitles = [];     // display names
-  int _index = -1;
+  final QueueStateData _q = QueueStateData();
   bool _isPlaying = false;
-  bool _shuffle = false;
   bool _loop = true;
 
   /// 自動接歌（Spotube 式電台）：播到隊尾/單曲播完時，自動排相似歌曲繼續。
@@ -49,7 +46,6 @@ class PlayerController {
   /// 目前播的是 Podcast 單集（playItem 單集分支設 true，音樂分支設 false）。
   bool _currentIsPodcast = false;
   bool _radioBusy = false;
-  List<int> _shuffleOrder = [];
   double _volume = 0.7;
   double _trackGainLinear = 1.0; // 目前曲目的響度增益（線性，1=不變）
   Duration _position = Duration.zero;
@@ -103,7 +99,6 @@ class PlayerController {
       JamService.instance.mode == 'host' &&
       JamService.instance.current != null;
   // PlaylistItem data for prefetch (query + isrc per queue slot).
-  final List<PlaylistItem> _queueItems = [];
   // Playback history scrobble state.
   String _recordedSongKey = '';
   // Cover art memory cache (path → bytes). LRU capped: unbounded growth
@@ -127,7 +122,7 @@ class PlayerController {
   // Getters
   Player get player => _player;
   bool get isPlaying => _isPlaying;
-  bool get shuffle => _shuffle;
+  bool get shuffle => _q.shuffle;
   bool get loop => _loop;
   double get volume => _volume;
   Duration get position => _position;
@@ -135,25 +130,25 @@ class PlayerController {
   String get title => _title;
   String get artist => _artist;
   String? get coverPath => _coverPath;
-  int get index => _index;
-  List<String> get queue => List.unmodifiable(_queue);
-  List<String> get queueTitles => List.unmodifiable(_queueTitles);
+  int get index => _q.index;
+  List<String> get queue => List.unmodifiable(_q.paths);
+  List<String> get queueTitles => List.unmodifiable(_q.titles);
 
-  /// 佇列第 i 首的封面；_queueItems 只在有 item 時加入、可能與
-  /// _queueTitles 長度不一致，不一致時回 null（不要錯位貼圖）。
+  /// 佇列第 i 首的封面；_q.items 只在有 item 時加入、可能與
+  /// _q.titles 長度不一致，不一致時回 null（不要錯位貼圖）。
   String? queueCoverAt(int i) {
-    if (i < 0 || i >= _queueTitles.length) return null;
-    if (_queueItems.length != _queueTitles.length) return null;
-    return _queueItems[i].coverUrl;
+    if (i < 0 || i >= _q.titles.length) return null;
+    if (_q.items.length != _q.titles.length) return null;
+    return _q.items[i].coverUrl;
   }
-  bool get hasTrack => _index >= 0 && _index < _queue.length;
+  bool get hasTrack => _q.index >= 0 && _q.index < _q.paths.length;
   String get statusText => _statusText;
   DateTime? get sleepEndsAt => _sleepEndsAt;
 
   /// Get the currently playing file path, or null if none.
   String? get currentPlayingPath {
-    if (!hasTrack || _index < 0 || _index >= _queue.length) return null;
-    return _queue[_index];
+    if (!hasTrack || _q.index < 0 || _q.index >= _q.paths.length) return null;
+    return _q.paths[_q.index];
   }
   String get sleepRemainingText {
     final end = _sleepEndsAt;
@@ -211,14 +206,14 @@ class PlayerController {
         return;
       }
       // 隊列還有下一首 → 直接接（不管 loop 開關；播完停只發生在隊尾）。
-      if (_queue.isNotEmpty && _hasMore()) {
+      if (_q.paths.isNotEmpty && _hasMore()) {
         next();
         return;
       }
       // 隊尾 / 單曲：loop 開 → 循環整單（loop 優先於 autoplay，用戶決議）。
       // autoplay 只在 loop 關時接電台。
       if (_loop) {
-        if (_queue.isEmpty) {
+        if (_q.paths.isEmpty) {
           // 單曲直撥（queue 空）→ 重播 = 無限自動播放（舊版在這裡空轉卡死）。
           _replayCurrent();
         } else {
@@ -226,7 +221,7 @@ class PlayerController {
         }
         return;
       }
-      if (_shuffle && _queue.isNotEmpty) {
+      if (_q.shuffle && _q.paths.isNotEmpty) {
         next();
         return;
       }
@@ -893,10 +888,10 @@ class PlayerController {
 
   /// Prefetch next track in background (download ahead of time).
   void _prefetchNext() {
-    if (_prefetching || _queue.isEmpty || _index < 0) return;
-    final nextIdx = _index + 1;
-    if (nextIdx >= _queue.length) return;
-    final nextQuery = _queue[nextIdx];
+    if (_prefetching || _q.paths.isEmpty || _q.index < 0) return;
+    final nextIdx = _q.index + 1;
+    if (nextIdx >= _q.paths.length) return;
+    final nextQuery = _q.paths[nextIdx];
     // Only prefetch if not already cached locally.
     if (StreamServer.instance.findCached(nextQuery) != null) return;
     _prefetching = true;
@@ -911,42 +906,32 @@ class PlayerController {
   }
 
   void setQueue(List<String> paths, {List<String>? titles, int startIndex = 0, List<PlaylistItem>? items}) {
-    _queue
-      ..clear()
-      ..addAll(paths);
-    _queueTitles
-      ..clear()
-      ..addAll(titles ?? paths.map(_titleFromPath));
-    _queueItems
-      ..clear()
-      ..addAll(items ?? []);
-    _index = startIndex;
-    if (_shuffle) _buildShuffleOrder();
+    _q.setAll(paths,
+        newTitles: titles ?? paths.map(_titleFromPath).toList(),
+        newItems: items,
+        startIndex: startIndex);
     _notify();
   }
 
   void addToQueue(String path, {String? title, PlaylistItem? item}) {
-    _queue.add(path);
-    _queueTitles.add(title ?? _titleFromPath(path));
-    if (item != null) _queueItems.add(item);
+    _q.paths.add(path);
+    _q.titles.add(title ?? _titleFromPath(path));
+    if (item != null) _q.items.add(item);
     _notify();
   }
 
   void removeFromQueue(int index) {
-    if (index < 0 || index >= _queue.length) return;
-    _queue.removeAt(index);
-    _queueTitles.removeAt(index);
-    if (index < _queueItems.length) _queueItems.removeAt(index);
-    if (_index >= _queue.length) _index = _queue.length - 1;
-    if (index < _index) _index--;
+    if (index < 0 || index >= _q.paths.length) return;
+    _q.paths.removeAt(index);
+    _q.titles.removeAt(index);
+    if (index < _q.items.length) _q.items.removeAt(index);
+    if (_q.index >= _q.paths.length) _q.index = _q.paths.length - 1;
+    if (index < _q.index) _q.index--;
     _notify();
   }
 
   void clearQueue() {
-    _queue.clear();
-    _queueTitles.clear();
-    _queueItems.clear();
-    _index = -1;
+    _q.clear();
     if (_isPlaying) { _player.stop(); _isPlaying = false; }
     _title = '';
     _artist = '';
@@ -959,41 +944,41 @@ class PlayerController {
   /// newIndex 語意：移除 oldIndex 之後的位置（配合 onReorderItem，
   /// 舊 onReorder 往下拖會差一格）。
   void moveInQueue(int oldIndex, int newIndex) {
-    if (oldIndex < 0 || oldIndex >= _queue.length) return;
-    if (newIndex < 0 || newIndex > _queue.length) return;
-    final path = _queue.removeAt(oldIndex);
-    final title = oldIndex < _queueTitles.length ? _queueTitles.removeAt(oldIndex) : '';
-    _queue.insert(newIndex.clamp(0, _queue.length), path);
-    _queueTitles.insert(newIndex.clamp(0, _queueTitles.length), title);
-    if (oldIndex < _queueItems.length) {
-      final item = _queueItems.removeAt(oldIndex);
-      _queueItems.insert(newIndex.clamp(0, _queueItems.length), item);
+    if (oldIndex < 0 || oldIndex >= _q.paths.length) return;
+    if (newIndex < 0 || newIndex > _q.paths.length) return;
+    final path = _q.paths.removeAt(oldIndex);
+    final title = oldIndex < _q.titles.length ? _q.titles.removeAt(oldIndex) : '';
+    _q.paths.insert(newIndex.clamp(0, _q.paths.length), path);
+    _q.titles.insert(newIndex.clamp(0, _q.titles.length), title);
+    if (oldIndex < _q.items.length) {
+      final item = _q.items.removeAt(oldIndex);
+      _q.items.insert(newIndex.clamp(0, _q.items.length), item);
     }
-    if (_index == oldIndex) {
-      _index = newIndex;
-    } else if (oldIndex < _index && newIndex >= _index) {
-      _index--;
-    } else if (oldIndex > _index && newIndex <= _index) {
-      _index++;
+    if (_q.index == oldIndex) {
+      _q.index = newIndex;
+    } else if (oldIndex < _q.index && newIndex >= _q.index) {
+      _q.index--;
+    } else if (oldIndex > _q.index && newIndex <= _q.index) {
+      _q.index++;
     }
     _notify();
   }
 
   void jumpTo(int index) {
-    if (index < 0 || index >= _queue.length) return;
-    _index = index;
-    if (index < _queueItems.length) {
-      playItem(_queueItems[index]);
+    if (index < 0 || index >= _q.paths.length) return;
+    _q.index = index;
+    if (index < _q.items.length) {
+      playItem(_q.items[index]);
     } else {
-      play(_queue[index], title: _queueTitles[index]);
+      play(_q.paths[index], title: _q.titles[index]);
     }
   }
 
   /// 隊列是否還有下一首（shuffle 視為永遠有：播完重洗）。
   bool _hasMore() {
-    if (_queue.isEmpty) return false;
-    if (_shuffle) return true;
-    return _index < _queue.length - 1;
+    if (_q.paths.isEmpty) return false;
+    if (_q.shuffle) return true;
+    return _q.index < _q.paths.length - 1;
   }
 
   /// 電台：以目前歌曲為種子排相似歌曲（同歌單 → 同歌手 → 隨機），
@@ -1136,7 +1121,7 @@ class PlayerController {
       JamService.instance.next();
       return;
     }
-    if (_queue.isEmpty) {
+    if (_q.paths.isEmpty) {
       // 空佇列（單曲直撥）→ 重播這首；沒標題才只同步 SMTC。
       if (_title.isNotEmpty) {
         _replayCurrent();
@@ -1145,28 +1130,28 @@ class PlayerController {
       }
       return;
     }
-    if (_shuffle) {
-      if (_shuffleOrder.isEmpty) _buildShuffleOrder();
-      final pos = _shuffleOrder.indexOf(_index);
-      _index = QueueState.nextIndex(
-          current: _index,
-          length: _queue.length,
+    if (_q.shuffle) {
+      if (_q.shuffleOrder.isEmpty) _buildShuffleOrder();
+      final pos = _q.shuffleOrder.indexOf(_q.index);
+      _q.index = QueueState.nextIndex(
+          current: _q.index,
+          length: _q.paths.length,
           shuffle: true,
-          shuffleOrder: _shuffleOrder);
-      if (pos < 0 || pos + 1 >= _shuffleOrder.length) {
+          shuffleOrder: _q.shuffleOrder);
+      if (pos < 0 || pos + 1 >= _q.shuffleOrder.length) {
         _buildShuffleOrder(); // 繞回開頭 → 重新洗牌
       }
     } else {
-      _index = QueueState.nextIndex(
-          current: _index,
-          length: _queue.length,
+      _q.index = QueueState.nextIndex(
+          current: _q.index,
+          length: _q.paths.length,
           shuffle: false,
           shuffleOrder: const []);
     }
-    if (_index < _queueItems.length) {
-      playItem(_queueItems[_index]);
+    if (_q.index < _q.items.length) {
+      playItem(_q.items[_q.index]);
     } else {
-      play(_queue[_index], title: _queueTitles[_index]);
+      play(_q.paths[_q.index], title: _q.titles[_q.index]);
     }
   }
 
@@ -1175,20 +1160,20 @@ class PlayerController {
       JamService.instance.previous();
       return;
     }
-    if (_queue.isEmpty) {
+    if (_q.paths.isEmpty) {
       if (_title.isNotEmpty) _replayCurrent(); // 單曲 → 回到開頭
       return;
     }
-    if (_shuffle && _shuffleOrder.isEmpty) _buildShuffleOrder();
-    _index = QueueState.previousIndex(
-        current: _index,
-        length: _queue.length,
-        shuffle: _shuffle,
-        shuffleOrder: _shuffleOrder);
-    if (_index < _queueItems.length) {
-      playItem(_queueItems[_index]);
+    if (_q.shuffle && _q.shuffleOrder.isEmpty) _buildShuffleOrder();
+    _q.index = QueueState.previousIndex(
+        current: _q.index,
+        length: _q.paths.length,
+        shuffle: _q.shuffle,
+        shuffleOrder: _q.shuffleOrder);
+    if (_q.index < _q.items.length) {
+      playItem(_q.items[_q.index]);
     } else {
-      play(_queue[_index], title: _queueTitles[_index]);
+      play(_q.paths[_q.index], title: _q.titles[_q.index]);
     }
   }
 
@@ -1306,28 +1291,13 @@ class PlayerController {
   }
 
   void toggleShuffle() {
-    _shuffle = !_shuffle;
-    if (_shuffle) _buildShuffleOrder();
+    _q.shuffle = !_q.shuffle;
+    if (_q.shuffle) _buildShuffleOrder();
     _notify();
   }
 
   /// Fisher-Yates shuffle: 產生完整的隨機播放順序，確保每首歌只播一次才重洗。
-  void _buildShuffleOrder() {
-    _shuffleOrder = List<int>.generate(_queue.length, (i) => i);
-    final rng = Random();
-    for (int i = _shuffleOrder.length - 1; i > 0; i--) {
-      final j = rng.nextInt(i + 1);
-      final temp = _shuffleOrder[i];
-      _shuffleOrder[i] = _shuffleOrder[j];
-      _shuffleOrder[j] = temp;
-    }
-    // 確保不在開頭就重複目前曲目。
-    if (_shuffleOrder.isNotEmpty && _index >= 0 && _shuffleOrder.first == _index && _shuffleOrder.length > 1) {
-      final swap = _shuffleOrder[1];
-      _shuffleOrder[1] = _shuffleOrder.first;
-      _shuffleOrder.first = swap;
-    }
-  }
+  void _buildShuffleOrder() => _q.rebuildShuffleOrder();
   void toggleLoop() { _loop = !_loop; _notify(); }
 
   bool get autoplay => _autoplay;
@@ -1368,13 +1338,13 @@ class PlayerController {
   }
 
   String? _nextQueuePath() {
-    if (_queue.isEmpty) return null;
+    if (_q.paths.isEmpty) return null;
     final n = QueueState.nextIndex(
-        current: _index,
-        length: _queue.length,
-        shuffle: _shuffle,
-        shuffleOrder: _shuffleOrder);
-    return n >= 0 ? _queue[n] : null;
+        current: _q.index,
+        length: _q.paths.length,
+        shuffle: _q.shuffle,
+        shuffleOrder: _q.shuffleOrder);
+    return n >= 0 ? _q.paths[n] : null;
   }
 
   Future<void> setVolume(double v) async {

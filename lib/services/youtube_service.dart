@@ -400,6 +400,9 @@ class YoutubeService {
       // "To suppress this warning, add --no-update"，剛好蓋掉真正的錯誤訊息
       // （2026-10-16 實測：403 Forbidden 被這句警告取代）。
       '--no-update',
+      // 請求間隔 1s：大量搜尋/下載時 YouTube 會軟限流（cookie 也擋不了，
+      // 實測重建第二輪搜不到幾首就觸發），拉開間隔降低觸發率。
+      '--sleep-requests', '1',
     ];
 
     // 加入餅乾（如果有的話）
@@ -621,6 +624,7 @@ class YoutubeService {
         '--flat-playlist',
         '-J',
         '--no-update',
+        '--sleep-requests', '1',
         'ytsearch5:$query',
       ]);
       final buf = StringBuffer();

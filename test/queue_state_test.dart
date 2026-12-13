@@ -31,4 +31,19 @@ void main() {
       expect(QueueState.previousIndex(current: 0, length: 3, shuffle: true, shuffleOrder: order), 2);
     });
   });
+  group('QueueStateData', () {
+    test('setAll/clear/rebuild keeps permutation and avoids current first', () {
+      final q = QueueStateData();
+      q.setAll(['a', 'b', 'c'], startIndex: 1);
+      expect(q.length, 3);
+      expect(q.index, 1);
+      q.shuffle = true;
+      q.rebuildShuffleOrder();
+      expect(q.shuffleOrder.toSet(), {0, 1, 2});
+      expect(q.shuffleOrder.first, isNot(1));
+      q.clear();
+      expect(q.isEmpty, isTrue);
+      expect(q.index, -1);
+    });
+  });
 }
