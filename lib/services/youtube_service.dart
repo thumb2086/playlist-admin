@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'fs_paths.dart';
+import 'json_cache_store.dart';
 import 'dart:io';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:logger/logger.dart';
@@ -324,21 +326,22 @@ class YoutubeService {
   // 搜尋評分命中後存起來，下次同歌直接下載跳過 ytsearch；來源失效自動清快取改走搜尋。
   static Map<String, Map<String, dynamic>>? _matchedCache;
   static bool _matchedDirty = false;
+  // Phase 5：持久化委派 JsonCacheStore（路徑隨 basePath 更新，見 _loadMatched）。
+  static final JsonCacheStore _matchedStore =
+      JsonCacheStore(file: File('matched_tracks.json'));
 
-  static String get _matchedCacheFile =>
-      '${ConfigService.instance.config.basePath}\\data\\matched_tracks.json';
+  static String get _matchedCacheFile => joinPath(
+      joinPath(ConfigService.instance.config.basePath, 'data'),
+      'matched_tracks.json');
 
   static Future<Map<String, Map<String, dynamic>>> _loadMatched() async {
     if (_matchedCache != null) return _matchedCache!;
     try {
-      final f = File(_matchedCacheFile);
-      if (await f.exists()) {
-        final decoded =
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        _matchedCache = decoded.map(
-            (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
-        return _matchedCache!;
-      }
+      _matchedStore.file = File(_matchedCacheFile);
+      final decoded = await _matchedStore.load();
+      _matchedCache = decoded.map(
+          (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
+      return _matchedCache!;
     } catch (_) {}
     _matchedCache = {};
     return _matchedCache!;
@@ -349,10 +352,8 @@ class YoutubeService {
     _matchedDirty = false;
     try {
       final cache = await _loadMatched();
-      await File(_matchedCacheFile).parent.create(recursive: true);
-      final tmp = File('$_matchedCacheFile.tmp');
-      await tmp.writeAsString(jsonEncode(cache));
-      await tmp.rename(_matchedCacheFile);
+      _matchedStore.file = File(_matchedCacheFile);
+      await _matchedStore.save(cache);
     } catch (_) {}
   }
 
