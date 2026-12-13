@@ -16,7 +16,7 @@ import '../pipeline/pipeline_orchestrator.dart';
 import '../pipeline/podcast_pipeline.dart';
 import '../models/pipeline_step.dart';
 import '../widgets/dark_theme.dart';
-import 'audio_extractor_page.dart';
+import '../features/audio_extractor/audio_extractor_screen.dart';
 import 'download_page.dart';
 
 class PipelinePage extends StatefulWidget {
