@@ -208,13 +208,24 @@ class PipelineOrchestrator {
     await Directory(config.playlistsPath).create(recursive: true);
 
     final scraper = SpotifyScraper(log: onLog, playlistsPath: config.playlistsPath, libraryPath: config.libraryPath);
+    // 抓取前的遠端名單：scraper 會把 config 改名，先存起來供清除殘留舊名用。
+    final prevRemoteNames = config.urlNames.values.toSet();
     final plResults = await scraper.scrapeAll(urls, writeM3u8: false);
 
     // Snapshot: save ALL track names from scraper (not just resolved ones from m3u8).
     // processAll 一次 load+save（舊寫法每首 2 load + 1 save）
-    final removedMap = await SnapshotManager.processAll(plResults);
+    // 遠端抓取完整時把改名後殘留的舊名 entry 一併清除（本機歌單不在名單內保留）。
+    final removedMap = await SnapshotManager.processAll(plResults,
+        prevRemoteNames:
+            plResults.length == urls.length ? prevRemoteNames : null);
     int totalRemoved = 0;
     for (final entry in removedMap.entries) {
+      if (entry.key == '__purged__') {
+        if (entry.value > 0) {
+          onLog('  🧹 已清除 ${entry.value} 份已改名/已移除的遠端歌單快照');
+        }
+        continue;
+      }
       if (entry.value > 0) {
         onLog('  ⚠️ ${entry.key}: 偵測到 ${entry.value} 首已移除歌曲');
         totalRemoved += entry.value;

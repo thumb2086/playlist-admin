@@ -185,7 +185,7 @@ class SpotifyScraper {
               final track = (item is Map<String, dynamic>) ? (item['track'] as Map<String, dynamic>? ?? item) : null;
               if (track == null) continue;
               final name = track['name'] as String? ?? track['title'] as String?;
-              if (name == null) continue;
+              if (name == null || name.isEmpty) continue;
               final artists = (track['artists'] as List<dynamic>?)
                       ?.map((a) => (a as Map<String, dynamic>)['name'] as String?)
                       .where((a) => a != null)
@@ -226,6 +226,7 @@ class SpotifyScraper {
                     .join(', ') ?? '';
             final title = track['name'] as String? ?? '';
             final displayName = artists.isNotEmpty ? '$title - $artists' : title;
+            if (displayName.trim().isEmpty) continue;
             final cnName = _chineseDisplayName(displayName);
             tracks.add(cnName);
             await _saveTrackCache(cnName, title, _toChinese(artists.trim()), track);

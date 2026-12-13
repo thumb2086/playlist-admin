@@ -90,7 +90,13 @@ class SnapshotManager {
     return count;
   }
 
-  static Future<Map<String, int>> processAll(Map<String, List<String>> playlists) async {
+  /// [prevRemoteNames] 抓取前 config 裡的遠端歌單名：本次沒抓到、且
+  /// （entry 有 remote 標記或舊名在 prevRemoteNames 裡）的舊 entry 一併
+  /// 清除（歌單在 Spotify 改名後舊名殘留、UI 永遠多一張舊卡片的修正）。
+  /// 無標記又不在舊名單的 legacy entry 不自動清，避免誤刪本機歌單。
+  /// 抓取不完整時呼叫端應傳 null 不要清，避免誤刪。
+  static Future<Map<String, int>> processAll(Map<String, List<String>> playlists,
+      {Set<String>? prevRemoteNames}) async {
     final result = <String, int>{};
     if (playlists.isEmpty) return result;
 
@@ -99,6 +105,18 @@ class SnapshotManager {
       if (playlists.isEmpty) return result;
       final cache = _loadCache();
       final all = cache['playlists'] as Map<String, dynamic>;
+      if (prevRemoteNames != null) {
+        final stale = all.keys.where((k) {
+          if (playlists.containsKey(k)) return false;
+          final e = all[k];
+          final isRemote = e is Map && e['remote'] == true;
+          return isRemote || prevRemoteNames.contains(k);
+        }).toList();
+        for (final k in stale) {
+          all.remove(k);
+        }
+        if (stale.isNotEmpty) result['__purged__'] = stale.length;
+      }
       for (final entry in playlists.entries) {
         final name = entry.key;
         final raw = entry.value;
@@ -113,6 +131,7 @@ class SnapshotManager {
           }
           all[name] = {
             'tracks': current,
+            'remote': true,
             'last_updated': DateTime.now().toIso8601String(),
           };
         } catch (_) {}
