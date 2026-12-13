@@ -10,7 +10,7 @@ import 'pages/search_page.dart';
 import 'pages/jam_page.dart';
 import 'pages/library_page.dart';
 import 'pages/pipeline_page.dart';
-import 'pages/stats_page.dart';
+import 'features/stats/stats_screen.dart';
 import 'pages/settings_page.dart';
 import 'pages/playlist_detail_page.dart';
 import 'services/i18n.dart';

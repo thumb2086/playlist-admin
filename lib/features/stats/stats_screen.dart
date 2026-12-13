@@ -1,15 +1,11 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../services/config_service.dart';
-import '../services/groq_service.dart';
-import '../services/i18n.dart';
-import '../services/history_recorder.dart';
-import '../services/playback_history.dart';
-import '../services/playlist_parser.dart';
-import '../services/fs_paths.dart';
-import '../widgets/dark_theme.dart';
+import '../../services/groq_service.dart';
+import '../../services/i18n.dart';
+import '../../services/history_recorder.dart';
+import '../../services/playback_history.dart';
+import '../../widgets/dark_theme.dart';
+import 'stats_viewmodel.dart';
 
 class StatsPage extends StatefulWidget {
   const StatsPage({super.key});
@@ -18,185 +14,70 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  int _mp3 = 0, _flac = 0, _txt = 0, _podcast = 0, _playlists = 0, _entries = 0, _duplicates = 0, _crossDup = 0;
-  double _sizeGb = 0, _savedGb = 0;
-  bool _loading = false;
-  List<Snapshot> _history = [];
-  List<double> _mp3Lufs = [];
-  bool _lufsReady = false;
-  // 下載統計：原本在 build() 內每次同步讀檔，改為 _load() 一次載入。
-  List<Map<String, dynamic>> _dlRuns = [];
+  late final StatsViewModel _vm;
 
   @override
   void initState() {
     super.initState();
     I18N.instance.addListener(_onI18n);
-    _history = HistoryRecorder.load();
-    _load();
+    _vm = StatsViewModel();
+    _vm.addListener(_onVmChanged);
   }
 
   void _onI18n() { if (mounted) setState(() {}); }
 
+  void _onVmChanged() { if (mounted) setState(() {}); }
+
   @override
   void dispose() {
     I18N.instance.removeListener(_onI18n);
+    _vm.removeListener(_onVmChanged);
+    _vm.dispose();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final lib = ConfigService.instance.config.libraryPath;
-      final pl = ConfigService.instance.config.playlistsPath;
-      int mp3 = 0, flac = 0, txt = 0, podcast = 0;
-
-      final podcastDir = Directory(ConfigService.instance.config.podcastsPath);
-      if (await podcastDir.exists()) {
-        await for (final e in podcastDir.list(recursive: true, followLinks: false)) {
-          if (e is File) {
-            final low = e.path.toLowerCase();
-            if (low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.wav') || low.endsWith('.flac')) {
-              podcast++;
-            } else if (low.endsWith('.txt')) {
-              txt++;
-            }
-          }
-        }
-      }
-      double size = 0, savedGb = 0;
-      final nameCount = <String, int>{};  // stem -> total occurrences
-      final firstSize = <String, double>{};  // stem -> size of first occurrence
-
-      if (await Directory(lib).exists()) {
-        await for (final e in Directory(lib).list(recursive: true, followLinks: false)) {
-          if (e is File) {
-            final low = e.path.toLowerCase();
-            final lenGb = await e.length() / (1024 * 1024 * 1024);
-            size += lenGb;
-            final stem = e.uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-            final cnt = nameCount[stem] ?? 0;
-            nameCount[stem] = cnt + 1;
-            // First occurrence: record size; subsequent: add to saved
-            if (cnt == 0) {
-              firstSize[stem] = lenGb;
-            } else {
-              savedGb += lenGb;
-            }
-            if (low.endsWith('.mp3')) { mp3++; }
-            else if (low.endsWith('.flac')) { flac++; }
-            else if (low.endsWith('.txt')) { txt++; }
-          }
-        }
-      }
-
-      int duplicates = 0;
-      for (final cnt in nameCount.values) { if (cnt > 1) duplicates += cnt - 1; }
-
-      int plCount = 0, entries = 0, crossDup = 0;
-      final stemRefs = <String, int>{}; // stem -> 出現在幾份「非內部」歌單
-      if (await Directory(pl).exists()) {
-        await for (final e in Directory(pl).list()) {
-          if (e is File && e.path.toLowerCase().endsWith('.m3u8')) {
-            plCount++;
-            final isInternal =
-                PlaylistParser.isInternalPlaylist(e.uri.pathSegments.last);
-            final stemsHere = <String>{};
-            for (final line in await e.readAsLines()) {
-              if (line.startsWith('#') || line.trim().isEmpty) continue;
-              entries++;
-              if (isInternal) continue; // _Unsorted 等不算「歌單內」
-              var raw = line;
-              try { raw = Uri.decodeComponent(raw); } catch (_) {}
-              final base = raw.split(RegExp(r'[\\/]')).last;
-              final stem = base.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase();
-              if (stem.isNotEmpty) stemsHere.add(stem);
-            }
-            for (final s in stemsHere) {
-              stemRefs[s] = (stemRefs[s] ?? 0) + 1;
-            }
-          }
-        }
-        // 同一首歌同時出現在 ≥2 份歌單 = 跨歌單重複（引用層，非實體檔）。
-        for (final c in stemRefs.values) { if (c > 1) crossDup++; }
-      }
-      setState(() { _mp3 = mp3; _flac = flac; _txt = txt; _podcast = podcast; _playlists = plCount; _entries = entries; _sizeGb = size; _savedGb = savedGb; _duplicates = duplicates; _crossDup = crossDup; _loading = false; });
-    } catch (_) { if (mounted) setState(() => _loading = false); }
-    _loadDownloadRuns();
-    _loadLufsCache();
-  }
-
-  Future<void> _loadDownloadRuns() async {
-    try {
-      final f = File(joinPath(
-          ConfigService.instance.config.cachePath, 'downloads_log.json'));
-      if (!await f.exists()) {
-        if (mounted) setState(() => _dlRuns = []);
-        return;
-      }
-      final log = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      final runs = (log['runs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
-      if (mounted) setState(() => _dlRuns = runs);
-    } catch (_) {
-      if (mounted) setState(() => _dlRuns = []);
-    }
-  }
-
-  Future<void> _loadLufsCache() async {
-    final base = ConfigService.instance.config.basePath;
-    List<double> loadOne(String name) {
-      try {
-        final f = File(joinPath(base, '${name}_lufs_cache.json'));
-        if (!f.existsSync()) return [];
-        final json = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
-        return json.values.whereType<num>().map((e) => e.toDouble()).toList();
-      } catch (_) { return []; }
-    }
-    final mp3 = loadOne('mp3');
-    if (mounted) setState(() { _mp3Lufs = mp3; _lufsReady = true; });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    final total = _mp3 + _flac + _txt;
+    if (_vm.loading) return const Center(child: CircularProgressIndicator());
+    final total = _vm.mp3 + _vm.flac + _vm.txt;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: ListView(children: [
         // Metric cards
         Row(children: [
-          Expanded(child: _MetricCard(t('stats.total_files'), '$total', Icons.audio_file_rounded, AppColors.text, _loading)),
+          Expanded(child: _MetricCard(t('stats.total_files'), '$total', Icons.audio_file_rounded, AppColors.text, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.mp3'), '$_mp3', Icons.music_note_rounded, const Color(0xFF4FC3F7), _loading)),
-          if (_flac > 0) ...[
+          Expanded(child: _MetricCard(t('stats.mp3'), '$_vm.mp3', Icons.music_note_rounded, const Color(0xFF4FC3F7), _vm.loading)),
+          if (_vm.flac > 0) ...[
             const SizedBox(width: 10),
-            Expanded(child: _MetricCard(t('stats.flac'), '$_flac', Icons.library_music_rounded, const Color(0xFFCE93D8), _loading)),
+            Expanded(child: _MetricCard(t('stats.flac'), '$_vm.flac', Icons.library_music_rounded, const Color(0xFFCE93D8), _vm.loading)),
           ],
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.txt'), '$_txt', Icons.description_outlined, const Color(0xFFA5D6A7), _loading)),
+          Expanded(child: _MetricCard(t('stats.txt'), '$_vm.txt', Icons.description_outlined, const Color(0xFFA5D6A7), _vm.loading)),
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: _MetricCard(t('stats.storage'), '${_sizeGb.toStringAsFixed(1)} GB', Icons.storage_rounded, AppColors.accent, _loading)),
+          Expanded(child: _MetricCard(t('stats.storage'), '${_vm.sizeGb.toStringAsFixed(1)} GB', Icons.storage_rounded, AppColors.accent, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.saved'), '${_savedGb.toStringAsFixed(1)} GB', Icons.save_alt_rounded, const Color(0xFF4FC3F7), _loading)),
+          Expanded(child: _MetricCard(t('stats.saved'), '${_vm.savedGb.toStringAsFixed(1)} GB', Icons.save_alt_rounded, const Color(0xFF4FC3F7), _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.duplicates'), '$_duplicates', Icons.copy_rounded, const Color(0xFFF06292), _loading)),
+          Expanded(child: _MetricCard(t('stats.duplicates'), '$_vm.duplicates', Icons.copy_rounded, const Color(0xFFF06292), _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.cross_dup'), '$_crossDup', Icons.filter_none_rounded, const Color(0xFFFFB74D), _loading)),
+          Expanded(child: _MetricCard(t('stats.cross_dup'), '$_vm.crossDup', Icons.filter_none_rounded, const Color(0xFFFFB74D), _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.playlists'), '$_playlists', Icons.playlist_play_rounded, const Color(0xFF81D4FA), _loading)),
+          Expanded(child: _MetricCard(t('stats.playlists'), '$_vm.playlists', Icons.playlist_play_rounded, const Color(0xFF81D4FA), _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.entries'), '$_entries', Icons.list_alt_rounded, const Color(0xFFFFF176), _loading)),
+          Expanded(child: _MetricCard(t('stats.entries'), '$_vm.entries', Icons.list_alt_rounded, const Color(0xFFFFF176), _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.podcast'), '$_podcast', Icons.podcasts, const Color(0xFFEF5350), _loading)),
+          Expanded(child: _MetricCard(t('stats.podcast'), '$_vm.podcast', Icons.podcasts, const Color(0xFFEF5350), _vm.loading)),
         ]),
         const SizedBox(height: 24),
         // History charts
-        if (_history.length >= 2) ...[
+        if (_vm.history.length >= 2) ...[
           _ChartCard('總檔案數變化', total, _buildFileChart()),
           const SizedBox(height: 14),
-          _ChartCard('歌曲完成度變化', _entries, _buildPlaylistChart()),
+          _ChartCard('歌曲完成度變化', _vm.entries, _buildPlaylistChart()),
           const SizedBox(height: 14),
         ],
         _buildGroqRpmChart(),
@@ -218,9 +99,9 @@ class _StatsPageState extends State<StatsPage> {
                     height: 180,
                     child: PieChart(PieChartData(
                       sections: [
-                        if (_mp3 > 0) PieChartSectionData(value: _mp3.toDouble(), color: const Color(0xFF4FC3F7), title: '', radius: 50),
-                        if (_flac > 0) PieChartSectionData(value: _flac.toDouble(), color: const Color(0xFFCE93D8), title: '', radius: 50),
-                        if (_txt > 0) PieChartSectionData(value: _txt.toDouble(), color: const Color(0xFFA5D6A7), title: '', radius: 50),
+                        if (_vm.mp3 > 0) PieChartSectionData(value: _vm.mp3.toDouble(), color: const Color(0xFF4FC3F7), title: '', radius: 50),
+                        if (_vm.flac > 0) PieChartSectionData(value: _vm.flac.toDouble(), color: const Color(0xFFCE93D8), title: '', radius: 50),
+                        if (_vm.txt > 0) PieChartSectionData(value: _vm.txt.toDouble(), color: const Color(0xFFA5D6A7), title: '', radius: 50),
                       ],
                       centerSpaceRadius: 30,
                       sectionsSpace: 3,
@@ -231,21 +112,21 @@ class _StatsPageState extends State<StatsPage> {
                 Expanded(
                   flex: 2,
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _Legend('MP3', '$_mp3', const Color(0xFF4FC3F7)),
-                    if (_flac > 0) ...[
+                    _Legend('MP3', '$_vm.mp3', const Color(0xFF4FC3F7)),
+                    if (_vm.flac > 0) ...[
                       const SizedBox(height: 6),
-                      _Legend('FLAC', '$_flac', const Color(0xFFCE93D8)),
+                      _Legend('FLAC', '$_vm.flac', const Color(0xFFCE93D8)),
                     ],
                     const SizedBox(height: 6),
-                    _Legend('TXT', '$_txt', const Color(0xFFA5D6A7)),
+                    _Legend('TXT', '$_vm.txt', const Color(0xFFA5D6A7)),
                   ]),
                 ),
               ]),
-              if (_txt > 0 || _mp3 > 0 || _flac > 0) ...[
+              if (_vm.txt > 0 || _vm.mp3 > 0 || _vm.flac > 0) ...[
                 const Divider(height: 24),
                 _buildTextDistribution(),
-                if (_lufsReady) ...[
-                  if (_mp3Lufs.isNotEmpty) _buildLufsSection('MP3', _mp3Lufs),
+                if (_vm.lufsReady) ...[
+                  if (_vm.mp3Lufs.isNotEmpty) _buildLufsSection('MP3', _vm.mp3Lufs),
                 ],
               ],
             ]),
@@ -256,8 +137,8 @@ class _StatsPageState extends State<StatsPage> {
           child: TextButton.icon(
             onPressed: () async {
               await HistoryRecorder.record();
-              setState(() => _history = HistoryRecorder.load());
-              await _load();
+              setState(() => _vm.history = HistoryRecorder.load());
+              await _vm.load();
             },
             icon: const Icon(Icons.refresh_rounded, size: 16),
             label: Text(t('stats.refresh')),
@@ -273,7 +154,7 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   Widget _buildDownloadStats() {
-    final runs = _dlRuns;
+    final runs = _vm.dlRuns;
     if (runs.isEmpty) return const SizedBox.shrink();
     final totalOk = runs.fold<int>(0, (s, r) => s + ((r['ok'] as num?)?.toInt() ?? 0));
     final totalFail = runs.fold<int>(0, (s, r) => s + ((r['fail'] as num?)?.toInt() ?? 0));
@@ -428,8 +309,8 @@ class _StatsPageState extends State<StatsPage> {
   Widget _buildFileChart() {
     final spots = <FlSpot>[];
     double minY = double.infinity, maxY = 0;
-    for (int i = 0; i < _history.length; i++) {
-      final v = (_history[i].mp3 + _history[i].flac).toDouble();
+    for (int i = 0; i < _vm.history.length; i++) {
+      final v = (_vm.history[i].mp3 + _vm.history[i].flac).toDouble();
       spots.add(FlSpot(i.toDouble(), v));
       if (v < minY) minY = v; if (v > maxY) maxY = v;
     }
@@ -445,8 +326,8 @@ class _StatsPageState extends State<StatsPage> {
         bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 20,
           getTitlesWidget: (v, _) {
             final idx = v.toInt();
-            if (idx < 0 || idx >= _history.length) return const SizedBox();
-            return Text('${_history[idx].time.month}/${_history[idx].time.day}',
+            if (idx < 0 || idx >= _vm.history.length) return const SizedBox();
+            return Text('${_vm.history[idx].time.month}/${_vm.history[idx].time.day}',
                 style: TextStyle(color: AppColors.textMuted, fontSize: 9));
           })),
       ),
@@ -456,7 +337,7 @@ class _StatsPageState extends State<StatsPage> {
       lineBarsData: [
         LineChartBarData(spots: spots, isCurved: true,
           color: AppColors.accent, barWidth: 2,
-          dotData: FlDotData(show: _history.length < 20,
+          dotData: FlDotData(show: _vm.history.length < 20,
             getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(radius: 2, color: AppColors.accent)),
           belowBarData: BarAreaData(show: true, color: AppColors.accent.withValues(alpha: 0.1))),
       ],
@@ -465,9 +346,9 @@ class _StatsPageState extends State<StatsPage> {
 
   Widget _buildTextDistribution() {
     final items = <MapEntry<String, int>>[];
-    if (_mp3 > 0) items.add(MapEntry('MP3', _mp3));
-    if (_flac > 0) items.add(MapEntry('FLAC', _flac));
-    if (_txt > 0) items.add(MapEntry('TXT', _txt));
+    if (_vm.mp3 > 0) items.add(MapEntry('MP3', _vm.mp3));
+    if (_vm.flac > 0) items.add(MapEntry('FLAC', _vm.flac));
+    if (_vm.txt > 0) items.add(MapEntry('TXT', _vm.txt));
     final totalItems = items.fold(0, (sum, e) => sum + e.value);
 
     return Container(
@@ -632,7 +513,7 @@ class _StatsPageState extends State<StatsPage> {
     final colors = [AppColors.accent, const Color(0xFF4FC3F7), const Color(0xFFFFB74D),
                     const Color(0xFFCE93D8), const Color(0xFF80CBC4), const Color(0xFFF06292)];
     final plNames = <String>{};
-    for (final s in _history) {
+    for (final s in _vm.history) {
       plNames.addAll(s.playlistMatched.keys);
     }
     final plList = plNames.take(8).toList();
@@ -649,8 +530,8 @@ class _StatsPageState extends State<StatsPage> {
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 20,
             getTitlesWidget: (v, _) {
               final idx = v.toInt();
-              if (idx < 0 || idx >= _history.length) return const SizedBox();
-              return Text('${_history[idx].time.month}/${_history[idx].time.day}',
+              if (idx < 0 || idx >= _vm.history.length) return const SizedBox();
+              return Text('${_vm.history[idx].time.month}/${_vm.history[idx].time.day}',
                   style: TextStyle(color: AppColors.textMuted, fontSize: 9));
             })),
         ),
@@ -659,8 +540,8 @@ class _StatsPageState extends State<StatsPage> {
           final pi = entry.key;
           final name = entry.value;
           final spots = <FlSpot>[];
-          for (int i = 0; i < _history.length; i++) {
-            final matched = _history[i].playlistMatched[name] ?? 0;
+          for (int i = 0; i < _vm.history.length; i++) {
+            final matched = _vm.history[i].playlistMatched[name] ?? 0;
             spots.add(FlSpot(i.toDouble(), matched.toDouble()));
           }
           return LineChartBarData(spots: spots, isCurved: true,
