@@ -357,7 +357,7 @@ class PipelineOrchestrator {
     int fail = 0;
     int consecutiveFails = 0;
     bool abortDownload = false;
-    const maxConsecutiveFails = 10;
+    final recentResults = <bool>[]; // 滑窗：最近 25 首全敗才中止（真封鎖判定）
     const downloadConcurrency = 4;
     final total = missing.length;
     final yt = YoutubeService.instance;
@@ -383,11 +383,22 @@ class PipelineOrchestrator {
     void noteFailure() {
       fail++;
       consecutiveFails++;
-      if (consecutiveFails >= maxConsecutiveFails && !abortDownload) {
+      recentResults.add(false);
+      if (recentResults.length > 25) recentResults.removeAt(0);
+      if (recentResults.length >= 25 &&
+          !recentResults.contains(true) &&
+          !abortDownload) {
         abortDownload = true;
-        onLog('  🛑 連續失敗 $consecutiveFails 次，疑似被 YouTube 封鎖，中止派發新下載（已派發的繼續完成）');
+        onLog('  🛑 最近 25 首全數下載失敗，疑似被 YouTube 封鎖，中止派發新下載（已派發的繼續完成）');
         onLog('  💡 請確認 yt_cookies.txt 存在且有效（桌面或文件夾）');
       }
+    }
+
+    void noteSuccess() {
+      ok++;
+      consecutiveFails = 0;
+      recentResults.add(true);
+      if (recentResults.length > 25) recentResults.removeAt(0);
     }
 
     Future<void> downloadOne(String song, int index) async {
@@ -421,13 +432,12 @@ class PipelineOrchestrator {
               outPath, title: parts.$1, artist: parts.$2);
             if (art == ArtworkResult.embedded) onLog('    🖼️ 已嵌封面');
             onLog('    ✅ 完成');
-            ok++;
-            consecutiveFails = 0;
+            noteSuccess();
           } else {
             onLog('    ❌ 下載失敗${failReason != null ? '：$failReason' : ''}');
             noteFailure();
             // 連續失敗退避（只佔自己的 slot，不拖整批）。
-            if (consecutiveFails >= 3 && consecutiveFails < maxConsecutiveFails) {
+            if (consecutiveFails >= 3 && !abortDownload) {
               final waitSec = ((consecutiveFails - 2) * 15).clamp(0, 60);
               onLog('    ⏳ 連續失敗 $consecutiveFails 次，等待 ${waitSec}s 後繼續…');
               for (int s2 = 0; s2 < waitSec; s2++) {
