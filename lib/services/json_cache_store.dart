@@ -13,7 +13,8 @@ class JsonCacheStore {
 
   /// 目前寫入目標。路徑隨 config 變動的快取可在每次 load/save 前更新此欄位。
   File file;
-  final File? legacyFile;
+  /// 舊位置 fallback 檔（僅讀取），同樣可在 load 前隨 basePath 更新。
+  File? legacyFile;
   File _lockFile;
 
   Map<String, dynamic>? _mem;

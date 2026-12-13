@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
-import 'file_lock.dart';
+import 'json_cache_store.dart';
 import 'process_runner.dart';
 
 /// 一首歌的響度分析結果（integrated LUFS + true peak；peak 未知=null 不 boost）。
@@ -21,26 +21,28 @@ class LufsService {
   String get _cacheDir => ConfigService.instance.config.basePath;
   String _cacheFile(String fmt) => '$_cacheDir\\data\\${fmt}_lufs_cache.json';
 
+  // Phase 5：舊版 LUFS 快取持久化委派 JsonCacheStore（per-format 一個 store；
+  // 讀取不再經鎖——tmp 原子改名保證讀不到半截檔；路徑隨 basePath 更新）。
+  final Map<String, JsonCacheStore> _legacyStores = {};
+  JsonCacheStore _legacyStore(String fmt) =>
+      _legacyStores.putIfAbsent(fmt, () => JsonCacheStore(file: File(_cacheFile(fmt))));
+
   Future<Map<String, double>> _load(String fmt) async {
-    return _withCacheLock(fmt, () async {
-      try {
-        var f = File(_cacheFile(fmt));
-        if (!f.existsSync()) {
-          final old = File('$_cacheDir\\${fmt}_lufs_cache.json');
-          if (!old.existsSync()) return {};
-          f = old;
-        }
-        final json = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        final result = <String, double>{};
-        for (final e in json.entries) {
-          // Normalize cache keys: resolve ../ or ..\\ in paths.
-          final key = e.key.replaceAll('\\', '/').contains('..')
-              ? _normalizeCacheKey(e.key) : e.key;
-          result[key] = (e.value as num).toDouble();
-        }
-        return result;
-      } catch (_) { return {}; }
-    });
+    try {
+      final store = _legacyStore(fmt);
+      store.file = File(_cacheFile(fmt));
+      store.legacyFile = File('$_cacheDir\\${fmt}_lufs_cache.json');
+      store.lockFile = File('$_cacheDir\\data\\${fmt}_lufs_cache.lock');
+      final json = await store.load(reload: true);
+      final result = <String, double>{};
+      for (final e in json.entries) {
+        // Normalize cache keys: resolve ../ or ..\\ in paths.
+        final key = e.key.replaceAll('\\', '/').contains('..')
+            ? _normalizeCacheKey(e.key) : e.key;
+        result[key] = (e.value as num).toDouble();
+      }
+      return result;
+    } catch (_) { return {}; }
   }
 
   static String _normalizeCacheKey(String path) {
@@ -50,20 +52,14 @@ class LufsService {
     } catch (_) { return path; }
   }
 
-  /// Simple file-based lock for cache operations
-  Future<T> _withCacheLock<T>(String fmt, Future<T> Function() action) {
-    final lockFile = File('$_cacheDir\\data\\${fmt}_lufs_cache.lock');
-    return FileLock.withLock(lockFile, action);
-  }
 
   Future<void> _save(String fmt, Map<String, double> cache) async {
-    // Use lock for thread-safe cache writes
-    await _withCacheLock(fmt, () async {
-      try {
-        await File(_cacheFile(fmt)).parent.create(recursive: true);
-        await File(_cacheFile(fmt)).writeAsString(jsonEncode(cache), flush: true);
-      } catch (_) {}
-    });
+    try {
+      final store = _legacyStore(fmt);
+      store.file = File(_cacheFile(fmt));
+      store.lockFile = File('$_cacheDir\\data\\${fmt}_lufs_cache.lock');
+      await store.save(cache);
+    } catch (_) {}
   }
 
   Future<int> cachedCount(String fmt) async => (await _load(fmt)).length;

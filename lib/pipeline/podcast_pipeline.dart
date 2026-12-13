@@ -12,7 +12,8 @@ import '../services/chinese_converter.dart';
 import '../services/rag_service.dart';
 import '../version.dart';
 import '../services/process_runner.dart';
-import '../services/file_lock.dart';
+import '../services/fs_paths.dart';
+import '../services/json_cache_store.dart';
 
 class PodcastPipeline {
   static bool _s2tWarned = false;
@@ -35,14 +36,23 @@ class PodcastPipeline {
     PipelineState? state,
   }) : state = state ?? PipelineState();
 
-  String get _cachePath =>
-      '${ConfigService.instance.config.cachePath}\\podcast\\podcast_processed_cache.json';
+  static String get _cachePath => joinPath(
+      joinPath(ConfigService.instance.config.cachePath, 'podcast'),
+      'podcast_processed_cache.json');
+  static String get _cacheLockPath => joinPath(
+      joinPath(ConfigService.instance.config.cachePath, 'podcast'),
+      'podcast_processed_cache.lock');
+
+  // Phase 5：持久化委派 JsonCacheStore（每次 load 都 reload 重讀磁碟，
+  // 與舊 _loadCacheAsync 的逐集重讀語意一致；鎖檔名沿用舊名互斥）。
+  final JsonCacheStore _store =
+      JsonCacheStore(file: File('podcast_processed_cache.json'));
 
   Future<Map<String, Map<String, dynamic>>> _loadCacheAsync() async {
     try {
-      final f = File(_cachePath);
-      if (!await f.exists()) return {};
-      final json = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      _store.file = File(_cachePath);
+      _store.lockFile = File(_cacheLockPath);
+      final json = await _store.load(reload: true);
       return json.map((k, v) => MapEntry(k, (v as Map<String, dynamic>)));
     } catch (_) {
       return {};
@@ -51,9 +61,9 @@ class PodcastPipeline {
 
   Future<void> _saveCacheAsync(Map<String, Map<String, dynamic>> cache) async {
     try {
-      final lockFile = File('${ConfigService.instance.config.cachePath}\\podcast\\podcast_processed_cache.lock');
-      await FileLock.withLock(lockFile,
-          () => File(_cachePath).writeAsString(jsonEncode(cache), flush: true));
+      _store.file = File(_cachePath);
+      _store.lockFile = File(_cacheLockPath);
+      await _store.save(cache);
     } catch (_) {}
   }
 
