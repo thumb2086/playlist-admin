@@ -66,6 +66,7 @@ class MetadataEnricher {
         log('  進度: ${i + 1}/${files.length} (成功: $success)');
       }
     }
+    await MetadataReader.saveLightCache();
     log('🎉 Metadata 補充完成: $success/${files.length}');
   }
 
@@ -97,7 +98,7 @@ class MetadataEnricher {
     for (int i = 0; i < files.length; i++) {
       final p = files[i];
       try {
-        final meta = await MetadataReader.read(p);
+        final meta = await MetadataReader.readLight(p);
         final cur = (meta.artist ?? '').trim();
         // 空 → 不處理（enrichAll 負責）；已是中文 → 跳過。
         if (cur.isEmpty ||
@@ -475,7 +476,7 @@ class MetadataEnricher {
       if (_isTempArtifact(e.path)) continue;
       if (!low.endsWith('.mp3') && !low.endsWith('.m4a') && !low.endsWith('.flac')) continue;
 
-      final meta = await MetadataReader.read(e.path);
+      final meta = await MetadataReader.readLight(e.path);
       // 判定「缺什麼」不只是 title/artist：album 與 date 缺也要補。
       // 舊邏輯只看 title/artist → 「未分類」裡那批有 title/artist（從檔名來的）
       // 但 album/date 全空的檔案永遠不會被處理，RAG 就顯示「未知的專輯」。
@@ -498,7 +499,7 @@ class MetadataEnricher {
 
   Future<bool> _enrichFile(String filePath, Map<String, Map<String, dynamic>> cacheIndex) async {
     final stem = File(filePath).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-    final meta = await MetadataReader.read(filePath);
+    final meta = await MetadataReader.readLight(filePath);
 
     String? title = meta.title;
     String? artist = meta.artist;

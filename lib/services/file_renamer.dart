@@ -38,7 +38,7 @@ class FileRenamer {
   }
 
   Future<RenameResult> renameFile(String filePath, {bool dryRun = false}) async {
-    final meta = await MetadataReader.read(filePath);
+    final meta = await MetadataReader.readLight(filePath);
     if ((meta.title == null || meta.title!.isEmpty) && (meta.artist == null || meta.artist!.isEmpty)) {
       return RenameResult(success: false, oldPath: filePath, newPath: filePath, message: '無 metadata');
     }
@@ -96,7 +96,7 @@ class FileRenamer {
           final famSize = await File(famPath).length();
           var same = famSize == selfSize;
           if (!same && meta.durationSeconds != null) {
-            final famMeta = await MetadataReader.read(famPath);
+            final famMeta = await MetadataReader.readLight(famPath);
             final fd = famMeta.durationSeconds;
             same = fd != null && (meta.durationSeconds! - fd).abs() <= 10.0;
           }
@@ -133,7 +133,7 @@ class FileRenamer {
             artist.isNotEmpty &&
             title.isNotEmpty &&
             (meta.album ?? '').trim().isNotEmpty) {
-          final otherMeta = await MetadataReader.read(newPath);
+          final otherMeta = await MetadataReader.readLight(newPath);
           final album = meta.album!.trim();
           final otherAlbum = (otherMeta.album ?? '').trim();
           if (album.toLowerCase() != otherAlbum.toLowerCase()) {
@@ -247,6 +247,7 @@ class FileRenamer {
       if ((i + 1) % 50 == 0 || i == files.length - 1) { log('  進度: ${i + 1}/$total (重新命名: $renamed)'); }
     }
 
+    await MetadataReader.saveLightCache();
     log('✅ 完成: $renamed 個重新命名, $skipped 個跳過, $errors 個錯誤');
     return {'total': total, 'renamed': renamed, 'errors': errors, 'skipped': skipped};
   }
