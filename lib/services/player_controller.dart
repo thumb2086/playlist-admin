@@ -20,6 +20,7 @@ import '../services/queue_state.dart';
 import '../services/audio_exts.dart';
 import '../services/fs_paths.dart';
 import '../services/jam_service.dart';
+import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
 import '../services/podcast_service.dart';
 import '../services/sync_client.dart';
@@ -359,7 +360,7 @@ class PlayerController {
       _sourceDetail =
           StreamServer.instance.baseUrl.replaceFirst('http://', '');
       // 防御：清掉尾巴懸空分隔符（artsits 空時曾產生「title - 」→ 404）。
-      final cleanQuery = query.trim().replaceAll(RegExp(r'\s*-\s*$'), '').trim();
+      final cleanQuery = PlaybackSources.cleanStreamQuery(query);
       final url =
           '${StreamServer.instance.baseUrl}/stream/${Uri.encodeComponent(cleanQuery.isEmpty ? query : cleanQuery)}';
       await _player.open(Media(url));
@@ -388,7 +389,7 @@ class PlayerController {
   /// [fromDesktopFallback] 為 true 時錯誤文案不提轉播（桌面用戶用不上）。
   Future<bool> _playStreamDirect(String query,
       {bool fromDesktopFallback = false}) async {
-    final cleanQuery = query.trim().replaceAll(RegExp(r'\s*-\s*$'), '').trim();
+    final cleanQuery = PlaybackSources.cleanStreamQuery(query);
     final q = cleanQuery.isEmpty ? query : cleanQuery;
     // ① 直連。
     try {
@@ -434,12 +435,8 @@ class PlayerController {
 
   /// 轉播位址：lastSyncHost 已是完整基址（區網 http:// 或隧道 https://），
   /// 統一經 SyncClient.baseOf 正規；伺服器要 Token 時帶在查詢參數（mpv 不能帶標頭）。
-  String _relayUrl(String host, String q) {
-    final base = SyncClient.baseOf(host);
-    final tok = ConfigService.instance.config.syncServerToken;
-    final t = tok.isNotEmpty ? '&token=${Uri.encodeComponent(tok)}' : '';
-    return '$base/relay-stream?q=${Uri.encodeComponent(q)}$t';
-  }
+  String _relayUrl(String host, String q) => PlaybackSources.relayUrl(host, q,
+      token: ConfigService.instance.config.syncServerToken);
 
   /// 轉播前先 ping：電腦不在線就不讓 mpv 對著黑洞空等。
   Future<bool> _pingRelay(String host) async {
@@ -556,9 +553,7 @@ class PlayerController {
       // Parse XML for episodes with audio URLs.
       // 封面 fallback 鏈：channel 層 itunes:image → 首個單集層 image →
       // 呼叫端卡片封面（coverUrl 參數已在入口設過，只在 RSS 有圖時覆蓋）。
-      final chCover = RegExp(r'<itunes:image[^>]*href="([^"]+)"').firstMatch(resp.body)?.group(1) ??
-          RegExp(r'<image>\s*<url>([^<]+)</url>\s*</image>', dotAll: true)
-              .firstMatch(resp.body)?.group(1);
+      final chCover = PlaybackSources.channelCoverFromRss(resp.body);
       if (chCover != null) _coverPath = chCover;
       final episodes = _parseRssEpisodes(resp.body);
       if (episodes.isEmpty) {
@@ -586,23 +581,8 @@ class PlayerController {
   }
 
   /// Parse RSS XML to extract episodes with title + audio URL.
-  List<Map<String, String>> _parseRssEpisodes(String xml) {
-    final episodes = <Map<String, String>>[];
-    final itemPattern = RegExp(r'<item>(.*?)</item>', dotAll: true);
-    final titlePattern = RegExp(r'<title><!\[CDATA\[(.*?)\]\]></title>|<title>(.*?)</title>');
-    final urlPattern = RegExp(r'<enclosure[^>]+url="([^"]+)"');
-    for (final match in itemPattern.allMatches(xml)) {
-      final item = match.group(1)!;
-      final titleMatch = titlePattern.firstMatch(item);
-      final title = (titleMatch?.group(1) ?? titleMatch?.group(2) ?? '').trim();
-      final urlMatch = urlPattern.firstMatch(item);
-      final url = urlMatch?.group(1) ?? '';
-      if (url.isNotEmpty && (url.endsWith('.mp3') || url.endsWith('.m4a') || url.contains('audio'))) {
-        episodes.add({'title': title, 'url': url});
-      }
-    }
-    return episodes;
-  }
+  List<Map<String, String>> _parseRssEpisodes(String xml) =>
+      PlaybackSources.parseRssEpisodes(xml);
 
   /// Play a PlaylistItem: direct RSS URL if available, else cache-first, else stream.
   Future<void> playItem(PlaylistItem item) async {
@@ -768,14 +748,8 @@ class PlayerController {
 
   /// show 提示對回訂閱 key（Spotify artist='科技浪' vs 訂閱 key='科技浪 Tech.wav'），
   /// 確保下載落在 pipeline 同一個 podcasts\<節目>\ 資料夾。Public：下載頁共用。
-  String matchSubscribedShow(String hint) {
-    final subs = ConfigService.instance.config.podcastSubscriptions;
-    if (hint.isEmpty) return hint;
-    for (final k in subs.keys) {
-      if (k == hint || k.contains(hint) || hint.contains(k)) return k;
-    }
-    return hint;
-  }
+  String matchSubscribedShow(String hint) => PlaybackSources.matchSubscribedShow(
+      hint, ConfigService.instance.config.podcastSubscriptions.keys);
 
   PlaylistItem _epItem(String title, String show, String audioUrl) => PlaylistItem(
       name: title, artist: show, audioQuery: title, audioUrl: audioUrl);
@@ -1431,18 +1405,9 @@ class PlayerController {
     return null;
   }
 
-  String _titleFromPath(String path) {
-    final stem = File(path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-    // 檔名慣例是「Artist - Title」（與 pipeline 一致），標題取第一段之後
-    if (stem.contains(' - ')) return stem.split(' - ').sublist(1).join(' - ').trim();
-    return stem;
-  }
+  String _titleFromPath(String path) => PlaybackSources.titleFromPath(path);
 
-  String _artistFromPath(String path) {
-    final stem = File(path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-    if (stem.contains(' - ')) return stem.split(' - ').first.trim();
-    return '';
-  }
+  String _artistFromPath(String path) => PlaybackSources.artistFromPath(path);
 
   void dispose() {
     for (final s in _playerSubs) {
