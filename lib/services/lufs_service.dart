@@ -368,12 +368,17 @@ class LufsService {
           timeout: const Duration(minutes: 2));
       if (result == null || result.exitCode != 0) return null;
       final stderr = result.stderr as String? ?? '';
-      final start = stderr.lastIndexOf('{');
-      if (start < 0) return null;
-      final data = jsonDecode(stderr.substring(start)) as Map<String, dynamic>;
-      final i = (data['input_i'] as num?)?.toDouble();
+      // loudnorm JSON 之後還有 muxing 輸出行，必須截到最後一個 } 為止，
+      // 否則 jsonDecode 會因尾巴垃圾失敗（實測全量測回 null、快取永遠空）。
+      final start = stderr.indexOf('{');
+      final end = stderr.lastIndexOf('}');
+      if (start < 0 || end <= start) return null;
+      final data = jsonDecode(stderr.substring(start, end + 1))
+          as Map<String, dynamic>;
+      // loudnorm JSON 的數值是字串（"-21.75"），不能直接 as num。
+      final i = double.tryParse('${data['input_i']}');
       if (i == null || !i.isFinite) return null;
-      return LoudnessAnalysis(i, (data['input_tp'] as num?)?.toDouble());
+      return LoudnessAnalysis(i, double.tryParse('${data['input_tp']}'));
     } catch (_) {
       return null;
     }
@@ -418,8 +423,14 @@ class LufsService {
       {Duration timeout = const Duration(minutes: 15)}) async {
     final stderrBuf = <int>[];
     final outBuf = <int>[];
-    proc.stderr.listen(stderrBuf.addAll);
-    proc.stdout.listen(outBuf.addAll);
+    final stderrDone = Completer<void>();
+    final stdoutDone = Completer<void>();
+    proc.stderr.listen(stderrBuf.addAll, onDone: stderrDone.complete, onError: (_) {
+      if (!stderrDone.isCompleted) stderrDone.complete();
+    });
+    proc.stdout.listen(outBuf.addAll, onDone: stdoutDone.complete, onError: (_) {
+      if (!stdoutDone.isCompleted) stdoutDone.complete();
+    });
     final deadline = DateTime.now().add(timeout);
     while (true) {
       if (isCancelled?.call() ?? false) {
@@ -436,6 +447,10 @@ class LufsService {
         onTimeout: () => -1,
       );
       if (exited != -1) {
+        // exitCode 完成時 stream 尾巴可能還沒送達（loudnorm JSON 在 stderr 最末段，
+        // 競態會吃掉 JSON 導致解析失敗、全量測回 null）；等兩條 stream 收完再回傳。
+        await Future.wait([stderrDone.future, stdoutDone.future])
+            .timeout(const Duration(seconds: 2), onTimeout: () => const []);
         return ProcessResult(proc.pid, exited,
             String.fromCharCodes(outBuf), String.fromCharCodes(stderrBuf));
       }
@@ -537,13 +552,15 @@ class LufsService {
       if (result.exitCode != 0) { onResult(-14.0); return; }
 
       final stderr = result.stderr as String? ?? '';
-      final jsonStart = stderr.lastIndexOf('{');
-      if (jsonStart >= 0) {
+      final jsonStart = stderr.indexOf('{');
+      final jsonEnd = stderr.lastIndexOf('}');
+      if (jsonStart >= 0 && jsonEnd > jsonStart) {
         try {
-          final data = jsonDecode(stderr.substring(jsonStart)) as Map<String, dynamic>;
-          final inputI = data['input_i'];
+          final data = jsonDecode(stderr.substring(jsonStart, jsonEnd + 1))
+              as Map<String, dynamic>;
+          final inputI = double.tryParse('${data['input_i']}');
           if (inputI != null) {
-            onResult((inputI as num).toDouble());
+            onResult(inputI);
             return;
           }
         } catch (_) {}
