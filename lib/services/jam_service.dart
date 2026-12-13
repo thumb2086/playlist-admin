@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import '../services/player_controller.dart';
+import 'jam_playback_port.dart';
 import '../services/spotify_session.dart';
 import '../services/spotify_gql_client.dart';
 import '../services/youtube_service.dart';
@@ -33,8 +33,13 @@ class JamService extends ChangeNotifier {
 
   /// flutter_test 用：test 環境無 libmpv，PlayerController 建不起來。
   /// 開啟後播放器呼叫全變 no-op，協議邏輯照常測試。正式環境恆 false。
+  /// （Phase 3-J1：Jam 不再直接 import PlayerController，改經 JamPlaybackPort；
+  /// 正式環境由 PlayerController.init 注入，testMode 時永遠為 null。）
   static bool testMode = false;
-  static PlayerController? get _pc => testMode ? null : PlayerController.instance;
+  JamPlaybackPort? _port;
+
+  /// PlayerController 啟動時注入自己為播放埠（見 player_controller.init）。
+  void attachPort(JamPlaybackPort port) => _port = port;
 
   // ---------- 公開狀態 ----------
   String mode = 'idle'; // 'idle' | 'host' | 'client'
@@ -126,7 +131,7 @@ class JamService extends ChangeNotifier {
     _myVotes.clear();
     searchResults = [];
     searching = false;
-    _pc?.jamFollowMode = false;
+    _port?.setFollowMode(false);
     _lastUrl = '';
     notifyListeners();
   }
@@ -147,7 +152,7 @@ class JamService extends ChangeNotifier {
     if (mode == 'idle') return;
     mode = 'idle';
     _ws = null;
-    _pc?.jamFollowMode = false;
+    _port?.setFollowMode(false);
     lastError = '與 Relay 的連線中斷';
     notifyListeners();
   }
@@ -174,7 +179,7 @@ class JamService extends ChangeNotifier {
             ? 'host'
             : 'client';
         roomCode = state['code'] as String? ?? '';
-        _pc?.jamFollowMode = mode == 'client';
+        _port?.setFollowMode(mode == 'client');
         _applyState(state);
         _startDriftSync();
         statusText = '';
@@ -240,7 +245,7 @@ class JamService extends ChangeNotifier {
       case 'promoted':
         if (msg['memberId'] == myId) {
           mode = 'host';
-          _pc?.jamFollowMode = false;
+          _port?.setFollowMode(false);
           notifyListeners();
         }
         break;
@@ -295,7 +300,7 @@ class JamService extends ChangeNotifier {
     ts = msg['ts'] as int? ?? 0;
 
     if (current == null) {
-      _pc?.stop();
+      _port?.stop();
       notifyListeners();
       return;
     }
@@ -303,7 +308,7 @@ class JamService extends ChangeNotifier {
     final url = current!['audioUrl'] as String? ?? '';
     if (url.isNotEmpty && url != _lastUrl) {
       _lastUrl = url;
-      _pc?.playJamUrl(url,
+      _port?.playJamUrl(url,
           title: current!['title'] as String? ?? '',
           artist: current!['artist'] as String? ?? '',
           coverUrl: current!['coverUrl'] as String?);
@@ -315,7 +320,7 @@ class JamService extends ChangeNotifier {
   }
 
   void _mirrorPlayPause() {
-    final pc = _pc;
+    final pc = _port;
     if (pc == null) return;
     if (playing) {
       if (!pc.isPlaying) pc.resume();
@@ -329,7 +334,7 @@ class JamService extends ChangeNotifier {
     _driftTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (mode == 'idle') return;
       if (isHost && playing && current != null) {
-        final p = _pc?.position.inMilliseconds ?? 0;
+        final p = _port?.position.inMilliseconds ?? 0;
         if (p > 0) {
           _send({
             'type': 'progress',
@@ -344,14 +349,14 @@ class JamService extends ChangeNotifier {
   }
 
   void _driftCorrect() {
-    final pc = _pc;
+    final pc = _port;
     if (pc == null) return;
     if (pc.title.isEmpty) return;
     final elapsed = DateTime.now().millisecondsSinceEpoch - ts;
     final expected = positionMs + elapsed;
     final actual = pc.position.inMilliseconds;
     if ((expected - actual).abs() > 1500) {
-      pc.jamSeekLocal(Duration(milliseconds: expected));
+      pc.seekLocal(Duration(milliseconds: expected));
     }
   }
 
@@ -372,14 +377,14 @@ class JamService extends ChangeNotifier {
     // 先送 relay（非阻塞）
     _send({
       'type': playing ? 'pause' : 'play',
-      if (isHost) 'pos': _pc?.position.inMilliseconds ?? 0,
+      if (isHost) 'pos': _port?.position.inMilliseconds ?? 0,
     });
     // 本地立即反應（非阻塞）
     unawaited(_localTogglePlay());
   }
 
   Future<void> _localTogglePlay() async {
-    final pc = _pc;
+    final pc = _port;
     if (pc == null) return;
     if (playing) {
       await pc.pause();
@@ -393,7 +398,7 @@ class JamService extends ChangeNotifier {
 
   void seek(Duration pos) {
     _send({'type': 'seek', 'pos': pos.inMilliseconds});
-    _pc?.jamSeekLocal(pos);
+    _port?.seekLocal(pos);
   }
 
   void next() {
@@ -511,7 +516,7 @@ class JamService extends ChangeNotifier {
         'pos': 0,
         'ts': DateTime.now().millisecondsSinceEpoch,
       });
-      await _pc?.playJamUrl(url,
+      await _port?.playJamUrl(url,
           title: (track['title'] ?? '').toString(),
           artist: (track['artist'] ?? '').toString(),
           coverUrl: track['coverUrl'] as String?);

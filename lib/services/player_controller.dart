@@ -16,13 +16,14 @@ import '../services/lufs_service.dart';
 import '../services/player_core.dart';
 import '../services/queue_state.dart';
 import '../services/jam_service.dart';
+import '../services/jam_playback_port.dart';
 import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
 import '../services/snapshot_manager.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
 /// Used by both PlayerBar (bottom bar) and the queue drawer / PlayerPage.
-class PlayerController {
+class PlayerController implements JamPlaybackPort {
   static PlayerController? _instance;
   static PlayerController get instance => _instance ??= PlayerController._();
   PlayerController._();
@@ -290,6 +291,8 @@ class PlayerController {
     });
     // 啟動即推一次：沒播過歌時也要讓 flyout 顯示 app 名而非系統預設值。
     _pushSmtc();
+    // Jam 埠注入（Phase 3-J1）：JamService 之後只經 JamPlaybackPort 驅動本類別。
+    JamService.instance.attachPort(this);
   }
 
   /// Play a local file.
@@ -1004,6 +1007,13 @@ class PlayerController {
   }
 
   /// 本機 seek（jam 成員做 drift 校正用，不會送指令給房主）。
+  // --- JamPlaybackPort（JamService 經此介面驅動播放器，不再直接 import 本類別） ---
+  @override
+  void setFollowMode(bool v) => jamFollowMode = v;
+
+  @override
+  Future<void> seekLocal(Duration pos) => jamSeekLocal(pos);
+
   Future<void> jamSeekLocal(Duration pos) async {
     if (pos.inMilliseconds < 0) return;
     await _player.seek(pos);
