@@ -1,17 +1,18 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import '../services/config_service.dart';
-import '../services/spotify_session.dart';
-import '../services/spotify_gql_client.dart';
+import '../../services/config_service.dart';
+import '../../services/spotify_session.dart';
+import '../../services/spotify_gql_client.dart';
 import 'package:flutter/foundation.dart';
-import '../app.dart';
-import '../services/player_controller.dart';
-import '../services/playlist_parser.dart';
-import '../services/sync_client.dart';
-import 'playlist_detail_page.dart';
-import '../widgets/dark_theme.dart';
-import '../widgets/spotify_login_dialog.dart';
+import '../../app.dart';
+import '../../services/player_controller.dart';
+import '../../services/playlist_parser.dart';
+import '../../services/sync_client.dart';
+import '../../pages/playlist_detail_page.dart';
+import '../../widgets/dark_theme.dart';
+import '../../widgets/spotify_login_dialog.dart';
+import 'search_viewmodel.dart';
 
 /// Spotify search: native GQL search → check local library → stream or queue.
 class SearchPage extends StatefulWidget {
@@ -21,23 +22,8 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
-  final _gql = SpotifyGqlClient();
   final _searchCtrl = TextEditingController();
-  Timer? _debounce;
-  int _searchGen = 0;
-  List<SpotifyTrackItem> _tracks = [];
-  List<SpotifyAlbumItem> _albums = [];
-  List<SpotifyArtistItem> _artists = [];
-  List<SpotifyPodcastShowItem> _podcastShows = [];
-  List<SpotifyPodcastEpisodeItem> _podcastEpisodes = [];
-  String _filter = 'all'; // all / tracks / albums / artists / podcasts
-  bool _searching = false;
-  String _error = '';
-  // 本地索引：stem → 路徑。原本 _findLocal 在 itemBuilder 每列都
-  // existsSync + listSync 整個音樂目錄，改為建一次、builder 純查表。
-  Map<String, String> _localIndex = {};
-  // 手機本機搜尋用：歌單名清單（登入與否都可用，不打 Spotify）。
-  List<String> _localPlaylists = [];
+  late final SearchViewModel _vm;
 
   bool get _isMobile =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -45,16 +31,19 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    SpotifySession.instance.addListener(_onSession);
+    _vm = SearchViewModel(isMobile: _isMobile);
+    _vm.addListener(_onVm);
     _searchCtrl.addListener(_onQueryChanged);
-    _rebuildLocalIndex();
-    _loadLocalPlaylists();
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    SpotifySession.instance.removeListener(_onSession);
-    _debounce?.cancel();
+    _vm.removeListener(_onVm);
+    _vm.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -65,10 +54,7 @@ class _SearchPageState extends State<SearchPage> {
     await showSpotifyLogin(context);
     await SpotifySession.instance.load();
     if (!mounted) return;
-    setState(() {
-      _tracks = [];
-      _error = '';
-    });
+    _vm.clearResults();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(SpotifySession.instance.isLoggedIn
           ? 'Spotify 已重新登入'
@@ -81,11 +67,7 @@ class _SearchPageState extends State<SearchPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 從別頁回來時重建（期間的新下載才會亮本機 badge）。
-    _rebuildLocalIndex();
-  }
-
-  void _onSession() {
-    if (mounted) setState(() {});
+    _vm.rebuildLocalIndex();
   }
 
   void _onQueryChanged() {
@@ -94,67 +76,9 @@ class _SearchPageState extends State<SearchPage> {
       if (mounted) setState(() {});
       return;
     }
-    _debounce?.cancel();
-    final q = _searchCtrl.text.trim();
-    if (q.isEmpty) {
-      setState(() { _tracks = []; _albums = []; _artists = []; _podcastShows = []; _podcastEpisodes = []; });
-      return;
-    }
-    _debounce = Timer(const Duration(milliseconds: 350), () => _search(q));
+    _vm.onQueryChanged(_searchCtrl.text);
   }
 
-  Future<void> _search(String query) async {
-    if (_isMobile) {
-      return; // 手機搜尋走本機歌單/歌曲，不打 Spotify
-    }
-    if (!SpotifySession.instance.isLoggedIn) return;
-    final gen = ++_searchGen;
-    setState(() { _searching = true; _error = ''; });
-    try {
-      final data = await _gql.searchTracks(query, limit: 25);
-      // 慢回應先到會覆蓋新結果：世代不符直接丟棄。
-      if (!mounted || gen != _searchGen) return;
-      final tracks = SpotifyTrackItem.parseSearchTracks(data);
-      final albums = SpotifyAlbumItem.parseSearchAlbums(data);
-      final artists = SpotifyArtistItem.parseSearchArtists(data);
-      final podcastShows = SpotifyPodcastShowItem.parsePodcastShows(data);
-      final podcastEpisodes = SpotifyPodcastEpisodeItem.parsePodcastEpisodes(data);
-      if (mounted) {
-        setState(() {
-          _tracks = tracks;
-          _albums = albums;
-          _artists = artists;
-          _podcastShows = podcastShows;
-          _podcastEpisodes = podcastEpisodes;
-          _searching = false;
-        });
-      }
-    } catch (e) {
-      if (mounted && gen == _searchGen) setState(() { _searching = false; _error = '$e'; });
-    }
-  }
-
-  /// 手機本機歌單名清單：playlists 目錄的 .m3u8 + urlNames 註冊名，去重去內部歌單。
-  Future<void> _loadLocalPlaylists() async {
-    final names = <String>{};
-    try {
-      final cfg = ConfigService.instance.config;
-      names.addAll(cfg.urlNames.values);
-      final dir = Directory(cfg.playlistsPath);
-      if (await dir.exists()) {
-        await for (final f in dir.list(followLinks: false)) {
-          if (f is File && f.path.toLowerCase().endsWith('.m3u8')) {
-            names.add(f.uri.pathSegments.last.replaceAll(
-                RegExp(r'\.m3u8$', caseSensitive: false), ''));
-          }
-        }
-      }
-      names.removeWhere((n) => PlaylistParser.isInternalPlaylist(n));
-    } catch (_) {}
-    if (mounted) {
-      setState(() => _localPlaylists = names.toList()..sort());
-    }
-  }
 
   void _openLocalPlaylist(String name) {
     final cfg = ConfigService.instance.config;
@@ -172,12 +96,12 @@ class _SearchPageState extends State<SearchPage> {
   /// 不顯示 Spotify 登入（手機是電腦的離線分身，搜尋本機就夠）。
   Widget _buildMobileLocalSearch() {
     final q = _searchCtrl.text.trim().toLowerCase();
-    final pls = _localPlaylists
+    final pls = _vm.localPlaylists
         .where((n) => q.isEmpty || n.toLowerCase().contains(q))
         .toList();
     final tracks = q.isEmpty
         ? const <MapEntry<String, String>>[]
-        : (_localIndex.entries.where((e) => e.key.contains(q)).toList()
+        : (_vm.localIndex.entries.where((e) => e.key.contains(q)).toList()
           ..sort((a, b) => a.key.compareTo(b.key)));
     const sectionStyle =
         TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
@@ -280,48 +204,10 @@ class _SearchPageState extends State<SearchPage> {
     return folder == 'music' ? null : folder;
   }
 
-  /// Rebuild the local stem→path index (async, once per search/page open).
-  Future<void> _rebuildLocalIndex() async {
-    final idx = <String, String>{};
-    try {
-      final dir = Directory(ConfigService.instance.config.musicPath);
-      if (await dir.exists()) {
-        // 遞迴：未分類等子資料夾的歌也要搜得到（原本只列根目錄會漏）。
-        await for (final f in dir.list(recursive: true, followLinks: false)) {
-          if (f is File) {
-            idx[File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase()] = f.path;
-          }
-        }
-      }
-    } catch (_) {}
-    if (mounted) setState(() => _localIndex = idx);
-  }
-
-  /// Returns the local music file for [t] if it exists in the library.
-  /// 純查表（_localIndex），無 IO，可安全在 builder 內呼叫。
-  String? _findLocal(SpotifyTrackItem t) {
-    if (_localIndex.isEmpty) return null;
-    final targets = [
-      t.displayName.toLowerCase(),
-      '${t.name} - ${t.artists.join(' ')}'.toLowerCase(),
-      t.name.toLowerCase(),
-    ];
-    for (final target in targets) {
-      final hit = _localIndex[target];
-      if (hit != null) return hit;
-    }
-    for (final target in targets) {
-      if (target.isEmpty) continue;
-      for (final e in _localIndex.entries) {
-        if (e.key.contains(target) || target.contains(e.key)) return e.value;
-      }
-    }
-    return null;
-  }
 
   /// Play: local file if available, else resolve stream URL.
   Future<void> _play(SpotifyTrackItem t) async {
-    final local = _findLocal(t);
+    final local = _vm.findLocal(t);
     if (local != null) {
       PlayerController.instance.play(local, title: t.name, artist: t.artists.join(', '), coverUrl: t.coverUrl, album: t.album);
       return;
@@ -407,11 +293,11 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ]),
           SizedBox(height: 12),
-          if (_searching)
+          if (_vm.searching)
             Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_error.isNotEmpty)
-            Expanded(child: Center(child: Text('搜尋失敗: $_error', style: TextStyle(color: AppColors.error))))
-          else if (_tracks.isEmpty && _albums.isEmpty && _artists.isEmpty)
+          else if (_vm.error.isNotEmpty)
+            Expanded(child: Center(child: Text('搜尋失敗: $_vm.error', style: TextStyle(color: AppColors.error))))
+          else if (_vm.tracks.isEmpty && _vm.albums.isEmpty && _vm.artists.isEmpty)
             Expanded(
               child: Center(child: Text('輸入關鍵字開始搜尋', style: TextStyle(color: AppColors.textMuted))),
             )
@@ -426,8 +312,8 @@ class _SearchPageState extends State<SearchPage> {
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
                           label: Text(f.$2, style: const TextStyle(fontSize: 12)),
-                          selected: _filter == f.$1,
-                          onSelected: (_) => setState(() => _filter = f.$1),
+                          selected: _vm.filter == f.$1,
+                          onSelected: (_) => _vm.setFilter(f.$1),
                         ),
                       ),
                   ]),
@@ -445,7 +331,7 @@ class _SearchPageState extends State<SearchPage> {
   // placeholder removed
             void _searchByName(String name) {
     _searchCtrl.text = name;
-    _search(name);
+    _vm.search(name);
   }
 
   void _openSpotify(String uri) {
@@ -460,14 +346,14 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Widget _buildSearchResults() {
-    if (_filter == 'albums') {
-      if (_albums.isEmpty) {
+    if (_vm.filter == 'albums') {
+      if (_vm.albums.isEmpty) {
         return Center(child: Text('無專輯結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView.builder(
-        itemCount: _albums.length,
+        itemCount: _vm.albums.length,
         itemBuilder: (ctx, i) {
-          final a = _albums[i];
+          final a = _vm.albums[i];
           return ListTile(
             dense: true,
             leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 4, label: a.name, subtitle: a.artists.join(', '), icon: Icons.album_rounded),
@@ -480,14 +366,14 @@ class _SearchPageState extends State<SearchPage> {
         },
       );
     }
-    if (_filter == 'artists') {
-      if (_artists.isEmpty) {
+    if (_vm.filter == 'artists') {
+      if (_vm.artists.isEmpty) {
         return Center(child: Text('無藝人結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView.builder(
-        itemCount: _artists.length,
+        itemCount: _vm.artists.length,
         itemBuilder: (ctx, i) {
-          final a = _artists[i];
+          final a = _vm.artists[i];
           return ListTile(
             dense: true,
             leading: CachedCover(url: a.coverUrl, width: 40, height: 40, radius: 20, label: a.name, icon: Icons.person_rounded),
@@ -498,13 +384,13 @@ class _SearchPageState extends State<SearchPage> {
         },
       );
     }
-    if (_filter == 'podcasts') {
-      if (_podcastShows.isEmpty && _podcastEpisodes.isEmpty) {
+    if (_vm.filter == 'podcasts') {
+      if (_vm.podcastShows.isEmpty && _vm.podcastEpisodes.isEmpty) {
         return Center(child: Text('無 Podcast 結果', style: TextStyle(color: AppColors.textMuted)));
       }
       return ListView(
         children: [
-          if (_podcastShows.isNotEmpty) ..._podcastShows.map((s) => ListTile(
+          if (_vm.podcastShows.isNotEmpty) ..._vm.podcastShows.map((s) => ListTile(
             dense: true,
             leading: CachedCover(url: s.coverUrl, width: 40, height: 40, radius: 4, label: s.name, subtitle: s.publisher, icon: Icons.podcasts_rounded),
             title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -513,12 +399,12 @@ class _SearchPageState extends State<SearchPage> {
             trailing: Icon(Icons.open_in_new_rounded, size: 16, color: AppColors.textMuted),
             onTap: () => _openSpotify(s.uri),
           )),
-          if (_podcastEpisodes.isNotEmpty) ...[
+          if (_vm.podcastEpisodes.isNotEmpty) ...[
             Padding(
               padding: EdgeInsets.fromLTRB(4, 8, 4, 4),
               child: Text('單集', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             ),
-            ..._podcastEpisodes.map((e) => ListTile(
+            ..._vm.podcastEpisodes.map((e) => ListTile(
               dense: true,
               leading: CachedCover(url: e.coverUrl, width: 40, height: 40, radius: 4, label: e.name, subtitle: e.showName, icon: Icons.mic_rounded),
               title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -531,14 +417,14 @@ class _SearchPageState extends State<SearchPage> {
         ],
       );
     }
-    if (_tracks.isEmpty) {
+    if (_vm.tracks.isEmpty) {
       return Center(child: Text('無歌曲結果', style: TextStyle(color: AppColors.textMuted)));
     }
     return ListView.builder(
-      itemCount: _tracks.length,
+      itemCount: _vm.tracks.length,
       itemBuilder: (ctx, i) {
-        final t = _tracks[i];
-        final local = _findLocal(t);
+        final t = _vm.tracks[i];
+        final local = _vm.findLocal(t);
         return ListTile(
           dense: true,
           leading: CachedCover(url: t.coverUrl, width: 40, height: 40, radius: 4, label: t.name, subtitle: t.artists.join(', '), icon: Icons.music_note_rounded),

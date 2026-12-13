@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/dark_theme.dart';
 import 'features/home/home_screen.dart';
-import 'pages/search_page.dart';
+import 'features/search/search_screen.dart';
 import 'features/jam/jam_screen.dart';
 import 'features/library/library_screen.dart';
 import 'pages/pipeline_page.dart';
