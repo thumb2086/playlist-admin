@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math';
 import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import '../models/playlist_item.dart';
 import '../services/config_service.dart';
 import '../services/cover_cache.dart';
@@ -19,7 +18,6 @@ import '../services/queue_state.dart';
 import '../services/jam_service.dart';
 import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
-import '../services/podcast_service.dart';
 import '../services/snapshot_manager.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
@@ -482,46 +480,18 @@ class PlayerController {
     _isPlaying = false;
     _notify();
     try {
-      final cfg = ConfigService.instance.config;
-      var rssUrl = cfg.podcastSubscriptions[showName];
-      // 未訂閱的節目 → iTunes 搜同名節目拿 feed 兜底（訂閱清單外也能聽）。
-      if (rssUrl == null || rssUrl.isEmpty) {
-        try {
-          final shows = await PodcastService.instance.searchPodcasts(showName);
-          final hit = shows.where((s) => s.feedUrl.isNotEmpty).firstOrNull;
-          if (hit != null) {
-            rssUrl = hit.feedUrl;
-            _statusText = '載入 Podcast: $showName（未訂閱，iTunes 解析）';
-            _notify();
-          }
-        } catch (_) {}
-      }
-      if (rssUrl == null || rssUrl.isEmpty) {
-        _statusText = '找不到 RSS: $showName（未訂閱且 iTunes 無結果）';
+      final r = await PlaybackSources.resolveLatestEpisode(showName, onStatus: (s) {
+        _statusText = s;
+        _notify();
+      });
+      if (r.cover != null) _coverPath = r.cover;
+      final failure = r.failure;
+      if (failure != null) {
+        _statusText = failure;
         _notify();
         return;
       }
-      // Fetch RSS feed.
-      final resp = await http.get(Uri.parse(rssUrl),
-          headers: {'User-Agent': 'Mozilla/5.0'}).timeout(const Duration(seconds: 15));
-      if (resp.statusCode != 200) {
-        _statusText = 'RSS 載入失敗: ${resp.statusCode}';
-        _notify();
-        return;
-      }
-      // Parse XML for episodes with audio URLs.
-      // 封面 fallback 鏈：channel 層 itunes:image → 首個單集層 image →
-      // 呼叫端卡片封面（coverUrl 參數已在入口設過，只在 RSS 有圖時覆蓋）。
-      final chCover = PlaybackSources.channelCoverFromRss(resp.body);
-      if (chCover != null) _coverPath = chCover;
-      final episodes = _parseRssEpisodes(resp.body);
-      if (episodes.isEmpty) {
-        _statusText = '找不到集數: $showName';
-        _notify();
-        return;
-      }
-      // Play first episode (latest).
-      final ep = episodes.first;
+      final ep = r.ep!;
       _resetAudioInfo();
       _sourceKind = 'RSS 直連（Podcast）';
       _sourceDetail = Uri.tryParse(ep['url'] ?? '')?.host ?? '';
@@ -533,15 +503,13 @@ class PlayerController {
       await _player.open(Media(ep['url']!));
       _isPlaying = true;
       _pushSmtc();
+
     } catch (e) {
       _statusText = '錯誤: $e';
     }
     _notify();
   }
 
-  /// Parse RSS XML to extract episodes with title + audio URL.
-  List<Map<String, String>> _parseRssEpisodes(String xml) =>
-      PlaybackSources.parseRssEpisodes(xml);
 
   /// Play a PlaylistItem: direct RSS URL if available, else cache-first, else stream.
   Future<void> playItem(PlaylistItem item) async {

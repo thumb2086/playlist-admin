@@ -192,6 +192,49 @@ class PlaybackSources {
     } catch (_) {}
     return false;
   }
+  /// 節目首集解析（Phase 3-3c）：訂閱 RSS → iTunes 兜底 → 抓 XML → 首集 + channel 封面。
+  /// 成功回 (ep, cover, failure=null)；失敗回 failure=原狀態文案（cover 仍可能非 null，
+  /// 與舊行為一致：channel 封面先套用才報找不到集數）。iTunes 命中的狀態文案經
+  /// onStatus 即時回報（呼叫端套用 + notify）。HTTP 例外向上拋由呼叫端接住。
+  static Future<({Map<String, String>? ep, String? cover, String? failure})>
+      resolveLatestEpisode(String showName,
+          {required void Function(String status) onStatus}) async {
+    final cfg = ConfigService.instance.config;
+    var rssUrl = cfg.podcastSubscriptions[showName];
+    // 未訂閱的節目 → iTunes 搜同名節目拿 feed 兜底（訂閱清單外也能聽）。
+    if (rssUrl == null || rssUrl.isEmpty) {
+      try {
+        final shows = await PodcastService.instance.searchPodcasts(showName);
+        final hit = shows.where((s) => s.feedUrl.isNotEmpty).firstOrNull;
+        if (hit != null) {
+          rssUrl = hit.feedUrl;
+          onStatus('載入 Podcast: $showName（未訂閱，iTunes 解析）');
+        }
+      } catch (_) {}
+    }
+    if (rssUrl == null || rssUrl.isEmpty) {
+      return (
+        ep: null,
+        cover: null,
+        failure: '找不到 RSS: $showName（未訂閱且 iTunes 無結果）'
+      );
+    }
+    // Fetch RSS feed.
+    final resp = await http
+        .get(Uri.parse(rssUrl), headers: {'User-Agent': 'Mozilla/5.0'})
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode != 200) {
+      return (ep: null, cover: null, failure: 'RSS 載入失敗: ${resp.statusCode}');
+    }
+    // 封面 fallback 鏈：channel 層 itunes:image → 首個單集層 image →
+    // 呼叫端卡片封面（coverUrl 參數已在入口設過，只在 RSS 有圖時覆蓋）。
+    final chCover = PlaybackSources.channelCoverFromRss(resp.body);
+    final episodes = PlaybackSources.parseRssEpisodes(resp.body);
+    if (episodes.isEmpty) {
+      return (ep: null, cover: chCover, failure: '找不到集數: $showName');
+    }
+    return (ep: episodes.first, cover: chCover, failure: null);
+  }
 }
 
 /// 本機音樂庫 stem 索引（30 秒 TTL；Phase 3-2 自 PlayerController 搬入，語意不變）。
