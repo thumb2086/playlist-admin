@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'fs_paths.dart';
+import 'json_cache_store.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'config_service.dart';
@@ -90,6 +92,9 @@ class MetadataReader {
   static final Map<String, Map<String, dynamic>> _lightCache = {};
   static bool _lightLoaded = false;
   static bool _lightDirty = false;
+  // Phase 5：持久化委派 JsonCacheStore（指紋驗證/prune/dirty 留本類）。
+  static final JsonCacheStore _lightStore =
+      JsonCacheStore(file: File('metadata_cache.json'));
 
   static Future<void> _ensureLightLoaded() async {
     if (_lightLoaded) return;
@@ -97,16 +102,14 @@ class MetadataReader {
     try {
       final base = ConfigService.instance.config.basePath;
       if (base.isEmpty) return;
-      var f = File('$base\\data\\metadata_cache.json');
-      if (!await f.exists()) {
-        final old = File('$base\\metadata_cache.json');
-        if (!await old.exists()) return;
-        f = old;
-      }
-      final decoded =
-          jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      decoded.forEach((k, v) {
-        if (v is Map<String, dynamic>) _lightCache[k] = v;
+      _lightStore.file = File(
+          joinPath(joinPath(base, 'data'), 'metadata_cache.json'));
+      _lightStore.legacyFile = File(joinPath(base, 'metadata_cache.json'));
+      await _lightStore.load(onLoad: (decoded) {
+        _lightCache.clear();
+        decoded.forEach((k, v) {
+          if (v is Map<String, dynamic>) _lightCache[k] = v;
+        });
       });
     } catch (_) {}
   }
@@ -171,10 +174,9 @@ class MetadataReader {
       final base = ConfigService.instance.config.basePath;
       if (base.isEmpty) return;
       _lightCache.removeWhere((k, v) => !File(k).existsSync());
-      await Directory('$base\\data').create(recursive: true);
-      final tmp = File('$base\\data\\metadata_cache.json.tmp');
-      await tmp.writeAsString(jsonEncode(_lightCache));
-      await tmp.rename('$base\\data\\metadata_cache.json');
+      _lightStore.file = File(
+          joinPath(joinPath(base, 'data'), 'metadata_cache.json'));
+      await _lightStore.save(_lightCache);
     } catch (_) {}
   }
 
