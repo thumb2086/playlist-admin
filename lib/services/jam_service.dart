@@ -39,7 +39,29 @@ class JamService extends ChangeNotifier {
   JamPlaybackPort? _port;
 
   /// PlayerController 啟動時注入自己為播放埠（見 player_controller.init）。
-  void attachPort(JamPlaybackPort port) => _port = port;
+  /// 同時把 Jam 的命令處理註冊進埠，讓播放器閘門只透過回呼轉送（Phase 3-J2）。
+  void attachPort(JamPlaybackPort port) {
+    _port = port;
+    port.registerJamHandlers(
+      onNext: next,
+      onPrevious: previous,
+      onTogglePlay: togglePlay,
+      onSeek: seek,
+    );
+  }
+
+  /// 把目前房間角色推給播放器閘門（host 僅在房間正在播時才算 host，
+  /// 與舊 _jamHostActive 的 `current != null` 條件等價）。
+  void _pushGate() {
+    if (mode == 'idle') {
+      _port?.setGateMode(JamGateMode.none);
+    } else if (mode == 'host') {
+      _port?.setGateMode(
+          current != null ? JamGateMode.host : JamGateMode.none);
+    } else {
+      _port?.setGateMode(JamGateMode.follower);
+    }
+  }
 
   // ---------- 公開狀態 ----------
   String mode = 'idle'; // 'idle' | 'host' | 'client'
@@ -131,7 +153,7 @@ class JamService extends ChangeNotifier {
     _myVotes.clear();
     searchResults = [];
     searching = false;
-    _port?.setFollowMode(false);
+    _pushGate();
     _lastUrl = '';
     notifyListeners();
   }
@@ -152,7 +174,7 @@ class JamService extends ChangeNotifier {
     if (mode == 'idle') return;
     mode = 'idle';
     _ws = null;
-    _port?.setFollowMode(false);
+    _pushGate();
     lastError = '與 Relay 的連線中斷';
     notifyListeners();
   }
@@ -179,8 +201,8 @@ class JamService extends ChangeNotifier {
             ? 'host'
             : 'client';
         roomCode = state['code'] as String? ?? '';
-        _port?.setFollowMode(mode == 'client');
         _applyState(state);
+        _pushGate();
         _startDriftSync();
         statusText = '';
         lastError = '';
@@ -245,7 +267,7 @@ class JamService extends ChangeNotifier {
       case 'promoted':
         if (msg['memberId'] == myId) {
           mode = 'host';
-          _port?.setFollowMode(false);
+          _pushGate();
           notifyListeners();
         }
         break;
@@ -295,6 +317,7 @@ class JamService extends ChangeNotifier {
 
   void _applyTrackChange(Map<String, dynamic> msg) {
     current = msg['current'] as Map<String, dynamic>?;
+    _pushGate();
     playing = msg['playing'] as bool? ?? false;
     positionMs = msg['pos'] as int? ?? 0;
     ts = msg['ts'] as int? ?? 0;

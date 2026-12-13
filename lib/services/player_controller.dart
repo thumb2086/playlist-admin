@@ -86,13 +86,13 @@ class PlayerController implements JamPlaybackPort {
     return b > 10000 ? b / 1000.0 : b;
   }
 
-  // 在「一起聽」房間內以成員身份連線時為 true：控制動作改送給房主。
-  bool jamFollowMode = false;
+  // Jam 命令閘門（Phase 3-J2）：狀態快照由 JamService 經埠推送（取代舊版
+  // 直接欄位 + 直接 poll 模式判斷）；命令處理由 Jam 注入回呼，
+  // 本類別不再直接呼叫 JamService 的 next/previous/togglePlay/seek。
+  JamGateMode _jamGate = JamGateMode.none;
+  ({void Function() next, void Function() previous, void Function() toggle,
+    void Function(Duration pos) seek})? _jamHandlers;
 
-  // 房主身份且房間正在播 jam 歌 → 控制列/自動接歌也要走 jam（否則成員收不到）。
-  bool get _jamHostActive =>
-      JamService.instance.mode == 'host' &&
-      JamService.instance.current != null;
   // PlaylistItem data for prefetch (query + isrc per queue slot).
   // Playback history scrobble state.
   String _recordedSongKey = '';
@@ -186,10 +186,10 @@ class PlayerController implements JamPlaybackPort {
     unawaited(_core.raiseVolumeMax());
     unawaited(LufsService.instance.preloadAnalysis());
     _playerSubs.add(_player.stream.completed.listen((_) async {
-      if (jamFollowMode) return;
-      if (_jamHostActive) {
+      if (_jamGate == JamGateMode.follower) return;
+      if (_jamGate == JamGateMode.host) {
         // jam 房主播完 → 接房間佇列（relay host_next → 解析 → 成員跟播）。
-        JamService.instance.next();
+        _jamHandlers?.next();
         return;
       }
       if (_loadFailed) {
@@ -225,7 +225,7 @@ class PlayerController implements JamPlaybackPort {
       if (_autoplay &&
           _title.isNotEmpty &&
           !_currentIsPodcast &&
-          !jamFollowMode) {
+          _jamGate == JamGateMode.none) {
         await _playRadio();
         return;
       }
@@ -851,8 +851,8 @@ class PlayerController implements JamPlaybackPort {
   }
 
   void next() {
-    if (jamFollowMode || _jamHostActive) {
-      JamService.instance.next();
+    if (_jamGate != JamGateMode.none) {
+      _jamHandlers?.next();
       return;
     }
     if (_q.paths.isEmpty) {
@@ -890,8 +890,8 @@ class PlayerController implements JamPlaybackPort {
   }
 
   void previous() {
-    if (jamFollowMode || _jamHostActive) {
-      JamService.instance.previous();
+    if (_jamGate != JamGateMode.none) {
+      _jamHandlers?.previous();
       return;
     }
     if (_q.paths.isEmpty) {
@@ -912,9 +912,9 @@ class PlayerController implements JamPlaybackPort {
   }
 
   void togglePlay() {
-    if (jamFollowMode || _jamHostActive) {
+    if (_jamGate != JamGateMode.none) {
       // jam 中的本地 play/pause 都要廣播給房間，不能只動本機。
-      JamService.instance.togglePlay();
+      _jamHandlers?.toggle();
       return;
     }
     if (_isPlaying) {
@@ -930,8 +930,8 @@ class PlayerController implements JamPlaybackPort {
 
   /// 播放（resume）— jam 房間房主/成員共用。
   Future<void> resume() async {
-    if (jamFollowMode) {
-      JamService.instance.togglePlay();
+    if (_jamGate == JamGateMode.follower) {
+      _jamHandlers?.toggle();
       return;
     }
     await _player.play();
@@ -942,8 +942,8 @@ class PlayerController implements JamPlaybackPort {
 
   /// 暫停 — jam 房間房主/成員共用。
   Future<void> pause() async {
-    if (jamFollowMode) {
-      JamService.instance.togglePlay();
+    if (_jamGate == JamGateMode.follower) {
+      _jamHandlers?.toggle();
       return;
     }
     await _player.pause();
@@ -962,7 +962,7 @@ class PlayerController implements JamPlaybackPort {
 
   /// 播放一個遠端 URL（jam 成員收到房主提供的串流 URL 時用）。
   /// 房主給的是 PC 解析的 googlevideo 直鏈：手機網路下常 403（宿舍網），
-  /// 且失敗原本無聲無息（error listener 在 jamFollowMode 直接 return）。
+  /// 且失敗原本無聲無息（error listener 在 follower 閘門直接 return）。
   /// 手機改走自己的解析（直連→轉播→房主 URL 兜底），並把失敗寫進狀態列。
   Future<void> playJamUrl(String url,
       {String? title, String? artist, String? coverUrl}) async {
@@ -1009,7 +1009,17 @@ class PlayerController implements JamPlaybackPort {
   /// 本機 seek（jam 成員做 drift 校正用，不會送指令給房主）。
   // --- JamPlaybackPort（JamService 經此介面驅動播放器，不再直接 import 本類別） ---
   @override
-  void setFollowMode(bool v) => jamFollowMode = v;
+  void setGateMode(JamGateMode mode) => _jamGate = mode;
+
+  @override
+  void registerJamHandlers({
+    required void Function() onNext,
+    required void Function() onPrevious,
+    required void Function() onTogglePlay,
+    required void Function(Duration pos) onSeek,
+  }) {
+    _jamHandlers = (next: onNext, previous: onPrevious, toggle: onTogglePlay, seek: onSeek);
+  }
 
   @override
   Future<void> seekLocal(Duration pos) => jamSeekLocal(pos);
@@ -1090,8 +1100,8 @@ class PlayerController implements JamPlaybackPort {
   }
 
   Future<void> seek(Duration pos) async {
-    if (jamFollowMode || _jamHostActive) {
-      JamService.instance.seek(pos);
+    if (_jamGate != JamGateMode.none) {
+      _jamHandlers?.seek(pos);
       return;
     }
     await _player.seek(pos);
