@@ -204,7 +204,9 @@ class LyricsService {
     if (LrclibLyricsProvider.isBlocked) return [];
     try {
       final uri = Uri.https('lrclib.net', '/api/search', {'q': query});
-      final resp = await http.get(uri).timeout(const Duration(seconds: 10));
+      final resp = await http.get(uri, headers: {
+        'User-Agent': 'playlist-admin/1.0',
+      }).timeout(const Duration(seconds: 10));
       // 429 也要冷卻，否則 search 會變成另一個 hammer 來源
       if (resp.statusCode == 429) {
         final ra = LrclibLyricsProvider.retryAfterSec(resp) ?? 60;
@@ -218,7 +220,7 @@ class LyricsService {
         artist: item['artistName'] as String? ?? '',
         track: item['trackName'] as String? ?? '',
         album: item['albumName'] as String? ?? '',
-        durationSec: item['duration'] as int? ?? 0,
+        durationSec: (item['duration'] as num?)?.toInt() ?? 0,
         hasSynced: (item['syncedLyrics'] as String? ?? '').trim().isNotEmpty,
       )).toList();
     } catch (e) {

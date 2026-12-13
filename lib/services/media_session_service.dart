@@ -81,6 +81,7 @@ class _MediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
+    await MediaSessionService.ensureNotificationPermission();
     if (!_ctrl.isPlaying) await _ctrl.resume();
   }
 
@@ -118,7 +119,27 @@ class MediaSessionService {
   /// 在第一幀後呼叫（需要 Activity 才能跳系統權限對話框）。
   static Future<void> requestNotificationPermission() async {
     if (kIsWeb || !Platform.isAndroid) return;
+    // init 失敗過的話在這裡重試一次（第一次在 runApp 前，環境可能未就緒）。
+    if (!_started) await init();
+    await ensureNotificationPermission();
+  }
+
+  static bool _permSettingsOpened = false;
+
+  /// 播放時確保通知權限：被拒絕就再次請求；永久拒絕則帶去系統設定頁。
+  /// （只在第一幀請求時使用者若點了拒絕，後面就永遠沒有面板。）
+  static Future<void> ensureNotificationPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return;
     try {
+      final st = await Permission.notification.status;
+      if (st.isGranted || st.isLimited) return;
+      if (st.isPermanentlyDenied) {
+        if (!_permSettingsOpened) {
+          _permSettingsOpened = true;
+          await openAppSettings();
+        }
+        return;
+      }
       await Permission.notification.request();
     } catch (_) {}
   }
@@ -139,6 +160,11 @@ class MediaSessionService {
           androidShowNotificationBadge: true,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      // 不要靜默吞：init 失敗 = 系統面板永遠不會出現，至少 log 出來，
+      // 且允許後續 requestNotificationPermission 時重試 init。
+      _started = false;
+      debugPrint('[media-session] init failed: $e');
+    }
   }
 }

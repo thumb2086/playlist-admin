@@ -22,13 +22,30 @@ Widget _coverWidget(PlayerController ctrl, double size, double radius) {
           borderRadius: BorderRadius.circular(radius),
           child: SizedBox(width: size, height: size),
         );
-    final cp = ctrl.coverPath;
-    if (cp == null) return placeholder();
     final bytes = ctrl.getArtworkBytes();
     if (bytes != null) {
       return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => placeholder());
     }
+    // coverPath 為空時也要查同步封面：手機本機播放的 item.coverUrl 常為空，
+    // 提前 return 會讓下面同步圖備援永遠走不到（現在播放頁全黑那個 bug）。
+    final playingPath0 = ctrl.currentPlayingPath;
+    if (playingPath0 != null) {
+      final stem0 = playingPath0
+          .split(RegExp(r'[\\/]'))
+          .last
+          .replaceAll(RegExp(r'\.\w+$'), '');
+      final synced0 = SyncClient.localTrackCoverPath(stem0);
+      if (synced0 != null && File(synced0).existsSync()) {
+        return Image.file(File(synced0),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => placeholder());
+      }
+    }
+    final cp = ctrl.coverPath;
+    if (cp == null) return placeholder();
     if (cp.startsWith('http')) {
       return CachedCover(
         url: cp,
@@ -714,19 +731,9 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
   }
 
   Widget? _ambientImage(Size mq) {
-    final cp = _ctrl.coverPath;
-    if (cp == null) return null;
     final bytes = _ctrl.getArtworkBytes();
     if (bytes != null) return Image.memory(bytes, fit: BoxFit.cover);
-    if (cp.startsWith('http')) {
-      return CachedCover(
-          url: cp,
-          width: mq.width,
-          height: mq.height,
-          radius: 0,
-          label: _ctrl.title,
-          subtitle: _ctrl.artist);
-    }
+    // 同步封面備援優先於 coverPath 判空（手機本機播放 coverPath 常為空）
     final playingPath = _ctrl.currentPlayingPath;
     if (playingPath != null) {
       final stem = playingPath
@@ -737,6 +744,17 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
       if (syncedCover != null && File(syncedCover).existsSync()) {
         return Image.file(File(syncedCover), fit: BoxFit.cover);
       }
+    }
+    final cp = _ctrl.coverPath;
+    if (cp == null) return null;
+    if (cp.startsWith('http')) {
+      return CachedCover(
+          url: cp,
+          width: mq.width,
+          height: mq.height,
+          radius: 0,
+          label: _ctrl.title,
+          subtitle: _ctrl.artist);
     }
     if (File(cp).existsSync()) return Image.file(File(cp), fit: BoxFit.cover);
     return null;

@@ -121,7 +121,7 @@ class LrclibLyricsProvider implements LyricsProvider {
           final uri = Uri.https('lrclib.net', '/api/get', params);
           final resp = await http
               .get(uri, headers: {'User-Agent': 'playlist-admin/$appVersion'})
-              .timeout(const Duration(seconds: 15));
+              .timeout(Duration(seconds: interactive ? 8 : 15));
 
           if (resp.statusCode == 200) {
             final data = jsonDecode(resp.body);
@@ -131,7 +131,9 @@ class LrclibLyricsProvider implements LyricsProvider {
               album: data['albumName'] as String? ?? album ?? '',
               syncedLyrics: data['syncedLyrics'] as String?,
               plainLyrics: data['plainLyrics'] as String?,
-              durationSec: data['duration'] as int? ?? durationSec ?? 0,
+              // LRCLib 的 duration 是浮點數（292.0），`as int?` 會拋例外被吞掉整筆回 null
+              durationSec:
+                  (data['duration'] as num?)?.toInt() ?? durationSec ?? 0,
             );
           } else if (resp.statusCode == 429) {
             // 被限流：撐住全域冷卻（預設 60s，尊重 Retry-After），別再硬打
@@ -148,7 +150,9 @@ class LrclibLyricsProvider implements LyricsProvider {
             break;
           }
         } catch (_) {
-          return null;
+          // 單一參數組例外（逾時/連線）只跳過這一組，繼續試下一組參數，
+          // 不要整段回 null（舊寫法讓第一組逾時就整首歌詞放棄）。
+          continue;
         }
       }
     }
