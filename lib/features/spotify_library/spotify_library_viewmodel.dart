@@ -1,0 +1,177 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import '../../services/config_service.dart';
+import '../../services/spotify_library_service.dart';
+import '../../services/spotify_oauth_service.dart';
+
+/// Spotify 官方音樂庫狀態（Phase 4）：登入流程、tab 載入、匯入本機歌單。
+/// SnackBar 等 BuildContext 操作留 Screen（importPlaylist 回傳要顯示的訊息）。
+class SpotifyLibraryViewModel extends ChangeNotifier {
+  SpotifyLibraryViewModel() {
+    SpotifyOAuthService.instance.load().then((_) async {
+      if (_disposed) return;
+      if (loggedIn) await refresh();
+      _notify();
+    });
+  }
+
+  bool loading = false;
+  bool loggingIn = false;
+  String? status;
+  String tab = 'playlists';
+  List<Map<String, dynamic>> items = [];
+
+  bool _disposed = false;
+
+  bool get loggedIn => SpotifyOAuthService.instance.isLoggedIn;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void setTab(String t) {
+    tab = t;
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    loading = true;
+    status = null;
+    _notify();
+    try {
+      List<Map<String, dynamic>> data = const [];
+      switch (tab) {
+        case 'playlists':
+          data = await SpotifyLibraryService.instance.fetchPlaylists(force: true);
+          break;
+        case 'tracks':
+          data = await SpotifyLibraryService.instance.fetchSavedTracks(force: true);
+          break;
+        case 'albums':
+          data = await SpotifyLibraryService.instance.fetchSavedAlbums(force: true);
+          break;
+        case 'shows':
+          data = await SpotifyLibraryService.instance.fetchSavedShows(force: true);
+          break;
+      }
+      if (_disposed) return;
+      items = data;
+      loading = false;
+      _notify();
+    } catch (e) {
+      if (!_disposed) {
+        status = '載入失敗: $e';
+        loading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> loginFlow(String clientId) async {
+    final cid = clientId.trim();
+    if (cid.isEmpty) {
+      status = '請先填 Client ID';
+      _notify();
+      return;
+    }
+    loggingIn = true;
+    status = '等待瀏覽器授權…';
+    _notify();
+    await SpotifyOAuthService.instance.setClientId(cid);
+    final ok = await SpotifyOAuthService.instance.login();
+    if (_disposed) return;
+    if (ok) {
+      loggingIn = false;
+      status = '登入成功';
+      _notify();
+      await refresh();
+    } else {
+      loggingIn = false;
+      status = '登入失敗或超時';
+      _notify();
+    }
+  }
+
+  Future<void> logout() async {
+    SpotifyOAuthService.instance.disposeServer();
+    // logout by clearing oauth file
+    final f = File('${ConfigService.instance.config.cachePath}\\spotify\\spotify_oauth.json');
+    if (f.existsSync()) f.deleteSync();
+    SpotifyOAuthService.instance.load();
+    items = [];
+    status = '已登出';
+    _notify();
+  }
+
+  /// 由目前 tab 資料產生 m3u8 檔，供本機 pipeline 同步 missing tracks。
+  /// 回傳要顯示的 SnackBar 訊息（null=不顯示），含匯入成功後的刷新。
+  Future<String?> importPlaylist(String id, String name) async {
+    try {
+      // fetch tracks for that playlist
+      final tracks = <String>[];
+      String? url = 'https://api.spotify.com/v1/playlists/$id/tracks?limit=100';
+      while (url != null && url.isNotEmpty) {
+        final data = await _authedGet(url);
+        if (data == null) break;
+        for (final it in (data['items'] as List? ?? [])) {
+          final tr = (it is Map ? it['track'] : null);
+          if (tr is Map) {
+            final n = (tr['name'] ?? '').toString();
+            final a = (tr['artists'] is List && (tr['artists'] as List).isNotEmpty)
+                ? (tr['artists'][0]['name'] ?? '').toString()
+                : '';
+            if (n.isNotEmpty) tracks.add('$n - $a');
+          }
+        }
+        final next = data['next'];
+        url = next is String && next.isNotEmpty ? next : null;
+      }
+      if (tracks.isEmpty) {
+        return '歌單沒有曲目可匯入';
+      }
+      final dir = Directory(ConfigService.instance.config.playlistsPath);
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final file = File('${dir.path}\\$safe.m3u8');
+      file.writeAsStringSync('#EXTM3U\n' + tracks.map((t) => '#EXTINF:-1,$t\n../music/$t.mp3').join('\n') + '\n');
+      await refresh();
+      return '已匯入「$name」(${tracks.length} 首)，執行 pipeline 即可下載 missing';
+    } catch (e) {
+      return '匯入失敗: $e';
+    }
+  }
+
+  // helper wrappers
+  Future<Map<String, dynamic>?> _authedGet(String url) async {
+    final t = await SpotifyOAuthService.instance.accessToken();
+    if (t == null) return null;
+    final req = await _httpGet(url, t);
+    return req;
+  }
+
+  Future<Map<String, dynamic>?> _httpGet(String url, String token) async {
+    try {
+      // use dart io HttpClient
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('Authorization', 'Bearer $token');
+      req.headers.set('Accept', 'application/json');
+      final resp = await req.close();
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(const SystemEncoding().decoder).join();
+      client.close();
+      final data = jsonDecode(body);
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}

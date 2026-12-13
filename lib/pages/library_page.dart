@@ -10,7 +10,7 @@ import '../services/usb_exporter.dart';
 import '../services/fs_paths.dart';
 import '../models/playlist.dart';
 import 'playlist_detail_page.dart';
-import 'spotify_library_page.dart';
+import '../features/spotify_library/spotify_library_screen.dart';
 import 'sync_page.dart';
 import '../services/history_recorder.dart';
 import '../services/chinese_converter.dart';
