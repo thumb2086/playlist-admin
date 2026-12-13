@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import '../services/jam_service.dart';
-import '../services/player_controller.dart';
-import '../widgets/dark_theme.dart';
+import '../../services/jam_service.dart';
+import '../../services/player_controller.dart';
+import '../../widgets/dark_theme.dart';
+import 'jam_viewmodel.dart';
 
 /// 「一起聽」— Cloudflare Relay 版 Spotify Jam。
 /// 不需輸入 IP，任何網路都能加入。
@@ -20,22 +20,20 @@ class _JamPageState extends State<JamPage> {
   final _searchCtrl = TextEditingController();
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
-  Timer? _searchDebounce;
-  bool _joining = false;
+  late final JamViewModel _vm;
 
   @override
   void initState() {
     super.initState();
-    JamService.instance.addListener(_onChanged);
-    PlayerController.instance.addListener(_onChanged);
+    _vm = JamViewModel();
+    _vm.addListener(_onChanged);
     _nameCtrl.text = '我';
   }
 
   @override
   void dispose() {
-    JamService.instance.removeListener(_onChanged);
-    PlayerController.instance.removeListener(_onChanged);
-    _searchDebounce?.cancel();
+    _vm.removeListener(_onChanged);
+    _vm.dispose();
     _nameCtrl.dispose();
     _codeCtrl.dispose();
     _searchCtrl.dispose();
@@ -48,18 +46,11 @@ class _JamPageState extends State<JamPage> {
     if (mounted) setState(() {});
   }
 
-  void _onSearchChanged() {
-    _searchDebounce?.cancel();
-    final q = _searchCtrl.text.trim();
-    if (q.isEmpty) return;
-    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
-      JamService.instance.search(q);
-    });
-  }
+  void _onSearchChanged() => _vm.onSearchChanged(_searchCtrl.text);
 
   @override
   Widget build(BuildContext context) {
-    final jam = JamService.instance;
+    final jam = _vm.jam;
     final active = jam.mode != 'idle';
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -94,7 +85,7 @@ class _JamPageState extends State<JamPage> {
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () async {
-                  await JamService.instance.startHost(name: _nameCtrl.text.trim());
+                  await _vm.startHost(_nameCtrl.text.trim());
                 },
                 icon: const Icon(Icons.add_box_rounded, size: 18),
                 label: const Text('建立新房間（我是房主）'),
@@ -117,18 +108,14 @@ class _JamPageState extends State<JamPage> {
               _field('輸入房間代碼', _codeCtrl, hint: '6 位碼', maxLength: 6),
               const SizedBox(height: 12),
               ElevatedButton.icon(
-                onPressed: _joining
+                onPressed: _vm.joining
                     ? null
-                    : () async {
-                        setState(() => _joining = true);
-                        await JamService.instance.connect(
+                    : () => _vm.connect(
                           code: _codeCtrl.text.trim(),
                           name: _nameCtrl.text.trim(),
-                        );
-                        if (mounted) setState(() => _joining = false);
-                      },
+                        ),
                 icon: const Icon(Icons.login_rounded, size: 18),
-                label: Text(_joining ? '加入中…' : '加入房間'),
+                label: Text(_vm.joining ? '加入中…' : '加入房間'),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -303,7 +290,7 @@ class _JamPageState extends State<JamPage> {
         IconButton(
           tooltip: '離開房間',
           icon: const Icon(Icons.logout_rounded, size: 18),
-          onPressed: () => JamService.instance.leaveRoom(),
+          onPressed: () => _vm.leaveRoom(),
         ),
       ]),
     );
@@ -360,7 +347,7 @@ class _JamPageState extends State<JamPage> {
               pc.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
               color: AppColors.accent,
             ),
-            onPressed: () => JamService.instance.togglePlay(),
+            onPressed: () => _vm.togglePlay(),
           ),
           const SizedBox(width: 4),
           IconButton(
@@ -369,7 +356,7 @@ class _JamPageState extends State<JamPage> {
               skipActive ? Icons.fast_forward_rounded : Icons.fast_forward_outlined,
               color: skipActive ? AppColors.accent : AppColors.textMuted,
             ),
-            onPressed: t == null ? null : () => JamService.instance.toggleSkip(),
+            onPressed: t == null ? null : () => _vm.toggleSkip(),
           ),
         ]),
         const SizedBox(height: 8),
@@ -463,9 +450,9 @@ class _JamPageState extends State<JamPage> {
         onPressed: () {
           // 房主加歌會解析 audioUrl（可直接播）；成員只排進佇列等房主播。
           if (jam.isHost) {
-            JamService.instance.hostAddTrack(r);
+            _vm.hostAddTrack(r);
           } else {
-            JamService.instance.addTrackFromSearch(r);
+            _vm.addTrackFromSearch(r);
           }
           ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text('已加入：$name'), duration: const Duration(seconds: 1)));
@@ -516,7 +503,7 @@ class _JamPageState extends State<JamPage> {
             final kind = t['kind'] == 'local' ? '本機' : '串流';
             return GestureDetector(
               // 房主點佇列 → 播放這首（audioUrl 空的在此解析）。
-              onTap: jam.isHost ? () => JamService.instance.hostPlayTrack(t) : null,
+              onTap: jam.isHost ? () => _vm.hostPlayTrack(t) : null,
               child: Container(
               margin: const EdgeInsets.symmetric(vertical: 3),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -545,7 +532,7 @@ class _JamPageState extends State<JamPage> {
                 ),
                 Column(children: [
                   InkWell(
-                    onTap: () => JamService.instance.vote(t['id'] as String?, 1),
+                    onTap: () => _vm.vote(t['id'] as String?, 1),
                     child: Icon(Icons.arrow_upward_rounded,
                         size: 16,
                         color: myVote == 1 ? AppColors.accent : AppColors.textMuted),
@@ -555,7 +542,7 @@ class _JamPageState extends State<JamPage> {
                           fontSize: 10,
                           color: myVote != 0 ? AppColors.accent : AppColors.textMuted)),
                   InkWell(
-                    onTap: () => JamService.instance.vote(t['id'] as String?, -1),
+                    onTap: () => _vm.vote(t['id'] as String?, -1),
                     child: Icon(Icons.arrow_downward_rounded,
                         size: 16,
                         color: myVote == -1 ? AppColors.accent : AppColors.textMuted),
@@ -565,7 +552,7 @@ class _JamPageState extends State<JamPage> {
                   IconButton(
                     tooltip: '移除',
                     icon: Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
-                    onPressed: () => JamService.instance.removeTrack(t['id'] as String? ?? ''),
+                    onPressed: () => _vm.removeTrack(t['id'] as String? ?? ''),
                   ),
               ]),
               ),
@@ -638,7 +625,7 @@ class _JamPageState extends State<JamPage> {
   void _sendChat() {
     final text = _chatCtrl.text.trim();
     if (text.isEmpty) return;
-    JamService.instance.sendChat(text);
+    _vm.sendChat(text);
     _chatCtrl.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_chatScroll.hasClients) {

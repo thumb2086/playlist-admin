@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'widgets/dark_theme.dart';
 import 'pages/home_page.dart';
 import 'pages/search_page.dart';
-import 'pages/jam_page.dart';
+import 'features/jam/jam_screen.dart';
 import 'pages/library_page.dart';
 import 'pages/pipeline_page.dart';
 import 'features/stats/stats_screen.dart';
