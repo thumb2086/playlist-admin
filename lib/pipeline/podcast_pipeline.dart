@@ -12,6 +12,7 @@ import '../services/chinese_converter.dart';
 import '../services/rag_service.dart';
 import '../version.dart';
 import '../services/process_runner.dart';
+import '../services/file_lock.dart';
 
 class PodcastPipeline {
   static bool _s2tWarned = false;
@@ -51,26 +52,8 @@ class PodcastPipeline {
   Future<void> _saveCacheAsync(Map<String, Map<String, dynamic>> cache) async {
     try {
       final lockFile = File('${ConfigService.instance.config.cachePath}\\podcast\\podcast_processed_cache.lock');
-      const maxRetries = 50;
-      const retryDelay = Duration(milliseconds: 100);
-
-      for (int i = 0; i < maxRetries; i++) {
-        if (!await lockFile.exists()) {
-          try {
-            await lockFile.create(recursive: true);
-            break;
-          } catch (_) {}
-        }
-        await Future.delayed(retryDelay);
-      }
-
-      try {
-        await File(_cachePath).writeAsString(jsonEncode(cache), flush: true);
-      } finally {
-        try {
-          await lockFile.delete();
-        } catch (_) {}
-      }
+      await FileLock.withLock(lockFile,
+          () => File(_cachePath).writeAsString(jsonEncode(cache), flush: true));
     } catch (_) {}
   }
 

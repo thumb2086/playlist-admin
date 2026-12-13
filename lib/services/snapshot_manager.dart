@@ -1,16 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
+import 'file_lock.dart';
 
 class SnapshotManager {
   static const _cacheFile = 'snapshot_cache.json';
 
   static String get _cachePath =>
       '${ConfigService.instance.config.basePath}\\data\\$_cacheFile';
-
-  static File _lockFile() {
-    return File('${ConfigService.instance.config.basePath}\\data\\snapshot_cache.lock');
-  }
 
   /// 解析快取檔位置：新位置 (data/) 優先，否則舊根位置（遷移期相容）。
   static String resolvePath(String basePath) {
@@ -20,28 +17,8 @@ class SnapshotManager {
     return File(old).existsSync() ? old : nw;
   }
 
-  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) async {
-    const maxRetries = 50;
-    const retryDelay = Duration(milliseconds: 100);
-
-    for (int i = 0; i < maxRetries; i++) {
-      if (!await lockFile.exists()) {
-        try {
-          await lockFile.create(recursive: true);
-          break;
-        } catch (_) {}
-      }
-      await Future.delayed(const Duration(milliseconds: 100));
-    }
-
-    try {
-      return await action();
-    } finally {
-      try {
-        await lockFile.delete();
-      } catch (_) {}
-    }
-  }
+  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) =>
+      FileLock.withLock(lockFile, action);
 
   static Map<String, dynamic> _loadCache() {
     try {

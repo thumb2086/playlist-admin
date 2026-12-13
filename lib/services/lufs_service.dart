@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
+import 'file_lock.dart';
 import 'process_runner.dart';
 
 /// 一首歌的響度分析結果（integrated LUFS + true peak；peak 未知=null 不 boost）。
@@ -50,28 +51,9 @@ class LufsService {
   }
 
   /// Simple file-based lock for cache operations
-  Future<T> _withCacheLock<T>(String fmt, Future<T> Function() action) async {
+  Future<T> _withCacheLock<T>(String fmt, Future<T> Function() action) {
     final lockFile = File('$_cacheDir\\data\\${fmt}_lufs_cache.lock');
-    const maxRetries = 50;
-    const retryDelay = Duration(milliseconds: 100);
-
-    for (int i = 0; i < maxRetries; i++) {
-      if (!await lockFile.exists()) {
-        try {
-          await lockFile.create(recursive: true);
-          break;
-        } catch (_) {}
-      }
-      await Future.delayed(retryDelay);
-    }
-
-    try {
-      return await action();
-    } finally {
-      try {
-        await lockFile.delete();
-      } catch (_) {}
-    }
+    return FileLock.withLock(lockFile, action);
   }
 
   Future<void> _save(String fmt, Map<String, double> cache) async {

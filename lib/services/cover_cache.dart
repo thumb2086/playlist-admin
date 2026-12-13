@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
+import 'file_lock.dart';
 
 /// 封面/時長/專輯磁碟快取（cache/spotify/cover_cache.json）。
 /// 詳情頁 enrichment 寫入；播放器讀取（播放列/SMTC 不再全靠呼叫端帶圖）。
@@ -23,28 +24,8 @@ class CoverCache {
       '');
 
   /// 簡單檔案鎖機制
-  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) async {
-    const maxRetries = 50;
-    const retryDelay = Duration(milliseconds: 100);
-
-    for (int i = 0; i < maxRetries; i++) {
-      if (!await lockFile.exists()) {
-        try {
-          await lockFile.create(recursive: true);
-          break;
-        } catch (_) {}
-      }
-      await Future.delayed(const Duration(milliseconds: 100));
-    }
-
-    try {
-      return await action();
-    } finally {
-      try {
-        await lockFile.delete();
-      } catch (_) {}
-    }
-  }
+  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) =>
+      FileLock.withLock(lockFile, action);
 
   static File _lockFile() {
     return File('${ConfigService.instance.config.spotifyCachePath}'

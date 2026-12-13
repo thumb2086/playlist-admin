@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
+import 'file_lock.dart';
 import 'youtube_service.dart';
 
 /// Local streaming server: resolves a song query via YoutubeService (native Dart)
@@ -12,28 +13,8 @@ class StreamServer {
   StreamServer._();
 
   /// Simple file-based lock mechanism
-  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) async {
-    const maxRetries = 50;
-    const retryDelay = Duration(milliseconds: 100);
-
-    for (int i = 0; i < maxRetries; i++) {
-      if (!await lockFile.exists()) {
-        try {
-          await lockFile.create(recursive: true);
-          break;
-        } catch (_) {}
-      }
-      await Future.delayed(const Duration(milliseconds: 100));
-    }
-
-    try {
-      return await action();
-    } finally {
-      try {
-        await lockFile.delete();
-      } catch (_) {}
-    }
-  }
+  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) =>
+      FileLock.withLock(lockFile, action);
 
   static File _lockFile() {
     return File('$_cacheDir\\stream_index.lock');
