@@ -158,7 +158,7 @@ void main() {
       final src = File(
           '${musicDir.path}${Platform.pathSeparator}${relParts.join(Platform.pathSeparator)}');
       final dst = File(
-          '${phoneDir.path}${Platform.pathSeparator}music${Platform.pathSeparator}${relParts.join(Platform.pathSeparator)}');
+          '${phoneDir.path}${Platform.pathSeparator}library${Platform.pathSeparator}tracks${Platform.pathSeparator}${relParts.join(Platform.pathSeparator)}');
       expect(await dst.exists(), true);
       expect(await dst.length(), await src.length());
     }
@@ -203,7 +203,7 @@ void main() {
     final ok = await SyncClient.downloadPlaylist(host, '我的歌單');
     expect(ok, true);
     final saved = File(
-        '${phoneDir.path}${Platform.pathSeparator}playlists${Platform.pathSeparator}我的歌單.m3u8');
+        '${phoneDir.path}${Platform.pathSeparator}library${Platform.pathSeparator}playlists${Platform.pathSeparator}我的歌單.m3u8');
     expect(await saved.exists(), true);
     expect(await saved.length(), greaterThan(0));
 
@@ -260,5 +260,45 @@ void main() {
     final h = await SyncClient.connectBest(tryDiscover: false);
     expect(h, isNotNull);
     expect(h!.kindLabel, '區網直連');
+  });
+
+  test('舊佈局遷移：music/playlists/Lyrics 改名至新結構', () async {
+    final tmp = await Directory.systemTemp.createTemp('sync_migrate_');
+    try {
+      final base = tmp.path;
+      final sep = Platform.pathSeparator;
+      final oldMusic = Directory('$base${sep}music');
+      await oldMusic.create(recursive: true);
+      await File('$base${sep}music${sep}歌A.mp3').writeAsBytes([1, 2, 3]);
+      final oldPl = Directory('$base${sep}playlists');
+      await oldPl.create(recursive: true);
+      await File('$base${sep}playlists${sep}清單.m3u8')
+          .writeAsString('#EXTM3U\n');
+      final oldLyrics = Directory('$base${sep}Lyrics');
+      await oldLyrics.create(recursive: true);
+      await File('$base${sep}Lyrics${sep}x.lrc')
+          .writeAsString('[00:01.00]hi');
+
+      ConfigService.instance.config =
+          AppConfig(basePath: base, language: 'zh-TW');
+
+      final lib = await SyncClient.ensureLocalLibrary();
+      expect(lib.path, '$base${sep}library${sep}tracks');
+      expect(File('${lib.path}${sep}歌A.mp3').existsSync(), true);
+      final idx = await SyncClient.localIndex();
+      expect(idx.keys, contains('歌a'));
+
+      final pls = await SyncClient.ensureLocalPlaylists();
+      expect(pls.path, '$base${sep}library${sep}playlists');
+      expect(File('${pls.path}${sep}清單.m3u8').existsSync(), true);
+
+      expect(
+          File('$base${sep}data${sep}lyrics${sep}x.lrc').existsSync(), true);
+      expect(ConfigService.instance.config.lyricsPath,
+          '$base${sep}data${sep}lyrics');
+      expect(ConfigService.instance.config.musicPath, lib.path);
+    } finally {
+      await tmp.delete(recursive: true);
+    }
   });
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'config_service.dart';
+import 'fs_paths.dart';
 import 'sync_server.dart';
 import 'audio_exts.dart';
 import 'playlist_parser.dart';
@@ -326,12 +327,17 @@ class SyncClient {
     }
   }
 
-  /// 保證本機歌單目錄存在（`<base>/playlists`，與桌面同結構）。
+  /// 保證本機歌單目錄存在（新結構 `<base>/library/playlists`）。
+  /// 舊 `<base>/playlists` 非空且新目錄不存在時直接改名遷移（內容不搬不刪）；
+  /// 改名失敗（跨卷等）退回舊目錄。僅在「新目錄不存在」時觸發。
   static Future<Directory> ensureLocalPlaylists() async {
     await ensureLocalLibrary(); // 順便補 basePath（手機首次是空的）
-    final dir = Directory(ConfigService.instance.config.playlistsPath);
-    await dir.create(recursive: true);
-    return dir;
+    final cfg = ConfigService.instance.config;
+    final sep = Platform.pathSeparator;
+    return _migrateDir(
+      Directory(joinPath(joinPath(cfg.basePath, 'library'), 'playlists')),
+      Directory('${cfg.basePath}${sep}playlists'),
+    );
   }
 
   /// 下單一歌單檔（覆寫本機同名）。回傳 true=成功。
@@ -362,9 +368,9 @@ class SyncClient {
 
   /// 本機歌單封面檔路徑（同步時從電腦拉下來的圖）；basePath 未定時回 null。
   static String? localPlaylistCoverPath(String name) {
-    final base = ConfigService.instance.config.basePath;
-    if (base.isEmpty) return null;
-    return '$base${Platform.pathSeparator}cache${Platform.pathSeparator}playlist_covers${Platform.pathSeparator}${_safeFileName(name)}.img';
+    final cfg = ConfigService.instance.config;
+    if (cfg.basePath.isEmpty) return null;
+    return joinPath(joinPath(cfg.cachePath, 'playlist_covers'), '${_safeFileName(name)}.img');
   }
 
   /// 下單一歌單封面圖（電腦端解析 Spotify 歌單圖後轉發位元組）。失敗回 false。
@@ -395,12 +401,12 @@ class SyncClient {
 
   /// 本機單曲封面檔路徑（同步歌曲時一起拉下來的圖）；basePath 未定回 null。
   static String? localTrackCoverPath(String stem) {
-    final base = ConfigService.instance.config.basePath;
-    if (base.isEmpty) return null;
+    final cfg = ConfigService.instance.config;
+    if (cfg.basePath.isEmpty) return null;
     // 統一小寫命名：詳情頁本機比對的 stem 是小寫，大小寫不一致會找不到已同步的圖。
     final safe = _safeFileName(
         stem.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
-    return '$base${Platform.pathSeparator}cache${Platform.pathSeparator}track_covers${Platform.pathSeparator}$safe.img';
+    return joinPath(joinPath(cfg.cachePath, 'track_covers'), '$safe.img');
   }
 
   /// 下單一首歌的封面圖（電腦端先給嵌入圖、沒有再給 Spotify 搜尋圖）。
@@ -467,21 +473,63 @@ class SyncClient {
     }
   }
 
+  static Future<bool> _dirHasEntries(Directory d) async {
+    await for (final _ in d.list(followLinks: false)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// 目錄改名一次遷移：新目錄不存在、舊目錄存在且非空時直接 rename
+  /// （同檔案系統單一操作，不複製不刪除）；失敗（跨卷 EXDEV 等）退回舊目錄。
+  static Future<Directory> _migrateDir(
+      Directory newDir, Directory oldDir) async {
+    if (!await newDir.exists() &&
+        await oldDir.exists() &&
+        await _dirHasEntries(oldDir)) {
+      try {
+        await newDir.parent.create(recursive: true);
+        await oldDir.rename(newDir.path);
+        return newDir;
+      } catch (_) {
+        return oldDir;
+      }
+    }
+    await newDir.create(recursive: true);
+    return newDir;
+  }
+
   /// 保證本機音樂庫目錄存在（手機首次 basePath 是空的 → 指到 app 文件夾）。
-  /// 一律回傳 `<base>/music`（musicPath 在目錄不存在時會退回 basePath，
-  /// 不能直接拿來用）。
+  /// 新結構 `<base>/library/tracks`；舊 `<base>/music` 非空時改名遷移一次，
+  /// 之後 musicPath getter（新優先）與本函式指向同一目錄，不再自我鎖定舊結構。
+  /// 歌詞夾同法：`<base>/<歌詞夾名>` → `<base>/data/lyrics`。
+  /// （musicPath 在目錄不存在時會退回 basePath，不能直接拿來用；
+  /// 若使用者手動先建了空的 library/tracks，getter 會翻轉優先序——
+  /// 本函式維持新優先回新目錄，此邊界情況已在 getter 註解說明。）
   static Future<Directory> ensureLocalLibrary() async {
     final cfg = ConfigService.instance.config;
     if (cfg.basePath.isEmpty) {
-      final docs = await getApplicationDocumentsDirectory();
-      cfg.basePath =
-          '${docs.path}${Platform.pathSeparator}playlist-admin';
-      await ConfigService.instance.save();
+      if (await ConfigService.instance.ensureBasePath()) {
+        await ConfigService.instance.save();
+      } else {
+        // 桌面/測試環境 ensureBasePath 不擅自決定路徑：沿用文件目錄保底。
+        final docs = await getApplicationDocumentsDirectory();
+        cfg.basePath =
+            '${docs.path}${Platform.pathSeparator}playlist-admin';
+        await ConfigService.instance.save();
+      }
     }
-    final music = Directory(
-        '${cfg.basePath}${Platform.pathSeparator}music');
-    await music.create(recursive: true);
-    return music;
+    final sep = Platform.pathSeparator;
+    final base = cfg.basePath;
+    final dir = await _migrateDir(
+      Directory(joinPath(joinPath(base, 'library'), 'tracks')),
+      Directory('$base${sep}music'),
+    );
+    await _migrateDir(
+      Directory(joinPath(joinPath(base, 'data'), 'lyrics')),
+      Directory('$base${sep}${cfg.lyricsFolderName}'),
+    );
+    return dir;
   }
 
   /// 本機索引：檔名（小寫 stem）→ (size, mtime)。
