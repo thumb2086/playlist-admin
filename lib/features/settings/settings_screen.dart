@@ -12,13 +12,13 @@ import '../../services/cover_cache.dart';
 import '../../services/i18n.dart';
 import '../../services/library_doctor.dart';
 import '../../services/log_manager.dart';
-import '../../services/sync_server.dart';
 import '../../services/tunnel_service.dart';
 import '../../services/update_service.dart';
 import '../../services/version_checker.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/update_dialog.dart';
 import 'settings_viewmodel.dart';
+import 'sync_server_viewmodel.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -678,116 +678,39 @@ class _SyncServerRow extends StatefulWidget {
 class _SyncServerRowState extends State<_SyncServerRow> {
   late final TextEditingController _tokenCtrl = TextEditingController(
       text: ConfigService.instance.config.syncServerToken);
-  bool _toggling = false;
-  String _url = '';
-  bool _failed = false;
-  // 多網卡時讓使用者切（宿舍乙太/熱點/虛擬網卡殘留，QR 指錯就掃了白掃）。
-  List<String> _ips = [];
-  String _ip = '';
-  String _pairLink = '';
-  // 配對碼 5 分鐘過期：常駐 QR 每 4 分鐘自動換一張，不用守著按鈕重產生。
-  Timer? _pairTimer;
+  late final SyncServerViewModel _vm;
 
-  bool get _on =>
-      SyncServer.instance.isRunning ||
-      ConfigService.instance.config.syncServerEnabled;
-
-  Future<void> _refreshUrl() async {
-    if (!SyncServer.instance.isRunning) {
-      if (mounted) setState(() => _url = '');
-      return;
-    }
-    final ips = await SyncServer.lanIps();
-    if (!mounted) return;
-    final ip = _ip.isNotEmpty && ips.contains(_ip)
-        ? _ip
-        : (ips.isNotEmpty ? ips.first : await SyncServer.lanIp());
-    setState(() {
-      _ips = ips;
-      _ip = ip;
-      _url = 'http://$ip:${SyncServer.instance.port}';
-    });
-  }
-
-  void _pickIp(String ip) {
-    setState(() {
-      _ip = ip;
-      _url = 'http://$ip:${SyncServer.instance.port}';
-    });
-  }
-
-  /// OpenCode 式配對：產生一次性連結（5 分鐘、單次有效），手機掃 QR 或貼連結兌換。
   void _makePairLink() {
-    if (!SyncServer.instance.isRunning) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('先打開同步開關再產生配對連結')));
-      return;
-    }
-    final code = SyncServer.instance.createPairCode();
-    _tokenCtrl.text = ConfigService.instance.config.syncServerToken;
-    // 隧道有網址時用公開網址當配對連結主機（手機在任何網路都能兌換）；
-    // 兌換回應還會帶區網清單，手機之後同區網會自動改走區網直連。
-    final base = TunnelService.instance.tunnelUrl ?? _url;
-    if (base.isEmpty) return;
-    setState(() => _pairLink = '$base/auth/connect/$code');
-  }
-
-  void _onTunnelChanged() {
-    if (!mounted) return;
-    setState(() {});
-    // 隧道網址一到就換一張配對 QR（主機改公開網址，遠端也掃得到）。
-    if (TunnelService.instance.tunnelUrl != null &&
-        SyncServer.instance.isRunning) {
-      _makePairLink();
+    final err = _vm.makePairLink();
+    if (err != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
     }
   }
 
   Future<void> _toggle(bool v) async {
-    if (_toggling) return;
-    setState(() {
-      _toggling = true;
-      _failed = false;
-    });
-    try {
-      if (v) {
-        await SyncServer.instance.start();
-        // 一律預設遠端隧道：同步開了就自動起隧道，不用另外開關。
-        TunnelService.instance.start().catchError((_) => false);
-      } else {
-        await TunnelService.instance.stop();
-        await SyncServer.instance.stop();
-      }
-      ConfigService.instance.config.syncServerEnabled = v;
-      await ConfigService.instance.save();
-      await _refreshUrl();
-      if (v && mounted) _makePairLink();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _failed = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('啟動失敗：$e')));
-      }
-    } finally {
-      if (mounted) setState(() => _toggling = false);
+    final err = await _vm.toggle(v);
+    if (err != null && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(err)));
     }
   }
 
   @override
   void initState() {
     super.initState();
-    TunnelService.instance.addListener(_onTunnelChanged);
-    _refreshUrl().then((_) {
-      if (mounted && _on) _makePairLink();
-    });
-    _pairTimer = Timer.periodic(const Duration(minutes: 4), (_) {
-      if (mounted && _on && SyncServer.instance.isRunning) _makePairLink();
-    });
+    _vm = SyncServerViewModel();
+    _vm.onTokenSynced = (t) => _tokenCtrl.text = t;
+    _vm.addListener(_onVm);
+  }
+
+  void _onVm() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _pairTimer?.cancel();
-    TunnelService.instance.removeListener(_onTunnelChanged);
+    _vm.removeListener(_onVm);
+    _vm.dispose();
     _tokenCtrl.dispose();
     super.dispose();
   }
@@ -808,19 +731,19 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                           fontSize: 11, color: AppColors.textMuted)),
                 ]),
           ),
-          if (_toggling)
+          if (_vm.toggling)
             const SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2))
           else
             Switch(
-              value: _on,
+              value: _vm.on,
               activeTrackColor: AppColors.accent,
               onChanged: _toggle,
             ),
         ]),
-        if (_on) ...[
+        if (_vm.on) ...[
           const SizedBox(height: 8),
           TextField(
             controller: _tokenCtrl,
@@ -874,27 +797,27 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ],
         ],
-        if (_failed)
+        if (_vm.failed)
           const Padding(
             padding: EdgeInsets.only(top: 4),
             child: Text('啟動失敗（port 可能被佔用），重開 app 再試',
                 style: TextStyle(fontSize: 11, color: Colors.redAccent)),
           ),
-        if (_url.isNotEmpty) ...[
+        if (_vm.url.isNotEmpty) ...[
           const SizedBox(height: 8),
           // 多 IP 切換（熱點 192.168.137.x vs 家裡 Wi-Fi，掃錯 QR 等於白掃）。
-          if (_ips.length > 1)
+          if (_vm.ips.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Wrap(
                 spacing: 6,
                 children: [
-                  for (final ip in _ips)
+                  for (final ip in _vm.ips)
                     ChoiceChip(
                       label: Text(ip,
                           style: const TextStyle(fontSize: 11)),
-                      selected: ip == _ip,
-                      onSelected: (_) => _pickIp(ip),
+                      selected: ip == _vm.ip,
+                      onSelected: (_) => _vm.pickIp(ip),
                     ),
                 ],
               ),
@@ -905,7 +828,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
             const SizedBox(width: 6),
             Expanded(
-              child: SelectableText(_url,
+              child: SelectableText(_vm.url,
                   style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -913,7 +836,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             ),
             TextButton.icon(
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: _url));
+                Clipboard.setData(ClipboardData(text: _vm.url));
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                     content: Text('已複製'), duration: Duration(seconds: 1)));
               },
@@ -927,11 +850,11 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             icon: const Icon(Icons.qr_code_rounded, size: 16),
             label: const Text('重新產生配對 QR（5 分鐘有效）'),
           ),
-          if (_pairLink.isNotEmpty) ...[
+          if (_vm.pairLink.isNotEmpty) ...[
             const SizedBox(height: 8),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               QrImageView(
-                data: _pairLink,
+                data: _vm.pairLink,
                 version: QrVersions.auto,
                 size: 120,
                 backgroundColor: Colors.white,
@@ -948,7 +871,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                           style: TextStyle(
                               fontSize: 11, color: AppColors.textMuted)),
                       const SizedBox(height: 4),
-                      SelectableText(_pairLink,
+                      SelectableText(_vm.pairLink,
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.accent)),
                       const SizedBox(height: 4),
