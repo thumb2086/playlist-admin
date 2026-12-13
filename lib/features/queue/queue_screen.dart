@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../services/player_controller.dart';
-import 'dark_theme.dart';
+import '../../widgets/dark_theme.dart';
+import 'queue_viewmodel.dart';
 
 /// 右側常駐佇列面板（Spotify 式三欄的右欄）：
 /// 標題列（數量 / 清除 / 關閉）+ 佇列清單。桌機版由 MainShell.toggleQueue() 切換。
@@ -13,78 +13,85 @@ class QueuePanel extends StatefulWidget {
 }
 
 class _QueuePanelState extends State<QueuePanel> {
-  final _ctrl = PlayerController.instance;
+  late final QueueViewModel _vm;
 
   @override
   void initState() {
     super.initState();
-    _ctrl.addListener(_onState);
+    _vm = QueueViewModel();
   }
 
   @override
   void dispose() {
-    _ctrl.removeListener(_onState);
+    _vm.dispose();
     super.dispose();
   }
 
-  void _onState() => setState(() {});
-
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 300,
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border(left: BorderSide(color: AppColors.border, width: 1)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 8, 4),
-          child: Row(children: [
-            Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
-            const SizedBox(width: 8),
-            Text('播放佇列 (${_ctrl.queueTitles.length})',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            if (_ctrl.queueTitles.isNotEmpty)
-              IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 18),
-                tooltip: '清除佇列',
-                onPressed: _ctrl.clearQueue,
-              ),
-            IconButton(
-              icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
-              tooltip: '關閉面板',
-              onPressed: widget.onClose,
-            ),
-          ]),
+    return AnimatedBuilder(
+      animation: _vm,
+      builder: (context, _) => Container(
+        width: 300,
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          border: Border(left: BorderSide(color: AppColors.border, width: 1)),
         ),
-        const Expanded(child: QueueList()),
-      ]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 14, 8, 4),
+            child: Row(children: [
+              Icon(Icons.queue_music_rounded, color: AppColors.textMuted, size: 18),
+              const SizedBox(width: 8),
+              Text('播放佇列 (${_vm.titles.length})',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Spacer(),
+              if (_vm.titles.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 18),
+                  tooltip: '清除佇列',
+                  onPressed: _vm.clear,
+                ),
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
+                tooltip: '關閉面板',
+                onPressed: widget.onClose,
+              ),
+            ]),
+          ),
+          Expanded(child: QueueList(viewModel: _vm)),
+        ]),
+      ),
     );
   }
 }
 
 /// 佇列清單本體：抽屜（手機）與右側面板（桌機）共用 — 可排序/點擊跳播/移除。
+/// 未傳 viewModel 時自建並負責 dispose；面板傳入時共用面板的 VM。
 class QueueList extends StatefulWidget {
-  const QueueList({super.key});
+  final QueueViewModel? viewModel;
+  const QueueList({super.key, this.viewModel});
 
   @override
   State<QueueList> createState() => _QueueListState();
 }
 
 class _QueueListState extends State<QueueList> {
-  final _ctrl = PlayerController.instance;
+  late final QueueViewModel _vm;
+  late final bool _ownsVm;
 
   @override
   void initState() {
     super.initState();
-    _ctrl.addListener(_onState);
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? QueueViewModel();
+    _vm.addListener(_onState);
   }
 
   @override
   void dispose() {
-    _ctrl.removeListener(_onState);
+    _vm.removeListener(_onState);
+    if (_ownsVm) _vm.dispose();
     super.dispose();
   }
 
@@ -92,8 +99,8 @@ class _QueueListState extends State<QueueList> {
 
   @override
   Widget build(BuildContext context) {
-    final queue = _ctrl.queueTitles;
-    final cur = _ctrl.index;
+    final queue = _vm.titles;
+    final cur = _vm.currentIndex;
     if (queue.isEmpty) {
       return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -110,7 +117,7 @@ class _QueueListState extends State<QueueList> {
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       itemCount: queue.length,
       onReorder: (oldIndex, newIndex) {
-        _ctrl.moveInQueue(oldIndex, newIndex);
+        _vm.move(oldIndex, newIndex);
       },
       itemBuilder: (ctx, i) {
         final isCur = i == cur;
@@ -122,7 +129,7 @@ class _QueueListState extends State<QueueList> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: CachedCover(
-                url: _ctrl.queueCoverAt(i),
+                url: _vm.coverAt(i),
                 width: 36,
                 height: 36,
                 radius: 8,
@@ -152,15 +159,15 @@ class _QueueListState extends State<QueueList> {
               IconButton(
                 icon: Icon(Icons.play_arrow_rounded,
                     color: AppColors.textMuted, size: 18),
-                onPressed: () => _ctrl.jumpTo(i),
+                onPressed: () => _vm.jump(i),
               ),
             IconButton(
               icon: Icon(Icons.close_rounded,
                   color: AppColors.textMuted, size: 18),
-              onPressed: () => _ctrl.removeFromQueue(i),
+              onPressed: () => _vm.remove(i),
             ),
           ]),
-          onTap: isCur ? null : () => _ctrl.jumpTo(i),
+          onTap: isCur ? null : () => _vm.jump(i),
         );
       },
     );

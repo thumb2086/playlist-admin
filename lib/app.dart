@@ -21,7 +21,7 @@ import 'services/version_checker.dart';
 import 'widgets/update_dialog.dart';
 import 'widgets/onboarding_dialog.dart';
 
-import 'widgets/queue_panel.dart';
+import 'features/queue/queue_screen.dart';
 import 'widgets/player_bar.dart';
 import 'services/player_controller.dart';
 import 'services/sync_server.dart';

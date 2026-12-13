@@ -9,7 +9,7 @@ import '../services/player_controller.dart';
 import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
 import 'dark_theme.dart';
-import 'queue_panel.dart';
+import '../features/queue/queue_screen.dart';
 
 /// Spotube-style persistent bottom player bar: cover + title/artist +
 /// seek bar + controls (shuffle/prev/play/next/repeat) + volume + queue.
