@@ -2,19 +2,11 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io' as io; // dk: Platform 與 Flutter 的 Platform 衝突，用別名
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:win32/win32.dart';
-import 'package:media_kit/media_kit.dart';
 import 'app.dart';
 import 'cli_main.dart' show runCli;
-import 'services/config_service.dart';
-import 'services/groq_service.dart';
-import 'services/i18n.dart';
-import 'services/log_manager.dart';
-import 'services/spotify_session.dart';
-import 'services/player_controller.dart';
+import 'core/bootstrap.dart';
 import 'services/whats_new.dart';
 import 'services/media_session_service.dart';
 
@@ -88,44 +80,7 @@ void main() async {
     io.exit(0);
   }
 
-  WidgetsFlutterBinding.ensureInitialized();
-  // 手機版沉浸模式：狀態列與手勢列（含白色 pill）都藏，從邊緣往內滑
-  // 才暫時顯示（immersive，sticky 在部分機型會留手勢線），桌面版不套用。
-  if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
-  }
-  // Android 系統媒體控制面板（通知欄/鎖屏）：接上 audio_service。
-  await MediaSessionService.init();
-  // 單一實例鎖（Win32 專用）只在 Windows 桌面執行，手機上跳過。
-  if (!kIsWeb && io.Platform.isWindows) {
-    _ensureSingleInstance();
-  }
-  await ConfigService.instance.load();
-  final basePath = ConfigService.instance.config.basePath;
-  if (basePath.isNotEmpty) {
-    LogManager.instance.enable(basePath);
-  }
-  // 死開關接線：debug 模式控制 LogManager 是否寫 DEBUG 行。
-  LogManager.instance.debugEnabled =
-      ConfigService.instance.config.debugMode;
-  await SpotifySession.instance.load();
-  MediaKit.ensureInitialized();
-  PlayerController.instance.init();
-  FlutterError.onError = (details) {
-    LogManager.instance.error('FlutterError: ${details.exception}\n${details.stack}');
-    FlutterError.presentError(details);
-  };
-  PlatformDispatcher.instance.onError = (error, stack) {
-    LogManager.instance.error('PlatformDispatcher: $error\n$stack');
-    return true;
-  };
-  await GroqService.instance.loadFromEnv();
-  if (GroqService.instance.apiKey != null && GroqService.instance.apiKey!.isNotEmpty) {
-    ConfigService.instance.config.groqApiKey = GroqService.instance.apiKey!;
-  } else if (ConfigService.instance.config.groqApiKey.isNotEmpty) {
-    GroqService.instance.setApiKey(ConfigService.instance.config.groqApiKey);
-  }
-  I18N.instance.setLanguage(ConfigService.instance.config.language);
+  await bootstrapGui(ensureSingleInstance: _ensureSingleInstance);
   runApp(const PlaylistAdminApp());
   // 第一幀後請求通知權限（Android 13+ 媒體面板需要，沒授權通知欄不會出現）。
   WidgetsBinding.instance.addPostFrameCallback(

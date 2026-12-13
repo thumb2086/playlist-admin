@@ -1,0 +1,81 @@
+import 'dart:io' as io;
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:media_kit/media_kit.dart';
+
+import '../services/config_service.dart';
+import '../services/groq_service.dart';
+import '../services/i18n.dart';
+import '../services/log_manager.dart';
+import '../services/media_session_service.dart';
+import '../services/player_controller.dart';
+import '../services/spotify_session.dart';
+
+/// GUI 啟動順序集中點（Phase 5）：main 只留 CLI 分派與 runApp。
+///
+/// 順序修正（唯一行為差異）：MediaSessionService.init 移到
+/// MediaKit.ensureInitialized + PlayerController.init 之後——它的 handler
+/// 建構時會訂閱 PlayerController（連帶建立 PlayerCore 的 Player），舊順序
+/// 靠 try/catch 吞錯 + 首幀後重試兜底；改順序後 handler 直接對已初始化的
+/// controller 訂閱。非 Android 平台 init 本就 no-op。
+/// 同步伺服器/隧道不在此啟動（維持 MainShell 非阻塞啟動，避免阻塞 runApp）。
+Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 手機版沉浸模式：狀態列與手勢列（含白色 pill）都藏，從邊緣往內滑
+  // 才暫時顯示（immersive，sticky 在部分機型會留手勢線），桌面版不套用。
+  if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
+  }
+  // 單一實例鎖（Win32 專用，實作留 main.dart）只在 Windows 桌面執行，手機跳過。
+  if (!kIsWeb && io.Platform.isWindows) {
+    ensureSingleInstance();
+  }
+  await ConfigService.instance.load();
+  final basePath = ConfigService.instance.config.basePath;
+  if (basePath.isNotEmpty) {
+    LogManager.instance.enable(basePath);
+  }
+  // 死開關接線：debug 模式控制 LogManager 是否寫 DEBUG 行。
+  LogManager.instance.debugEnabled =
+      ConfigService.instance.config.debugMode;
+  await SpotifySession.instance.load();
+  MediaKit.ensureInitialized();
+  PlayerController.instance.init();
+  FlutterError.onError = (details) {
+    LogManager.instance.error('FlutterError: ${details.exception}\n${details.stack}');
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    LogManager.instance.error('PlatformDispatcher: $error\n$stack');
+    return true;
+  };
+  await syncGroqKey();
+  I18N.instance.setLanguage(ConfigService.instance.config.language);
+  await MediaSessionService.init();
+}
+
+/// CLI 啟動：config 載入 + media_kit 初始化。
+/// LUFS 步驟會透過 PlayerController 檢查「正在播放的檔案」，未初始化會丟
+/// "MediaKit.ensureInitialized must be called before using any API"
+/// → 4000+ 首全部跳過（GUI 在 bootstrapGui 有呼叫，CLI 之前漏了）。
+Future<void> bootstrapCli() async {
+  await ConfigService.instance.load();
+  try {
+    MediaKit.ensureInitialized();
+  } catch (_) {}
+}
+
+/// Groq 金鑰接線（GUI 與 Podcast 管線共用）：env 優先，否則用 config。
+/// env 有值時同步寫回 config（僅記憶體，未存檔）。
+Future<void> syncGroqKey() async {
+  await GroqService.instance.loadFromEnv();
+  if (GroqService.instance.apiKey != null &&
+      GroqService.instance.apiKey!.isNotEmpty) {
+    ConfigService.instance.config.groqApiKey = GroqService.instance.apiKey!;
+  } else if (ConfigService.instance.config.groqApiKey.isNotEmpty) {
+    GroqService.instance.setApiKey(ConfigService.instance.config.groqApiKey);
+  }
+}

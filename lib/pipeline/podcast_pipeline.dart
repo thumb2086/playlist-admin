@@ -14,6 +14,7 @@ import '../version.dart';
 import '../services/process_runner.dart';
 import '../services/fs_paths.dart';
 import '../services/json_cache_store.dart';
+import '../core/bootstrap.dart';
 
 class PodcastPipeline {
   static bool _s2tWarned = false;
@@ -79,12 +80,7 @@ class PodcastPipeline {
     final ver = appVersion.startsWith('v') ? appVersion : 'v$appVersion';
     onLog('$stamp  playlist-admin $ver');
 
-    await GroqService.instance.loadFromEnv();
-    // Also load from config if env didn't provide
-    if (GroqService.instance.apiKey == null || GroqService.instance.apiKey!.isEmpty) {
-      final cfgKey = ConfigService.instance.config.groqApiKey;
-      if (cfgKey.isNotEmpty) GroqService.instance.setApiKey(cfgKey);
-    }
+    await syncGroqKey();
     final hasGroq = GroqService.instance.apiKey != null &&
         GroqService.instance.apiKey!.isNotEmpty;
 

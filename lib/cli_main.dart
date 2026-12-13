@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'core/bootstrap.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ffi';
@@ -86,15 +87,8 @@ String _decodeBig5(List<int> bytes) {
 // dispatches CLI args here) and by `playlist-admin` (npm wrapper spawning
 // the built exe). One engine, two surfaces.
 Future<void> runCli(List<String> args) async {
-  await ConfigService.instance.load();
+  await bootstrapCli();
   final cfg = ConfigService.instance.config;
-
-  // CLI 也要初始化 media_kit：LUFS 步驟會透過 PlayerController 檢查「正在播放的檔案」，
-  // 未初始化會丟 "MediaKit.ensureInitialized must be called before using any API"
-  // → 4000+ 首全部跳過（GUI 在 main.dart 有呼叫，CLI 之前漏了）。
-  try {
-    MediaKit.ensureInitialized();
-  } catch (_) {}
 
   if (args.isEmpty) {
     print('''playlist-admin CLI
