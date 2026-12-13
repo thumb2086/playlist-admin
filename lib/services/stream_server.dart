@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
-import 'file_lock.dart';
+import 'fs_paths.dart';
+import 'json_cache_store.dart';
 import 'youtube_service.dart';
 
 /// Local streaming server: resolves a song query via YoutubeService (native Dart)
@@ -12,12 +13,8 @@ class StreamServer {
   static StreamServer get instance => _instance ??= StreamServer._();
   StreamServer._();
 
-  /// Simple file-based lock mechanism
-  static Future<T> _withLock<T>(File lockFile, Future<T> Function() action) =>
-      FileLock.withLock(lockFile, action);
-
   static File _lockFile() {
-    return File('$_cacheDir\\stream_index.lock');
+    return File(joinPath(_cacheDir, 'stream_index.lock'));
   }
 
   HttpServer? _server;
@@ -33,15 +30,21 @@ class StreamServer {
   Process? _activeProc;
   final Map<String, String> _cacheIndex = {};
 
+  // Phase 5：索引持久化委派 JsonCacheStore（鎖檔名沿用舊名 stream_index.lock）。
+  late final JsonCacheStore _indexStore = JsonCacheStore(
+    file: File(_indexPath),
+    lockFile: _lockFile(),
+  );
+
   bool get isRunning => _started;
   String get baseUrl => 'http://127.0.0.1:$_port';
 
   static String get _cacheDir => ConfigService.instance.config.streamCachePath;
-  static String get _indexPath => '$_cacheDir\\stream_index.json';
+  static String get _indexPath => joinPath(_cacheDir, 'stream_index.json');
 
   Future<void> start() async {
     if (_started) return;
-    _loadIndex();
+    await _loadIndex();
     try {
       final dir = Directory(_cacheDir);
       if (dir.existsSync()) {
@@ -62,28 +65,20 @@ class StreamServer {
     _server = null;
   }
 
-  void _loadIndex() {
-    _withLock(_lockFile(), () async {
-      try {
-        final f = File(_indexPath);
-        if (!f.existsSync()) return;
-        final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        for (final e in data.entries) {
-          final p = e.value as String;
-          if (File(p).existsSync()) _cacheIndex[e.key] = p;
-        }
-      } catch (_) {}
-    });
+  Future<void> _loadIndex() async {
+    try {
+      final data = await _indexStore.load(reload: true);
+      for (final e in data.entries) {
+        final p = e.value as String;
+        if (File(p).existsSync()) _cacheIndex[e.key] = p;
+      }
+    } catch (_) {}
   }
 
-  void _saveIndex() {
-    _withLock(_lockFile(), () async {
-      try {
-        final f = File(_indexPath);
-        f.createSync(recursive: true);
-        await f.writeAsString(jsonEncode(_cacheIndex));
-      } catch (_) {}
-    });
+  Future<void> _saveIndex() async {
+    try {
+      await _indexStore.save(_cacheIndex);
+    } catch (_) {}
   }
 
   String? cachedPathFor(String query) => _cacheIndex[query];
