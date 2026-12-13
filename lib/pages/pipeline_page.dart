@@ -17,7 +17,7 @@ import '../pipeline/podcast_pipeline.dart';
 import '../models/pipeline_step.dart';
 import '../widgets/dark_theme.dart';
 import '../features/audio_extractor/audio_extractor_screen.dart';
-import 'download_page.dart';
+import '../features/download/download_screen.dart';
 
 class PipelinePage extends StatefulWidget {
   const PipelinePage({super.key});
