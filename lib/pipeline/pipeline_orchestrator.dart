@@ -773,7 +773,7 @@ class PipelineOrchestrator {
       // Parse artist - track: prefer ID3 tags, fallback to filename
       String artist = '', track = '', album = '';
       try {
-        final meta = await MetadataReader.read(file.path);
+        final meta = await MetadataReader.readLight(file.path);
         if (meta.artist != null && meta.artist!.isNotEmpty) {
           artist = meta.artist!;
         }
@@ -875,7 +875,7 @@ class PipelineOrchestrator {
         if (File(lrc0).existsSync() || File(txt0).existsSync()) { recovered++; continue; }
         String a = '', t = '';
         try {
-          final meta = await MetadataReader.read(path);
+          final meta = await MetadataReader.readLight(path);
           a = meta.artist ?? '';
           t = meta.title ?? '';
         } catch (_) {}

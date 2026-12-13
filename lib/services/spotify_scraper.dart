@@ -69,10 +69,9 @@ class SpotifyScraper {
       }
     }
 
+    // 子目錄 mp3/flac 已被上面的 recursive 掃描覆蓋（舊版再掃一次只是
+    // 靠首勝守衛變成 no-op），直接刪掉重複列舉。
     await scanDir(Directory(libraryPath));
-    for (final sub in ['mp3', 'flac']) {
-      await scanDir(Directory('$libraryPath\\$sub'));
-    }
     _mp3Index = mp3;
     log('  音檔索引完成: MP3 ${mp3.length}');
   }
