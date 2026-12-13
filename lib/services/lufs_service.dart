@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'config_service.dart';
+import 'fs_paths.dart';
 import 'json_cache_store.dart';
 import 'process_runner.dart';
 
@@ -242,22 +243,23 @@ class LufsService {
   Map<String, Map<String, dynamic>>? _analysisCache;
   final Map<String, Future<void>> _analysisInFlight = {};
   Future<void> _analyzeTail = Future<void>.value();
+  // Phase 5：分析快取持久化委派 JsonCacheStore（dirty/debounce/prune 語意留本類）。
+  final JsonCacheStore _analysisStore =
+      JsonCacheStore(file: File('loudness_cache.json'));
   bool _analysisDirty = false;
   Timer? _analysisSaveTimer;
 
-  String get _analysisCacheFile => '$_cacheDir\\data\\loudness_cache.json';
+  String get _analysisCacheFile =>
+      joinPath(joinPath(_cacheDir, 'data'), 'loudness_cache.json');
 
   Future<Map<String, Map<String, dynamic>>> _loadAnalysis() async {
     if (_analysisCache != null) return _analysisCache!;
     try {
-      final f = File(_analysisCacheFile);
-      if (await f.exists()) {
-        final decoded =
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        _analysisCache = decoded.map(
-            (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
-        return _analysisCache!;
-      }
+      _analysisStore.file = File(_analysisCacheFile);
+      final decoded = await _analysisStore.load();
+      _analysisCache = decoded.map(
+          (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
+      return _analysisCache!;
     } catch (_) {}
     _analysisCache = {};
     return _analysisCache!;
@@ -338,10 +340,8 @@ class LufsService {
     try {
       final cache = await _loadAnalysis();
       cache.removeWhere((k, v) => !File(k).existsSync());
-      await File(_analysisCacheFile).parent.create(recursive: true);
-      final tmp = File('$_analysisCacheFile.tmp');
-      await tmp.writeAsString(jsonEncode(cache));
-      await tmp.rename(_analysisCacheFile);
+      _analysisStore.file = File(_analysisCacheFile);
+      await _analysisStore.save(cache);
     } catch (_) {}
   }
 
