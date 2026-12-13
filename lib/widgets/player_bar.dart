@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app.dart';
-import '../pages/lyrics_page.dart';
+import '../features/lyrics/lyrics_screen.dart';
 import '../services/player_controller.dart';
 import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
