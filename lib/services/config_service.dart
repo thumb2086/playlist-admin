@@ -94,10 +94,15 @@ class ConfigService extends ChangeNotifier {
       final pointerDir = Directory(_appDataDir);
       await pointerDir.create(recursive: true);
       final pointerFile = File(_join(pointerDir.path, 'config.json'));
-      await pointerFile.writeAsString(jsonEncode({
-        'base_path': basePath,
-        'language': cfg.language,
-      }));
+      // 保護：pointer 已存在就不覆寫。測試直接指派 config 後呼叫 save()
+      // （_configPath 為 null 走此分支）會把正式 pointer 改到暫存目錄，
+      // 下次啟動就會讀錯 basePath（實測污染事故）。
+      if (!await pointerFile.exists()) {
+        await pointerFile.writeAsString(jsonEncode({
+          'base_path': basePath,
+          'language': cfg.language,
+        }));
+      }
     } else {
       return;
     }
