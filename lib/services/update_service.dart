@@ -63,6 +63,16 @@ class UpdateService extends ChangeNotifier {
       state = UpdateState.error;
     }
     notifyListeners();
+    // 桌面全自動更新：下載完成稍等一下（讓進度停在 100%）就靜默安裝並重啟，
+    // 免再按安裝精靈。Android 例外：系統安裝器一定要使用者親點，維持手動。
+    if (state == UpdateState.ready &&
+        !kIsWeb &&
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 1200),
+          () async {
+        if (state == UpdateState.ready) await launchInstaller();
+      }));
+    }
   }
 
   /// Android：走系統安裝器（ACTION_VIEW + FileProvider，需 REQUEST_INSTALL_PACKAGES）。
@@ -82,7 +92,13 @@ class UpdateService extends ChangeNotifier {
       }
     }
     try {
-      await Process.start(_savedPath!, []);
+      // 桌面全自動：per-user 安裝免提權，靜默安裝零按鍵；
+      // 安裝完由 iss [Run] 自動拉起新版（已拿掉 skipifsilent）。
+      await Process.start(_savedPath!, const [
+        '/VERYSILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+      ]);
       // Give the process a moment to start, then exit
       Future.delayed(const Duration(milliseconds: 500), () => exit(0));
       return true;

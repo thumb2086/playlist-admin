@@ -37,7 +37,9 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Run]
 Filename: "{cmd}"; Parameters: "/c npm install -g playlist-admin@{#MyAppVersion}"; StatusMsg: "Installing playlist-admin CLI (npm)..."; Tasks: npmcli; Flags: runhidden nowait
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; 靜默更新（App 內下載完自動觸發）時也要自動拉起新版，故不加 skipifsilent；
+; 手動雙擊 Setup 時結束頁仍有「啟動」勾選（postinstall 行為不變）。
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c npm uninstall -g playlist-admin"; Flags: runhidden
