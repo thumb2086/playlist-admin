@@ -4,7 +4,8 @@
   "description": "playlist-admin CLI - pipeline, podcast, music + podcast RAG + study RAG (PDF \u8a66\u984c/\u8ab2\u672c)",
   "type": "module",
   "bin": {
-    "playlist-admin": "./cli/index.js"
+    "playlist-admin": "./cli/index.js",
+    "playlist-admin-mcp": "./mcp/index.js"
   },
   "scripts": {
     "pipeline": "node cli/index.js pipeline",
@@ -14,6 +15,8 @@
   },
   "files": [
     "cli/index.js",
+    "mcp/index.js",
+    "mcp/README.md",
     "playlist-admin-tui.exe",
     "rag/*.py",
     "rag/README.md",
@@ -35,6 +38,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "zod": "^3.25.76"
   },
   "private": false
 }
