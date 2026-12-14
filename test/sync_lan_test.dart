@@ -60,6 +60,8 @@ void main() {
     try {
       final req = await client.getUrl(
           Uri.parse('http://127.0.0.1:$port/file/..%2Fsecret.mp3'));
+      req.headers.set(
+          'x-sync-token', ConfigService.instance.config.syncServerToken);
       final resp = await req.close();
       expect(resp.statusCode, HttpStatus.forbidden);
       await resp.drain();
@@ -95,6 +97,8 @@ void main() {
     try {
       final req =
           await client.getUrl(Uri.parse('http://127.0.0.1:$port/relay-stream'));
+      req.headers.set(
+          'x-sync-token', ConfigService.instance.config.syncServerToken);
       final resp = await req.close();
       expect(resp.statusCode, HttpStatus.badRequest);
       await resp.drain();
@@ -260,6 +264,72 @@ void main() {
     final h = await SyncClient.connectBest(tryDiscover: false);
     expect(h, isNotNull);
     expect(h!.kindLabel, '區網直連');
+  });
+
+  test('MCP 控制伺服器：auth 與唯讀端點', () async {
+    await SyncServer.instance.start();
+    final srv = SyncServer.instance;
+    expect(srv.isControlRunning, isTrue);
+    expect(srv.controlPort, greaterThan(0));
+    final token = ConfigService.instance.config.syncServerToken;
+    expect(token, isNotEmpty);
+
+    // 歌單搜尋夾具（setUp 只建音樂目錄，歌單目錄自己補）。
+    final plDir = Directory(ConfigService.instance.config.playlistsPath);
+    await plDir.create(recursive: true);
+    await File('${plDir.path}${Platform.pathSeparator}我的歌單.m3u8')
+        .writeAsString('#EXTM3U\n');
+
+    final client = HttpClient();
+    try {
+      Future<(int, dynamic)> req(String path,
+          {bool authed = true, String? body}) async {
+        final r = await client.openUrl(body != null ? 'POST' : 'GET',
+            Uri.parse('http://127.0.0.1:${srv.controlPort}$path'));
+        if (authed) r.headers.set('x-sync-token', token);
+        if (body != null) {
+          r.headers.contentType = ContentType.json;
+          r.write(body);
+        }
+        final resp = await r.close();
+        final text = await resp.transform(utf8.decoder).join();
+        dynamic decoded;
+        try {
+          decoded = jsonDecode(text);
+        } catch (_) {
+          decoded = text;
+        }
+        return (resp.statusCode, decoded);
+      }
+
+      final (c401, _) = await req('/control/state', authed: false);
+      expect(c401, 401);
+
+      final (cState, state) = await req('/control/state');
+      expect(cState, 200);
+      expect(state['isPlaying'], isFalse);
+
+      final (cSearch, search) =
+          await req('/control/search?q=${Uri.encodeComponent('歌1')}');
+      expect(cSearch, 200);
+      expect((search['tracks'] as List).length, 1);
+      expect(search['tracks'][0]['title'], '歌手A');
+
+      final (cPl, pl) = await req(
+          '/control/search?q=${Uri.encodeComponent('我的')}');
+      expect(cPl, 200);
+      expect(pl['playlists'], contains('我的歌單'));
+
+      final (cPipe, pipe) = await req('/control/pipeline/status');
+      expect(cPipe, 200);
+      expect(pipe['running'], isFalse);
+
+      final (cBad, _) = await req('/control/pipeline/start',
+          body: '{"target":"bogus"}');
+      expect(cBad, 400);
+    } finally {
+      client.close(force: true);
+    }
   });
 
   test('舊佈局遷移：music/playlists/Lyrics 改名至新結構', () async {

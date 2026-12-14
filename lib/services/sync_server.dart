@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
+import '../models/pipeline_step.dart';
+import '../pipeline/podcast_pipeline.dart';
+import '../pipeline/pipeline_orchestrator.dart';
 import 'config_service.dart';
+import 'lyrics_service.dart';
+import 'player_controller.dart';
+import 'playlist_parser.dart';
+import 'podcast_service.dart';
 import 'stream_server.dart';
 import 'audio_exts.dart';
 import 'metadata_reader.dart';
@@ -40,6 +47,21 @@ class SyncServer {
   StreamSubscription<RawSocketEvent>? _udpSub;
   int _port = 0;
   bool _running = false;
+
+  // MCP/AI 本機控制伺服器（loopback-only、不經隧道）：與同步伺服器同生死，
+  // Token 共用 syncServerToken。控制面（播放/佇列/pipeline）只在本機端可用。
+  static const int controlPortBase = 15488;
+  HttpServer? _controlHttp;
+  int _controlPort = 0;
+  bool get isControlRunning => _controlHttp != null;
+  int get controlPort => _controlPort;
+
+  // Pipeline 遠端執行狀態（MCP pipeline_* 工具）：單工作閘 + 日誌環形緩衝。
+  bool _pipeBusy = false;
+  String _pipeTarget = '';
+  double _pipeProgress = 0;
+  PipelineState? _pipeState;
+  final List<String> _pipeLog = [];
 
   bool get isRunning => _running;
   int get port => _port;
@@ -163,6 +185,32 @@ class SyncServer {
       _udp = null;
     }
     _running = true;
+    // 本機控制伺服器（MCP/AI）：只綁 loopback；Token 還是空的就順手產生
+    // 一組存進設定（MCP 從 config.json 讀），跟配對碼產生 Token 同路徑。
+    try {
+      final cfg = ConfigService.instance.config;
+      if (cfg.syncServerToken.isEmpty) {
+        cfg.syncServerToken = base64UrlEncode(
+            List<int>.generate(32, (_) => Random.secure().nextInt(256)))
+            .replaceAll('=', '');
+        ConfigService.instance.save();
+      }
+      HttpServer? ch;
+      int cport = controlPortBase;
+      for (int i = 0; i < 8; i++) {
+        try {
+          ch = await HttpServer.bind(InternetAddress.loopbackIPv4, cport);
+          break;
+        } catch (_) {
+          cport++;
+        }
+      }
+      if (ch != null) {
+        _controlHttp = ch;
+        _controlPort = cport;
+        ch.listen(_handleControl);
+      }
+    } catch (_) {}
   }
 
   Future<void> stop() async {
@@ -175,6 +223,11 @@ class SyncServer {
       _udp?.close();
     } catch (_) {}
     _udp = null;
+    try {
+      await _controlHttp?.close(force: true);
+    } catch (_) {}
+    _controlHttp = null;
+    _controlPort = 0;
     try {
       await _http?.close(force: true);
     } catch (_) {}
@@ -748,6 +801,390 @@ class SyncServer {
       try {
         req.response.statusCode = HttpStatus.internalServerError;
         await req.response.close();
+      } catch (_) {}
+    }
+  }
+
+  // ── MCP/AI 本機控制端點（loopback-only，不經隧道；Token 與同步伺服器共用）──
+
+  Future<Map<String, dynamic>> _readJsonBody(HttpRequest req) async {
+    try {
+      final text = await utf8.decoder.bind(req).join();
+      if (text.trim().isEmpty) return {};
+      final d = jsonDecode(text);
+      return d is Map<String, dynamic> ? d : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _replyJson(HttpRequest req, Object body,
+      {int status = 200}) async {
+    req.response.statusCode = status;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(jsonEncode(body));
+    await req.response.close();
+  }
+
+  Map<String, dynamic> _controlState(PlayerController? c) {
+    // 播放器未就緒（測試環境未初始化 media_kit 等）：回閒置預設，不炸掉整個端點。
+    if (c == null) {
+      return {
+        'title': '',
+        'artist': '',
+        'album': '',
+        'isPlaying': false,
+        'positionSec': 0,
+        'durationSec': 0,
+        'volume': 0.0,
+        'queueIndex': 0,
+        'queueLength': 0,
+        'sourceKind': '',
+        'hasTrack': false,
+      };
+    }
+    return {
+      'title': c.title,
+      'artist': c.artist,
+      'album': c.album,
+      'isPlaying': c.isPlaying,
+      'positionSec': c.position.inSeconds,
+      'durationSec': c.duration.inSeconds,
+      'volume': c.volume,
+      'queueIndex': c.index,
+      'queueLength': c.queueTitles.length,
+      'sourceKind': c.sourceKind,
+      'hasTrack': c.hasTrack,
+    };
+  }
+
+  Future<void> _runControlPipeline(
+      String target, PipelineState state) async {
+    void log(String m) {
+      _pipeLog.add(m);
+      if (_pipeLog.length > 200) {
+        _pipeLog.removeRange(0, _pipeLog.length - 200);
+      }
+    }
+
+    try {
+      if (target == 'music') {
+        final orch = PipelineOrchestrator(
+          config: ConfigService.instance.config,
+          onLog: log,
+          onProgress: (c, t, step) {
+            _pipeProgress = t > 0 ? c / t : 0;
+          },
+          state: state,
+        );
+        await orch.run();
+      } else {
+        final pipe = PodcastPipeline(
+          onLog: log,
+          onProgress: (c, t, step) {
+            _pipeProgress = t > 0 ? c / t : 0;
+          },
+          state: state,
+        );
+        await pipe.run();
+      }
+      log('完成');
+    } catch (e) {
+      log('錯誤: $e');
+    } finally {
+      _pipeBusy = false;
+      _pipeProgress = 0;
+    }
+  }
+
+  Future<void> _handleControl(HttpRequest req) async {
+    try {
+      final segs = req.uri.pathSegments;
+      final cfgToken = ConfigService.instance.config.syncServerToken;
+      if (cfgToken.isNotEmpty) {
+        final given = req.headers.value('x-sync-token') ??
+            req.uri.queryParameters['token'] ??
+            '';
+        if (given != cfgToken) {
+          await _replyJson(req, {'error': 'unauthorized'}, status: 401);
+          return;
+        }
+      }
+      if (segs.isEmpty || segs[0] != 'control') {
+        await _replyJson(req, {'error': 'not found'}, status: 404);
+        return;
+      }
+      final action = segs.length > 1 ? segs[1] : '';
+      PlayerController? pc;
+      try {
+        pc = PlayerController.instance;
+      } catch (_) {
+        pc = null;
+      }
+      final c = pc;
+      switch (action) {
+        case 'state':
+          await _replyJson(req, _controlState(c));
+        case 'play':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          final b = await _readJsonBody(req);
+          final q = (b['query'] as String? ?? '').trim();
+          if (q.isEmpty) {
+            await _replyJson(req, {'error': 'query 必填'}, status: 400);
+            return;
+          }
+          unawaited(c.play(q));
+          await _replyJson(req, {'ok': true, 'query': q});
+        case 'play-playlist':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          final b = await _readJsonBody(req);
+          final name = (b['name'] as String? ?? '').trim();
+          final startIndex = (b['index'] as num?)?.toInt() ?? 0;
+          if (name.isEmpty ||
+              name.contains('..') ||
+              name.contains('/') ||
+              name.contains('\\')) {
+            await _replyJson(req, {'error': 'name 不合法'}, status: 400);
+            return;
+          }
+          final items =
+              PlaylistParser.loadLocalItems(_playlistsDir().path, name);
+          if (items.isEmpty) {
+            await _replyJson(
+                req, {'error': '找不到歌單或歌單是空的'}, status: 404);
+            return;
+          }
+          if (startIndex < 0 || startIndex >= items.length) {
+            await _replyJson(req, {'error': 'index 超出範圍'}, status: 400);
+            return;
+          }
+          c.setQueue(items.map((i) => i.audioQuery).toList(),
+              titles: items.map((i) => i.name).toList(),
+              startIndex: startIndex,
+              items: items);
+          unawaited(c.playItem(items[startIndex]));
+          await _replyJson(req, {
+            'ok': true,
+            'name': name,
+            'tracks': items.length,
+            'index': startIndex,
+          });
+        case 'pause':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          await c.pause();
+          await _replyJson(req, {'ok': true});
+        case 'resume':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          await c.resume();
+          await _replyJson(req, {'ok': true});
+        case 'stop':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          await c.stop();
+          await _replyJson(req, {'ok': true});
+        case 'next':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          c.next();
+          await _replyJson(req, {'ok': true});
+        case 'previous':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          c.previous();
+          await _replyJson(req, {'ok': true});
+        case 'seek':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          final b = await _readJsonBody(req);
+          final sec = (b['positionSec'] as num?)?.toDouble() ?? 0;
+          await c.seek(Duration(milliseconds: (sec * 1000).round()));
+          await _replyJson(req, {'ok': true});
+        case 'volume':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          final b = await _readJsonBody(req);
+          final v = (b['value'] as num?)?.toDouble();
+          if (v == null || v < 0 || v > 1) {
+            await _replyJson(
+                req, {'error': 'value 必填且在 0..1'}, status: 400);
+            return;
+          }
+          await c.setVolume(v);
+          await _replyJson(req, {'ok': true, 'volume': v});
+        case 'queue':
+          if (c == null) {
+            await _replyJson(req, {'error': '播放器未就緒'}, status: 500);
+            return;
+          }
+          await _replyJson(req, {
+            'index': c.index,
+            'titles': c.queueTitles,
+          });
+        case 'search':
+          final q =
+              (req.uri.queryParameters['q'] ?? '').trim().toLowerCase();
+          if (q.isEmpty) {
+            await _replyJson(req, {'error': 'q 必填'}, status: 400);
+            return;
+          }
+          final tracks = <Map<String, dynamic>>[];
+          try {
+            final dir = _musicDir();
+            if (await dir.exists()) {
+              await for (final f
+                  in dir.list(recursive: true, followLinks: false)) {
+                if (f is! File || !isAudioFile(f.path)) continue;
+                final stem = f.uri.pathSegments.last
+                    .replaceAll(RegExp(r'\.\w+$'), '');
+                if (!stem.toLowerCase().contains(q)) continue;
+                final parts = stem.split(' - ');
+                tracks.add({
+                  'title': parts.first,
+                  'artist':
+                      parts.length > 1 ? parts.sublist(1).join(' - ') : '',
+                  'path': f.path,
+                });
+                if (tracks.length >= 50) break;
+              }
+            }
+          } catch (_) {}
+          final names = <String>{};
+          try {
+            final pdir = _playlistsDir();
+            if (await pdir.exists()) {
+              await for (final f in pdir.list(followLinks: false)) {
+                if (f is! File) continue;
+                final fname = f.uri.pathSegments.last;
+                if (!fname.toLowerCase().endsWith('.m3u8')) continue;
+                final pname = fname.replaceAll(
+                    RegExp(r'\.m3u8$', caseSensitive: false), '');
+                if (pname.toLowerCase().contains(q)) names.add(pname);
+              }
+            }
+          } catch (_) {}
+          for (final n
+              in ConfigService.instance.config.urlNames.values) {
+            if (n.toLowerCase().contains(q)) names.add(n);
+          }
+          await _replyJson(req, {'tracks': tracks, 'playlists': names.toList()});
+        case 'lyrics':
+          final title =
+              (req.uri.queryParameters['title'] ?? '').trim();
+          final artist =
+              (req.uri.queryParameters['artist'] ?? '').trim();
+          if (title.isEmpty) {
+            await _replyJson(req, {'error': 'title 必填'}, status: 400);
+            return;
+          }
+          final r = await LyricsService.instance
+              .fetch(artist, title, interactive: false);
+          await _replyJson(req, {
+            'found': r != null && r.hasAny,
+            'syncedLyrics': r?.syncedLyrics,
+            'plainLyrics': r?.plainLyrics,
+          });
+        case 'podcasts':
+          final sub = segs.length > 2 ? segs[2] : '';
+          if (sub == 'search') {
+            final q =
+                (req.uri.queryParameters['q'] ?? '').trim();
+            if (q.isEmpty) {
+              await _replyJson(req, {'error': 'q 必填'}, status: 400);
+              return;
+            }
+            final results =
+                await PodcastService.instance.searchPodcasts(q);
+            await _replyJson(req, {
+              'results': [
+                for (final r0 in results)
+                  {
+                    'title': r0.title,
+                    'author': r0.author,
+                    'feedUrl': r0.feedUrl,
+                    'artworkUrl': r0.artworkUrl,
+                  }
+              ],
+            });
+          } else {
+            await _replyJson(req, {
+              'subscriptions': [
+                for (final e in ConfigService
+                    .instance.config.podcastSubscriptions.entries)
+                  {'name': e.key, 'url': e.value}
+              ],
+            });
+          }
+        case 'pipeline':
+          final sub = segs.length > 2 ? segs[2] : '';
+          if (sub == 'status') {
+            await _replyJson(req, {
+              'running': _pipeBusy,
+              'target': _pipeTarget,
+              'progress': _pipeProgress.clamp(0.0, 1.0),
+              'logTail': _pipeLog.length > 30
+                  ? _pipeLog.sublist(_pipeLog.length - 30)
+                  : List.of(_pipeLog),
+            });
+            return;
+          }
+          if (sub == 'cancel') {
+            _pipeState?.cancel();
+            await _replyJson(req, {'ok': true});
+            return;
+          }
+          if (sub == 'start') {
+            final b = await _readJsonBody(req);
+            final target = (b['target'] as String? ?? '').trim();
+            if (target != 'music' && target != 'podcast') {
+              await _replyJson(
+                  req, {'error': 'target 必須是 music 或 podcast'},
+                  status: 400);
+              return;
+            }
+            if (_pipeBusy) {
+              await _replyJson(req, {'error': 'pipeline 執行中'},
+                  status: 409);
+              return;
+            }
+            _pipeBusy = true;
+            _pipeTarget = target;
+            _pipeProgress = 0;
+            _pipeLog.clear();
+            final state = PipelineState();
+            _pipeState = state;
+            unawaited(_runControlPipeline(target, state));
+            await _replyJson(req, {'ok': true, 'target': target});
+            return;
+          }
+          await _replyJson(req, {'error': 'not found'}, status: 404);
+        default:
+          await _replyJson(req, {'error': 'not found'}, status: 404);
+      }
+    } catch (e) {
+      try {
+        await _replyJson(req, {'error': '$e'}, status: 500);
       } catch (_) {}
     }
   }
