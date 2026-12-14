@@ -12,7 +12,10 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-DefaultDirName={autopf}\{#MyAppName}
+; per-user 安裝（免 UAC）：裝到目前使用者的 LocalAppData，更新時不需提權。
+; 資料目錄（config.basePath）與安裝路徑無關，既有 Program Files 安裝會並存，
+; 捷徑由安裝程式更新指向新位置，舊目錄可在系統設定中卸載。
+DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\installer
@@ -20,7 +23,7 @@ OutputBaseFilename=playlist-admin-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
 
 [Tasks]
 Name: "npmcli"; Description: "Install npm CLI package (playlist-admin)"; GroupDescription: "Additional tools:"; Flags: checkedonce
