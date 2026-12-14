@@ -10,6 +10,8 @@
     <!-- 系統媒體控制面板（通知欄/鎖屏）：前景服務播放 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- audio_service 播放時 acquireWakeLock 需要，缺了會 SecurityException 中斷通知流程 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- 系統媒體控制通知（Android 13+ 未宣告的話通知欄不會出現） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
@@ -54,7 +56,7 @@
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <intent-filter>
-                <action android:name="android.media.session.Service" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
