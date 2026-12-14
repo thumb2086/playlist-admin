@@ -51,3 +51,6 @@ key.properties
 
 tools/opentunnel-sidecar/node_modules/
 
+# npm（MCP server 相依本機安裝產物，不進版控）
+node_modules/
+
