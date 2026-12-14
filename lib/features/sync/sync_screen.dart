@@ -284,7 +284,7 @@ class _SyncPageState extends State<SyncPage> {
                   onPressed: _vm.busy ? null : _syncPlaylists,
                   icon: const Icon(Icons.playlist_add_check_rounded, size: 16),
                   label: Text(_vm.plsTotal > 0
-                      ? '同步歌單（$_vm.plsDone/$_vm.plsTotal）'
+                      ? '同步歌單（${_vm.plsDone}/${_vm.plsTotal}）'
                       : '同步歌單'),
                 ),
               ),
@@ -314,7 +314,7 @@ class _SyncPageState extends State<SyncPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text('$_vm.done/$_vm.total${_vm.failed > 0 ? '（失敗 $_vm.failed）' : ''} · $_vm.current',
+                Text('${_vm.done}/${_vm.total}${_vm.failed > 0 ? '（失敗 ${_vm.failed}）' : ''} · ${_vm.current}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

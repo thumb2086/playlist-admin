@@ -419,7 +419,13 @@ class SyncClient {
           stem.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
       if (safeStem.isEmpty || safeStem.contains('..')) return false;
       final local = localTrackCoverPath(safeStem);
-      if (local != null && File(local).existsSync()) return true;
+      // 0-byte 是舊版 404 空標記（或中斷殘檔）：視為缺圖重新下載，
+      // 否則 existsSync 恆真會永遠跳過、UI 也永遠空白。
+      if (local != null &&
+          File(local).existsSync() &&
+          File(local).lengthSync() > 0) {
+        return true;
+      }
       final req = await _get(host, Uri.parse(
               '${host.baseUrl}/trackcover/${Uri.encodeComponent(safeStem)}'))
           .timeout(const Duration(seconds: 15));

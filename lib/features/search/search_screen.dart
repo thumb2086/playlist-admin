@@ -296,7 +296,7 @@ class _SearchPageState extends State<SearchPage> {
           if (_vm.searching)
             Expanded(child: Center(child: CircularProgressIndicator()))
           else if (_vm.error.isNotEmpty)
-            Expanded(child: Center(child: Text('搜尋失敗: $_vm.error', style: TextStyle(color: AppColors.error))))
+            Expanded(child: Center(child: Text('搜尋失敗: ${_vm.error}', style: TextStyle(color: AppColors.error))))
           else if (_vm.tracks.isEmpty && _vm.albums.isEmpty && _vm.artists.isEmpty)
             Expanded(
               child: Center(child: Text('輸入關鍵字開始搜尋', style: TextStyle(color: AppColors.textMuted))),

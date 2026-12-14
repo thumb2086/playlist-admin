@@ -398,7 +398,9 @@ class SyncViewModel extends ChangeNotifier {
         final stems = await SyncClient.fetchPlaylistStems(h);
         final local = await SyncClient.localIndex();
         mine = local.keys.where(stems.contains).toList();
-        trackCovers = await _backfillTrackCovers(h, mine);
+        // 封面回填涵蓋歌單上全部曲目（串流曲的列縮圖/播放列也靠它）；
+        // 歌詞仍只補已下載到手機的曲目。
+        trackCovers = await _backfillTrackCovers(h, stems.toList());
         lyricCount = await _backfillLyrics(h, mine);
       } catch (_) {}
       if (_disposed) return;
@@ -423,7 +425,12 @@ class SyncViewModel extends ChangeNotifier {
       final batch = stems.skip(i).take(4).toList();
       final results = await Future.wait(batch.map((stem) async {
         final local = SyncClient.localTrackCoverPath(stem);
-        if (local != null && File(local).existsSync()) return false;
+        // 0-byte 空標記視為缺圖（見 downloadTrackCover 註解）。
+        if (local != null &&
+            File(local).existsSync() &&
+            File(local).lengthSync() > 0) {
+          return false;
+        }
         return SyncClient.downloadTrackCover(h, stem);
       }));
       added += results.where((e) => e).length;

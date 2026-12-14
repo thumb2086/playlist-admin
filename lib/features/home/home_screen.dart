@@ -67,7 +67,7 @@ class _HomePageState extends State<HomePage> {
         else if (_vm.loading)
           Expanded(child: Center(child: CircularProgressIndicator()))
         else if (_vm.error.isNotEmpty)
-          Expanded(child: Center(child: Text('載入失敗: $_vm.error', style: TextStyle(color: AppColors.error))))
+          Expanded(child: Center(child: Text('載入失敗: ${_vm.error}', style: TextStyle(color: AppColors.error))))
         else if (_vm.sections.isEmpty && _vm.newReleases.isEmpty && _vm.browse.isEmpty)
           Expanded(child: Center(child: Text('沒有可顯示的內容', style: TextStyle(color: AppColors.textMuted))))
         else

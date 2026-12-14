@@ -261,9 +261,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           // Cover thumbnail (rowCover computed above).
           CachedCover(
             url: rowCover,
-            filePath: _vm.localStems[index] == null
-                ? null
-                : SyncClient.localTrackCoverPath(_vm.localStems[index]!),
+            // 本機曲用掃描到的 stem；串流曲（無本機檔）用「曲名 - 歌手」組 stem
+            // 找同步封面（同步歌單回填已涵蓋歌單上全部曲目）。
+            filePath: SyncClient.localTrackCoverPath(_vm.localStems[index] ??
+                '${item.name} - ${item.artist}'),
             width: 40,
             height: 40,
             radius: 4,

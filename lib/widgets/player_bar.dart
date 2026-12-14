@@ -43,6 +43,18 @@ Widget _coverWidget(PlayerController ctrl, double size, double radius) {
             errorBuilder: (_, __, ___) => placeholder());
       }
     }
+    // 串流曲（無本機檔、playingPath 為 null）：用「曲名 - 歌手」stem 找同步封面
+    // （同步歌單的封面回填已涵蓋歌單上全部曲目，含未下載到手機的串流曲）。
+    final byTitle = SyncClient.localTrackCoverPath('${ctrl.title} - ${ctrl.artist}');
+    if (byTitle != null &&
+        File(byTitle).existsSync() &&
+        File(byTitle).lengthSync() > 0) {
+      return Image.file(File(byTitle),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => placeholder());
+    }
     final cp = ctrl.coverPath;
     if (cp == null) return placeholder();
     if (cp.startsWith('http')) {
@@ -729,6 +741,14 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
       if (syncedCover != null && File(syncedCover).existsSync()) {
         return Image.file(File(syncedCover), fit: BoxFit.cover);
       }
+    }
+    // 串流曲備援：以「曲名 - 歌手」stem 找同步封面（見 _coverWidget）。
+    final byTitle =
+        SyncClient.localTrackCoverPath('${_ctrl.title} - ${_ctrl.artist}');
+    if (byTitle != null &&
+        File(byTitle).existsSync() &&
+        File(byTitle).lengthSync() > 0) {
+      return Image.file(File(byTitle), fit: BoxFit.cover);
     }
     final cp = _ctrl.coverPath;
     if (cp == null) return null;

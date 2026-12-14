@@ -332,7 +332,7 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
             SizedBox(
               width: 110,
               child: DropdownButtonFormField<String>(
-                initialValue: _vm.profile, key: ValueKey('pl_$_vm.profile'),
+                initialValue: _vm.profile, key: ValueKey('pl_${_vm.profile}'),
                 isDense: true,
                 decoration: const InputDecoration(
                   labelText: '設定檔',
@@ -427,7 +427,7 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
               child: LinearProgressIndicator(value: _vm.total > 0 ? _vm.done / _vm.total : 0),
             ),
             const SizedBox(width: 8),
-            Text('$_vm.done / $_vm.total tracks', style: const TextStyle(fontSize: 11)),
+            Text('${_vm.done} / ${_vm.total} tracks', style: const TextStyle(fontSize: 11)),
             if (_vm.running) ...[
               const SizedBox(width: 8),
               OutlinedButton.icon(
