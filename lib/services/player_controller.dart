@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'discord_rpc_service.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -1146,12 +1147,23 @@ class PlayerController implements JamPlaybackPort {
     _emitTrackChanged();
     if (_title.isEmpty) {
       SmtcService.instance.update(title: 'playlist-admin', playing: false);
+      unawaited(DiscordRpcService.instance.update(
+        title: 'playlist-admin', artist: '', playing: false));
       return;
     }
     SmtcService.instance.update(
       title: _title, artist: _artist, artworkUrl: _coverPath,
       playing: _isPlaying, position: _position, duration: _duration,
     );
+    // Discord Rich Presence 與 SMTC 同步推送（未啟用時 service 內部直接略過）。
+    unawaited(DiscordRpcService.instance.update(
+      title: _title,
+      artist: _artist,
+      album: _album.isEmpty ? null : _album,
+      playing: _isPlaying,
+      position: _position,
+      duration: _duration,
+    ));
   }
 
   /// Scrobble: record track when listened to >=50% (capped at 4 min).

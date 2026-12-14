@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io' as io;
+import '../services/discord_rpc_service.dart';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
@@ -55,6 +57,14 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   await syncGroqKey();
   I18N.instance.setLanguage(ConfigService.instance.config.language);
   await MediaSessionService.init();
+  // Discord Rich Presence（桌面）：依設定值接線；連線逾時由 service 內處理，
+  // attach 失敗不影響啟動。
+  if (io.Platform.isWindows || io.Platform.isLinux || io.Platform.isMacOS) {
+    unawaited(DiscordRpcService.instance.attach(
+      enabled: ConfigService.instance.config.discordPresenceEnabled,
+      applicationId: ConfigService.instance.config.discordApplicationId,
+    ));
+  }
 }
 
 /// CLI 啟動：config 載入 + media_kit 初始化。

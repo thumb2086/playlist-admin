@@ -358,7 +358,8 @@ class PipelineOrchestrator {
     int consecutiveFails = 0;
     bool abortDownload = false;
     final recentResults = <bool>[]; // 滑窗：最近 25 首全敗才中止（真封鎖判定）
-    const downloadConcurrency = 4;
+    // 併發數走設定（maxThreads，1–16）：預設 4；調高耗 CPU/網路但下載快。
+    final downloadConcurrency = config.maxThreads.clamp(1, 16);
     final total = missing.length;
     final yt = YoutubeService.instance;
 

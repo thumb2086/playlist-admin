@@ -21,6 +21,11 @@ class SettingsViewModel {
     required String groqApiKey,
     required String groqBaseUrl,
     required String jamRelayUrl,
+    required String groqConcurrencyText,
+    required String sttBaseUrl,
+    required String sttToken,
+    required String githubToken,
+    required String streamCacheMbText,
   }) {
     final c = ConfigService.instance.config;
     c.basePath = basePath;
@@ -32,6 +37,11 @@ class SettingsViewModel {
     c.groqApiKey = groqApiKey.trim();
     c.groqBaseUrl = groqBaseUrl.trim();
     c.jamRelayUrl = jamRelayUrl.trim();
+    c.groqConcurrency = (int.tryParse(groqConcurrencyText) ?? 3).clamp(1, 10);
+    c.sttBaseUrl = sttBaseUrl.trim();
+    c.sttToken = sttToken.trim();
+    c.githubToken = githubToken.trim();
+    c.streamCacheMaxMb = int.tryParse(streamCacheMbText) ?? 2048;
     ConfigService.instance.save();
   }
 

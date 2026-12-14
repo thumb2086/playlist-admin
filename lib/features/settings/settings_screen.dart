@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../app.dart';
 import '../../models/config_model.dart';
 import '../../services/config_service.dart';
+import '../../services/discord_rpc_service.dart';
 import '../../services/cover_cache.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
@@ -25,7 +26,8 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late TextEditingController _basePathCtrl, _workersCtrl, _ffmpegCtrl,
-      _lyricsFolderCtrl, _discordAppIdCtrl, _groqApiKeyCtrl, _groqBaseUrlCtrl, _jamRelayUrlCtrl;
+      _lyricsFolderCtrl, _discordAppIdCtrl, _groqApiKeyCtrl, _groqBaseUrlCtrl, _jamRelayUrlCtrl,
+      _groqConcurrencyCtrl, _sttBaseUrlCtrl, _sttTokenCtrl, _githubTokenCtrl, _streamCacheMbCtrl;
   final SettingsViewModel _vm = SettingsViewModel();
 
   void _onConfigChanged() { if (mounted) setState(() {}); }
@@ -42,6 +44,11 @@ class _SettingsPageState extends State<SettingsPage> {
     _groqApiKeyCtrl = TextEditingController(text: c.groqApiKey);
     _groqBaseUrlCtrl = TextEditingController(text: c.groqBaseUrl);
     _jamRelayUrlCtrl = TextEditingController(text: c.jamRelayUrl);
+    _groqConcurrencyCtrl = TextEditingController(text: c.groqConcurrency.toString());
+    _sttBaseUrlCtrl = TextEditingController(text: c.sttBaseUrl);
+    _sttTokenCtrl = TextEditingController(text: c.sttToken);
+    _githubTokenCtrl = TextEditingController(text: c.githubToken);
+    _streamCacheMbCtrl = TextEditingController(text: c.streamCacheMaxMb.toString());
     I18N.instance.addListener(_onConfigChanged);
     ConfigService.instance.addListener(_onConfigChanged);
   }
@@ -53,6 +60,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _basePathCtrl.dispose(); _workersCtrl.dispose(); _ffmpegCtrl.dispose();
     _lyricsFolderCtrl.dispose(); _discordAppIdCtrl.dispose(); _groqApiKeyCtrl.dispose();
     _groqBaseUrlCtrl.dispose(); _jamRelayUrlCtrl.dispose();
+    _groqConcurrencyCtrl.dispose(); _sttBaseUrlCtrl.dispose(); _sttTokenCtrl.dispose();
+    _githubTokenCtrl.dispose(); _streamCacheMbCtrl.dispose();
     super.dispose();
   }
 
@@ -66,6 +75,11 @@ class _SettingsPageState extends State<SettingsPage> {
       groqApiKey: _groqApiKeyCtrl.text,
       groqBaseUrl: _groqBaseUrlCtrl.text,
       jamRelayUrl: _jamRelayUrlCtrl.text,
+      groqConcurrencyText: _groqConcurrencyCtrl.text,
+      sttBaseUrl: _sttBaseUrlCtrl.text,
+      sttToken: _sttTokenCtrl.text,
+      githubToken: _githubTokenCtrl.text,
+      streamCacheMbText: _streamCacheMbCtrl.text,
     );
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved')), duration: const Duration(seconds: 1)));
   }
@@ -92,7 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListView(children: [
         _Section(t('settings.general'), [
           if (!isMobile) _Field(t('settings.library_path'), _basePathCtrl, 'C:\\Users\\CPXru\\Music\\playlist-admin'),
-          if (!isMobile) _Field(t('settings.thread_count'), _workersCtrl, '4'),
+          if (!isMobile) _Field('管線下載併發（1–16）', _workersCtrl, '4'),
           if (!isMobile) _Field(t('settings.ffmpeg_path'), _ffmpegCtrl, 'bin/ffmpeg.exe'),
           // Language（同時決定 Spotify 回傳的 artist/專輯名語言：
           // 選繁中 → Spotify 回「周杰倫」；選 English → 回「Jay Chou」）
@@ -124,35 +138,6 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 4),
           _Toggle(t('settings.debug_mode'), c.debugMode, (v) { c.debugMode = v; LogManager.instance.debugEnabled = v; _saveQuiet(); setState(() {}); }),
           if (!isMobile) _Toggle(t('settings.metadata_enrich'), c.enableMetadataEnrichment, (v) { c.enableMetadataEnrichment = v; _saveQuiet(); setState(() {}); }),
-          _Toggle('播放時預取歌詞', c.enableRetroactiveLyrics, (v) { c.enableRetroactiveLyrics = v; _saveQuiet(); setState(() {}); }),
-          _Toggle(t('settings.auto_update_check'), c.autoUpdateCheck, (v) { c.autoUpdateCheck = v; _saveQuiet(); setState(() {}); }),
-          _Toggle('自動下載更新', c.autoDownloadUpdate, (v) { c.autoDownloadUpdate = v; _saveQuiet(); setState(() {}); }),
-          _Toggle('接收 Beta 更新', c.receiveBetaUpdates, (v) { c.receiveBetaUpdates = v; _saveQuiet(); setState(() {}); }),
-          const SizedBox(height: 4),
-          const _DropdownLabel('串流音質'),
-          _Dropdown(
-            value: c.streamQuality,
-            items: const [
-              DropdownMenuItem(value: 'low', child: Text('省流量（≤96 kbps）')),
-              DropdownMenuItem(value: 'standard', child: Text('標準')),
-              DropdownMenuItem(value: 'high', child: Text('高音質（優先 opus ≥160k）')),
-            ],
-            onChanged: (v) { c.streamQuality = v; _saveQuiet(); setState(() {}); },
-          ),
-          const SizedBox(height: 4),
-          const _DropdownLabel('統一響度（播放時套增益，不改檔案）'),
-          _Dropdown(
-            value: c.loudnessNormalization,
-            items: const [
-              DropdownMenuItem(value: 'off', child: Text('關閉')),
-              DropdownMenuItem(value: 'quiet', child: Text('安靜（-23 LUFS）')),
-              DropdownMenuItem(value: 'normal', child: Text('標準（-14 LUFS）')),
-              DropdownMenuItem(value: 'loud', child: Text('響亮（-11 LUFS）')),
-            ],
-            onChanged: (v) { c.loudnessNormalization = v; _saveQuiet(); setState(() {}); },
-          ),
-          SizedBox(height: 4),
-          _UpdateCheckRow(),
           SizedBox(height: 4),
           // 診斷匯出：當機/無聲抓不到現場時，把最新日誌分享出來（手機私有目錄
           // 檔案總管拿不到，只能走系統分享）。
@@ -204,13 +189,52 @@ class _SettingsPageState extends State<SettingsPage> {
             const _SyncServerRow(),
         ]),
         const SizedBox(height: 12),
-        _Section(t('settings.lyrics_section'), [
+        _Section('播放', [
+          const SizedBox(height: 4),
+          const _DropdownLabel('串流音質'),
+          _Dropdown(
+            value: c.streamQuality,
+            items: const [
+              DropdownMenuItem(value: 'low', child: Text('省流量（≤96 kbps）')),
+              DropdownMenuItem(value: 'standard', child: Text('標準')),
+              DropdownMenuItem(value: 'high', child: Text('高音質（優先 opus ≥160k）')),
+            ],
+            onChanged: (v) { c.streamQuality = v; _saveQuiet(); setState(() {}); },
+          ),
+          const SizedBox(height: 4),
+          const _DropdownLabel('統一響度（播放時套增益，不改檔案）'),
+          _Dropdown(
+            value: c.loudnessNormalization,
+            items: const [
+              DropdownMenuItem(value: 'off', child: Text('關閉')),
+              DropdownMenuItem(value: 'quiet', child: Text('安靜（-23 LUFS）')),
+              DropdownMenuItem(value: 'normal', child: Text('標準（-14 LUFS）')),
+              DropdownMenuItem(value: 'loud', child: Text('響亮（-11 LUFS）')),
+            ],
+            onChanged: (v) { c.loudnessNormalization = v; _saveQuiet(); setState(() {}); },
+          ),
+          _Toggle('播放時預取歌詞', c.enableRetroactiveLyrics, (v) { c.enableRetroactiveLyrics = v; _saveQuiet(); setState(() {}); }),
+          _Toggle('串流快取（本機代理快取串流音訊）', c.streamCacheEnabled, (v) { c.streamCacheEnabled = v; _saveQuiet(); setState(() {}); }),
+          _Field('串流快取上限 MB', _streamCacheMbCtrl, '2048'),
+        ]),
+        const SizedBox(height: 12),
+        _Section('更新', [
+          _Toggle(t('settings.auto_update_check'), c.autoUpdateCheck, (v) { c.autoUpdateCheck = v; _saveQuiet(); setState(() {}); }),
+          _Toggle('自動下載並安裝更新（桌面全自動，免按安裝精靈）', c.autoDownloadUpdate, (v) { c.autoDownloadUpdate = v; _saveQuiet(); setState(() {}); }),
+          _Toggle('接收 Beta 更新', c.receiveBetaUpdates, (v) { c.receiveBetaUpdates = v; _saveQuiet(); setState(() {}); }),
+          SizedBox(height: 4),
+          _UpdateCheckRow(),
+        ]),
+        const SizedBox(height: 12),
+        _Section('歌詞與管線', [
           _Field(t('settings.lyrics_folder'), _lyricsFolderCtrl, 'Lyrics'),
+          _Toggle('管線下載歌詞（音樂管線步驟 7）', c.enablePipelineLyricsDownload, (v) { c.enablePipelineLyricsDownload = v; _saveQuiet(); setState(() {}); }),
+          _Toggle('音樂管線一併更新 Podcast RAG 索引', c.podcastRagInMusic, (v) { c.podcastRagInMusic = v; _saveQuiet(); setState(() {}); }),
         ]),
         const SizedBox(height: 12),
         if (!isMobile)
         _Section('Groq API (Podcast 轉錄)', [
-          _Field('API Key (多個用逗號分隔)', _groqApiKeyCtrl, 'gsk_xxx,gsk_yyy'),
+          _SecretField('API Key (多個用逗號分隔)', _groqApiKeyCtrl, 'gsk_xxx,gsk_yyy'),
           const SizedBox(height: 4),
           const _DropdownLabel('Groq Base URL（轉錄與 RAG 問答端點）'),
           // 下拉兩個預設 + 自訂；自訂值在下方欄位輸入（按「儲存」生效）。
@@ -256,6 +280,18 @@ class _SettingsPageState extends State<SettingsPage> {
             '沒有 key 也能用，Podcast 會改用 YouTube 字幕',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
           ),
+          const SizedBox(height: 8),
+          _Field('STT 端點 Base URL（留空 = 直連官方 api.groq.com）', _sttBaseUrlCtrl, 'https://my-router.example.com'),
+          _SecretField('STT Token（走中轉時必填，ak_ 開頭）', _sttTokenCtrl, 'router 給的 token'),
+          _Field('Groq 併發（轉錄同時請求數 1–10）', _groqConcurrencyCtrl, '3'),
+        ]),
+        const SizedBox(height: 12),
+        _Section('同步與 Jam', [
+          _Field('Jam Relay URL（留空用內建預設）', _jamRelayUrlCtrl, 'wss://...'),
+        ]),
+        const SizedBox(height: 12),
+        _Section('GitHub', [
+          _SecretField('GitHub Token（可空，提高檢查更新的 API 額度）', _githubTokenCtrl, 'ghp_...'),
         ]),
         const SizedBox(height: 12),
         _LibraryHealthPanel(basePath: c.basePath),
@@ -263,9 +299,13 @@ class _SettingsPageState extends State<SettingsPage> {
         if (!isMobile)
         _Section('Discord Rich Presence', [
           _Field('Discord Application ID', _discordAppIdCtrl, '到 discord.com/developers 申請'),
-          _Toggle('Discord Presence', c.discordPresenceEnabled, (v) {
+          _Toggle('Discord Presence（切換即時生效）', c.discordPresenceEnabled, (v) {
             c.discordPresenceEnabled = v;
             _saveQuiet();
+            unawaited(DiscordRpcService.instance.attach(
+              enabled: v,
+              applicationId: c.discordApplicationId,
+            ));
             setState(() {});
           }),
         ]),
@@ -496,6 +536,33 @@ class _Field extends StatelessWidget {
   }
 }
 
+
+/// 秘密欄位（金鑰/Token）：預設遮擋，眼睛按鈕切換顯示。
+class _SecretField extends StatefulWidget {
+  final String label; final TextEditingController controller; final String hint;
+  const _SecretField(this.label, this.controller, this.hint);
+  @override
+  State<_SecretField> createState() => _SecretFieldState();
+}
+
+class _SecretFieldState extends State<_SecretField> {
+  bool _show = false;
+  @override
+  Widget build(BuildContext context) {
+    return Padding(padding: const EdgeInsets.only(bottom: 10), child:
+      TextField(controller: widget.controller, obscureText: !_show,
+        decoration: InputDecoration(labelText: widget.label, hintText: widget.hint,
+          border: const OutlineInputBorder(),
+          suffixIcon: IconButton(
+            icon: Icon(_show ? Icons.visibility_off : Icons.visibility, size: 18),
+            onPressed: () => setState(() => _show = !_show),
+          )),
+        style: const TextStyle(fontSize: 13),
+      ),
+    );
+  }
+}
+
 class _Toggle extends StatelessWidget {
   final String label; final bool value; final ValueChanged<bool> onChanged;
   const _Toggle(this.label, this.value, this.onChanged);
@@ -654,6 +721,7 @@ class _SyncServerRow extends StatefulWidget {
 class _SyncServerRowState extends State<_SyncServerRow> {
   late final TextEditingController _tokenCtrl = TextEditingController(
       text: ConfigService.instance.config.syncServerToken);
+  bool _showToken = false;
   late final SyncServerViewModel _vm;
 
   void _makePairLink() {
@@ -723,13 +791,17 @@ class _SyncServerRowState extends State<_SyncServerRow> {
           const SizedBox(height: 8),
           TextField(
             controller: _tokenCtrl,
-            obscureText: true,
+            obscureText: !_showToken,
             style: const TextStyle(fontSize: 13),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: '同步 Token',
               hintText: '遠端接取必填；留空只限區網',
               isDense: true,
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(_showToken ? Icons.visibility_off : Icons.visibility, size: 18),
+                onPressed: () => setState(() => _showToken = !_showToken),
+              ),
             ),
             onChanged: (v) async {
               ConfigService.instance.config.syncServerToken = v.trim();
