@@ -683,7 +683,8 @@ class PipelineOrchestrator {
       log: onLog,
       libraryPath: config.libraryPath,
     );
-    final result = await renamer.batchRename();
+    final result =
+        await renamer.batchRename(providedFiles: enricher.lastScannedFiles);
     final renamed = result['renamed'] as int;
     if (renamed > 0) {
       onLog('重新命名完成: $renamed 個檔案');

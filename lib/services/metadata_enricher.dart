@@ -36,6 +36,10 @@ class MetadataEnricher {
   final void Function(String) log;
   final String libraryPath;
 
+  /// 最近一次掃描列舉到的全部音檔路徑（供管線 step4 把同一份清單交給
+  /// FileRenamer，免第二遍遞迴列舉；enrich 只改 ID3 不改路徑，可安全共用）。
+  List<String> lastScannedFiles = [];
+
   MetadataEnricher({required this.log, required this.libraryPath});
 
   Future<void> enrichAll({void Function(int, int)? onProgress}) async {
@@ -467,14 +471,19 @@ class MetadataEnricher {
 
   Future<List<String>> _scanMissingMetadata() async {
     final missing = <String>[];
+    final all = <String>[];
     final dir = Directory(libraryPath);
-    if (!await dir.exists()) return missing;
+    if (!await dir.exists()) {
+      lastScannedFiles = all;
+      return missing;
+    }
 
     await for (final e in dir.list(recursive: true, followLinks: false)) {
       if (e is! File) continue;
       final low = e.path.toLowerCase();
       if (_isTempArtifact(e.path)) continue;
       if (!low.endsWith('.mp3') && !low.endsWith('.m4a') && !low.endsWith('.flac')) continue;
+      all.add(e.path);
 
       final meta = await MetadataReader.readLight(e.path);
       // 判定「缺什麼」不只是 title/artist：album 與 date 缺也要補。
@@ -489,6 +498,7 @@ class MetadataEnricher {
       // title/artist 有缺陷被處理時，流程仍會順便補 album。
       if (badTitle || badArtist) missing.add(e.path);
     }
+    lastScannedFiles = all;
     return missing;
   }
 

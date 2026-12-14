@@ -199,23 +199,33 @@ class FileRenamer {
     return target;
   }
 
-  Future<Map<String, int>> batchRename({bool dryRun = false}) async {
+  Future<Map<String, int>> batchRename(
+      {bool dryRun = false, List<String>? providedFiles}) async {
     final dir = Directory(libraryPath);
     if (!await dir.exists()) return {'total': 0, 'renamed': 0, 'errors': 0, 'skipped': 0};
 
     int total = 0, renamed = 0, errors = 0, skipped = 0;
-    final files = <String>[];
-    await for (final e in dir.list(recursive: true, followLinks: false)) {
-      if (e is File) {
-        final low = e.path.toLowerCase();
-        // 過濾暫存檔：enrich 失敗會留下 .meta_tmp2.mp3 / .tags.mp3 / .withart.mp3，
-        // 這些不是真實音檔，掃進來只會產生一堆假錯誤（實測 323 個錯誤裡大多是它們）
-        if (low.contains('.meta_tmp') ||
-            low.contains('.tags.mp3') ||
-            low.contains('.withart')) {
-          continue;
-        }
-        if (low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.flac')) {
+    bool accept(String path) {
+      final low = path.toLowerCase();
+      // 過濾暫存檔：enrich 失敗會留下 .meta_tmp2.mp3 / .tags.mp3 / .withart.mp3，
+      // 這些不是真實音檔，掃進來只會產生一堆假錯誤（實測 323 個錯誤裡大多是它們）
+      if (low.contains('.meta_tmp') ||
+          low.contains('.tags.mp3') ||
+          low.contains('.withart')) {
+        return false;
+      }
+      return low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.flac');
+    }
+
+    // providedFiles：管線 step4 共用 enrich 的掃描結果（路徑在 enrich 後不變），
+    // 省一次全庫遞迴列舉；過濾條件與自掃完全相同。
+    final List<String> files;
+    if (providedFiles != null) {
+      files = providedFiles.where(accept).toList();
+    } else {
+      files = <String>[];
+      await for (final e in dir.list(recursive: true, followLinks: false)) {
+        if (e is File && accept(e.path)) {
           files.add(e.path);
         }
       }

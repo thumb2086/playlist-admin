@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playlist_admin/services/file_renamer.dart';
 
@@ -53,5 +55,23 @@ void main() {
       exists: existsOf({'Song - Artist.mp3'}),
     );
     expect(r, isNull);
+  });
+
+  test('batchRename 接受外部清單且照常過濾暫存檔', () async {
+    final tmp = await Directory.systemTemp.createTemp('renamer_files_');
+    try {
+      final keep =
+          File('${tmp.path}${Platform.pathSeparator}Song - Artist.mp3');
+      await keep.writeAsBytes([1, 2, 3]);
+      final artifact =
+          File('${tmp.path}${Platform.pathSeparator}x.meta_tmp.mp3');
+      await artifact.writeAsBytes([1]);
+      final renamer = FileRenamer(log: (_) {}, libraryPath: tmp.path);
+      final r = await renamer.batchRename(
+          dryRun: true, providedFiles: [keep.path, artifact.path]);
+      expect(r['total'], 1);
+    } finally {
+      await tmp.delete(recursive: true);
+    }
   });
 }
