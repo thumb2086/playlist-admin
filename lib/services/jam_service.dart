@@ -40,8 +40,25 @@ class JamService extends ChangeNotifier {
 
   /// PlayerController 啟動時注入自己為播放埠（見 player_controller.init）。
   /// 同時把 Jam 的命令處理註冊進埠，讓播放器閘門只透過回呼轉送（Phase 3-J2）。
+  StreamSubscription<PlaybackEvent>? _eventSub;
+
   void attachPort(JamPlaybackPort port) {
     _port = port;
+    // Phase 3-J3：訂閱通知面事件做房主進度即時送（命令面仍走 J2 同步閘門，
+    // completed 事件不接管下一首——房主接歌由 completed listener 的閘門處理）。
+    _eventSub?.cancel();
+    _eventSub = port.events.listen((e) {
+      if (e.type == PlaybackEventType.trackChanged &&
+          isHost &&
+          playing &&
+          current != null) {
+        _send({
+          'type': 'progress',
+          'pos': _port?.position.inMilliseconds ?? 0,
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+    });
     port.registerJamHandlers(
       onNext: next,
       onPrevious: previous,

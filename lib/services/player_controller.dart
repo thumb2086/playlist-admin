@@ -172,7 +172,35 @@ class PlayerController implements JamPlaybackPort {
   final _listeners = <VoidCallback>[];
   void addListener(VoidCallback fn) => _listeners.add(fn);
   void removeListener(VoidCallback fn) => _listeners.remove(fn);
+
+  // Phase 3-J3 事件流（通知面）：trackChanged 以 _pushSmtc 為漏斗去重發送，
+  // playingChanged 在 _notify 邊緣觸發，completed 在播完 listener 首行。
+  // 命令面（next/prev/toggle/seek）走同步閘門，訂閱者不得以事件取代閘門。
+  final StreamController<PlaybackEvent> _eventCtrl =
+      StreamController<PlaybackEvent>.broadcast();
+  @override
+  Stream<PlaybackEvent> get events => _eventCtrl.stream;
+  bool _lastEmitPlaying = false;
+  String _lastEmitTrackKey = '\x00';
+
+  void _emitTrackChanged() {
+    final key = '$currentPlayingPath\x00$_title';
+    if (key == _lastEmitTrackKey) return;
+    _lastEmitTrackKey = key;
+    if (!_eventCtrl.isClosed) {
+      _eventCtrl.add(PlaybackEvent(PlaybackEventType.trackChanged,
+          title: _title, isPlaying: _isPlaying));
+    }
+  }
+
   void _notify() {
+    if (_isPlaying != _lastEmitPlaying) {
+      _lastEmitPlaying = _isPlaying;
+      if (!_eventCtrl.isClosed) {
+        _eventCtrl.add(PlaybackEvent(PlaybackEventType.playingChanged,
+            title: _title, isPlaying: _isPlaying));
+      }
+    }
     for (final fn in _listeners) {
       try { fn(); } catch (_) {}
     }
@@ -186,6 +214,10 @@ class PlayerController implements JamPlaybackPort {
     unawaited(_core.raiseVolumeMax());
     unawaited(LufsService.instance.preloadAnalysis());
     _playerSubs.add(_player.stream.completed.listen((_) async {
+      if (!_eventCtrl.isClosed) {
+        _eventCtrl.add(PlaybackEvent(PlaybackEventType.completed,
+            title: _title, isPlaying: _isPlaying));
+      }
       if (_jamGate == JamGateMode.follower) return;
       if (_jamGate == JamGateMode.host) {
         // jam 房主播完 → 接房間佇列（relay host_next → 解析 → 成員跟播）。
@@ -1111,6 +1143,7 @@ class PlayerController implements JamPlaybackPort {
   }
 
   void _pushSmtc() {
+    _emitTrackChanged();
     if (_title.isEmpty) {
       SmtcService.instance.update(title: 'playlist-admin', playing: false);
       return;
