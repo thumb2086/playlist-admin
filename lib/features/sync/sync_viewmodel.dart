@@ -512,7 +512,13 @@ class SyncViewModel extends ChangeNotifier {
   /// 回傳最終 SnackBar 訊息（null=無事發生），由 Screen 顯示。
   Future<String?> syncAll() async {
     final h = host;
-    if (h == null || busy || missing.isEmpty) return null;
+    if (h == null || busy) return null;
+    // 先同步歌單（更新手機 m3u8 的檔名/路徑）再比對下載：電腦端重新命名過的
+    // 檔案，舊歌單路徑對不上新檔名，只拉歌不更新歌單會讓手機播不到
+    // （走串流失敗跳歌、匹配率看起來不到 100%）。
+    await syncPlaylists();
+    await diff();
+    if (missing.isEmpty || _disposed) return null;
     busy = true;
     cancel = false;
     done = 0;

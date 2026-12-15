@@ -276,6 +276,23 @@ class LocalTrackIndex {
     // Exact match first
     final hit = _stemIndex[lower];
     if (hit != null) return hit;
+    // 標題唯一備援：藝人名不同字（品嫺/品妡）或手機歌單是舊檔名時，
+    // 標題（' - ' 前段）在庫中唯一就認；同標題多位藝人（歧義）不認，避免播錯歌。
+    final qTitle = lower.split(' - ').first.trim();
+    if (qTitle.isNotEmpty) {
+      String? titleHit;
+      var ambiguous = false;
+      for (final e in _stemIndex.entries) {
+        if (e.key.split(' - ').first.trim() == qTitle) {
+          if (titleHit != null && titleHit != e.value) {
+            ambiguous = true;
+            break;
+          }
+          titleHit = e.value;
+        }
+      }
+      if (titleHit != null && !ambiguous) return titleHit;
+    }
     // Then try exact stem match (query contains stem or vice versa, but only if both are substantial)
     for (final e in _stemIndex.entries) {
       if (e.key == lower) return e.value;
