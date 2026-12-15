@@ -194,6 +194,17 @@ class PipelineOrchestrator {
       onLog('Pipeline cancelled.');
     } else {
       onProgress(100, 100, (start + selectedSteps.length - 1).clamp(0, steps.length - 1));
+    // 修正 m3u8 殘留舊名：本輪若有改名，m3u8 步驟在改名之前建立，
+    // 會留下解析不到的條目（手機同步永遠下載不到）。結尾靜默重建一次。
+    final m3u8Ran = selectedSteps.any((st) => st.$1 == 'Build playlist M3U8 files');
+    final laterRan = selectedSteps.any((st) =>
+        st.$1 == 'Enrich metadata' || st.$1 == 'Measure LUFS');
+    if (m3u8Ran && laterRan && !state.isCancelled) {
+      try {
+        await _stepBuildM3u8((_) {}, quiet: true);
+      } catch (_) {}
+    }
+
       onLog('Pipeline completed.');
     }
   }
@@ -486,7 +497,8 @@ class PipelineOrchestrator {
   }
 
   /// 步驟 3：建立播放清單 M3U8 檔案
-  Future<void> _stepBuildM3u8(void Function(double) progress) async {
+  Future<void> _stepBuildM3u8(void Function(double) progress,
+      {bool quiet = false}) async {
     final plDir = Directory(config.playlistsPath);
     if (!await plDir.exists()) {
       onLog('播放清單資料夾不存在');
@@ -511,6 +523,10 @@ class PipelineOrchestrator {
     // recursive：含子分類資料夾（整理後仍要能找到）。
     final musicDir = Directory(config.musicPath);
     final audioIndex = <String, String>{}; // lowerCase_stem -> full path
+    // 強正規化索引：與下載步驟（_normSong/_songKey）同一套，NBSP、全形、
+    // 標點、藝人寫法變體都能對上，避免改名後留下解析不到的舊名條目。
+    final normIndex = <String, String>{};
+    final keyIndex = <String, String>{};
     if (await musicDir.exists()) {
       await for (final f in musicDir.list(recursive: true, followLinks: false)) {
         if (f is File) {
@@ -518,6 +534,8 @@ class PipelineOrchestrator {
           if (low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.flac') || low.endsWith('.wav')) {
             final stem = File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
             audioIndex[stem.toLowerCase()] = f.path;
+            normIndex.putIfAbsent(_normSong(stem), () => f.path);
+            keyIndex.putIfAbsent(_songKey(stem), () => f.path);
           }
         }
       }
@@ -544,7 +562,9 @@ class PipelineOrchestrator {
       int resolved = 0;
 
       for (final t in tracks) {
-        final match = audioIndex[t.toLowerCase()];
+        final match = audioIndex[t.toLowerCase()] ??
+            normIndex[_normSong(t)] ??
+            keyIndex[_songKey(t)];
         if (match != null) {
           final localName = File(match).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
           buffer.writeln('#EXTINF:-1,$localName');
@@ -563,11 +583,11 @@ class PipelineOrchestrator {
 
       totalResolved += resolved;
       totalTracks += tracks.length;
-      onLog('  $plName.m3u8 ($resolved/${tracks.length})');
+      if (!quiet) onLog('  $plName.m3u8 ($resolved/${tracks.length})');
       progress((idx / totalPl * 100).toDouble());
     }
 
-    onLog('M3U8 產生完成: $totalResolved/$totalTracks 首已解析路徑');
+    if (!quiet) onLog('M3U8 產生完成: $totalResolved/$totalTracks 首已解析路徑');
     progress(100);
   }
 
