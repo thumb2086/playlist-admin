@@ -446,7 +446,9 @@ class PipelineOrchestrator {
             onLog('    ✅ 完成');
             noteSuccess();
           } else {
-            onLog('    ❌ 下載失敗${failReason != null ? '：$failReason' : ''}');
+            // 併發時日誌行會交錯，[N/總] 標頭與結果不一定相鄰：把歌名帶進訊息，
+            // 否則看起來像「エクレアボーイ」失敗，其實是別首（實測誤讀）。
+            onLog('    ❌ 下載失敗（$song）${failReason != null ? '：$failReason' : ''}');
             noteFailure();
             // 連續失敗退避（只佔自己的 slot，不拖整批）。
             if (consecutiveFails >= 3 && !abortDownload) {
