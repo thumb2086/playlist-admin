@@ -310,20 +310,26 @@ class PlayerController implements JamPlaybackPort {
       _pushSmtc();
     }));
     // Attach SMTC: media buttons → PlayerController.
-    SmtcService.instance.attach(
-      onPlayPause: togglePlay,
-      onNext: next,
-      onPrevious: previous,
-      onStop: () { if (_isPlaying) { _player.pause(); _isPlaying = false; _notify(); } },
-      onSeek: (pos) { seek(pos); },
-    );
-    // Periodic SMTC push.
-    _smtcTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_isPlaying) return;
+    // 無 Flutter 綁定（CLI/引擎無視窗模式）時 SMTC 的 method channel 不可用：
+    // 跳過即可，播放本身不依賴它（實測引擎 init 曾因此 Null check 崩潰）。
+    try {
+      SmtcService.instance.attach(
+        onPlayPause: togglePlay,
+        onNext: next,
+        onPrevious: previous,
+        onStop: () { if (_isPlaying) { _player.pause(); _isPlaying = false; _notify(); } },
+        onSeek: (pos) { seek(pos); },
+      );
+      // Periodic SMTC push.
+      _smtcTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!_isPlaying) return;
+        _pushSmtc();
+      });
+      // 啟動即推一次：沒播過歌時也要讓 flyout 顯示 app 名而非系統預設值。
       _pushSmtc();
-    });
-    // 啟動即推一次：沒播過歌時也要讓 flyout 顯示 app 名而非系統預設值。
-    _pushSmtc();
+    } catch (_) {
+      _smtcTimer = null;
+    }
     // Jam 埠注入（Phase 3-J1）：JamService 之後只經 JamPlaybackPort 驅動本類別。
     JamService.instance.attachPort(this);
   }
@@ -1146,15 +1152,19 @@ class PlayerController implements JamPlaybackPort {
   void _pushSmtc() {
     _emitTrackChanged();
     if (_title.isEmpty) {
-      SmtcService.instance.update(title: 'playlist-admin', playing: false);
+      try {
+        SmtcService.instance.update(title: 'playlist-admin', playing: false);
+      } catch (_) {} // headless（引擎）沒有 SMTC
       unawaited(DiscordRpcService.instance.update(
         title: 'playlist-admin', artist: '', playing: false));
       return;
     }
-    SmtcService.instance.update(
-      title: _title, artist: _artist, artworkUrl: _coverPath,
-      playing: _isPlaying, position: _position, duration: _duration,
-    );
+    try {
+      SmtcService.instance.update(
+        title: _title, artist: _artist, artworkUrl: _coverPath,
+        playing: _isPlaying, position: _position, duration: _duration,
+      );
+    } catch (_) {} // headless（引擎）沒有 SMTC
     // Discord Rich Presence 與 SMTC 同步推送（未啟用時 service 內部直接略過）。
     unawaited(DiscordRpcService.instance.update(
       title: _title,

@@ -10,6 +10,7 @@ import 'models/config_model.dart';
 import 'version.dart';
 import 'services/config_service.dart';
 import 'services/engine_api.dart';
+import 'services/player_controller.dart';
 import 'services/favorites_service.dart';
 import 'services/library_organizer.dart';
 import 'services/library_doctor.dart';
@@ -165,10 +166,10 @@ Usage:
 
   switch (cmd) {
     case 'engine': {
-      // 常駐引擎：持有控制面 API，CLI/TUI/GUI/MCP 都當客戶端連它。
-      // 不初始化 PlayerController：它依賴 Flutter 綁定（SMTC/插件），
-      // 在無視窗的 CLI 引擎裡會炸；播放端點先回「播放器未就緒」。
+      // 常駐引擎：持有控制面 API 與播放器，CLI/TUI/GUI/MCP 都當客戶端連它。
+      // SMTC 在無視窗模式會被跳過（player_controller 已防護），播放照常。
       MediaKit.ensureInitialized();
+      PlayerController.instance.init();
       final engine = EngineServer();
       final port = await engine.start();
       print('Engine 已啟動: http://127.0.0.1:$port');
@@ -290,7 +291,8 @@ Downloaded: ${cfg.lastUpdated.length}''');
           final p0 = ps.body ?? const {};
           final playing = s0['isPlaying'] == true ? '播放中' : '暫停';
           print('Control: http://127.0.0.1:$port');
-          if (s0['hasTrack'] == true) {
+          // hasTrack 以佇列為準（無佇列直播時為 false）：改用標題判斷。
+          if ((s0['title'] as String? ?? '').isNotEmpty) {
             print('Player: ${s0['title']} - ${s0['artist']}（$playing）');
           }
           if (p0['running'] == true) {
@@ -306,7 +308,20 @@ Downloaded: ${cfg.lastUpdated.length}''');
         print('Usage: playlist-admin play <歌曲名或關鍵字>');
         return;
       }
-      await _playCmd(args.sublist(1).join(' ').trim());
+      {
+        final q = args.sublist(1).join(' ').trim();
+        // 有引擎/GUI 在跑就把播放交給它：同一個播放器、GUI 與 CLI 看到同一首。
+        final port = await ControlClient.probe();
+        if (port != null) {
+          final r = await ControlClient.call(
+              port, 'POST', '/control/play', {'query': q});
+          if (r.status == 200) {
+            print('已交給引擎/GUI 播放（127.0.0.1:$port）：$q');
+            break;
+          }
+        }
+        await _playCmd(q);
+      }
       break;
 
     case 'organize':
