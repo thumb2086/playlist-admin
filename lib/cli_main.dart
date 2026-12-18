@@ -9,6 +9,7 @@ import 'package:ffi/ffi.dart';
 import 'models/config_model.dart';
 import 'version.dart';
 import 'services/config_service.dart';
+import 'services/engine_api.dart';
 import 'services/favorites_service.dart';
 import 'services/library_organizer.dart';
 import 'services/library_doctor.dart';
@@ -83,6 +84,44 @@ String _decodeBig5(List<int> bytes) {
   return buffer.toString();
 }
 
+/// 把 pipeline 工作轉發給已在跑的引擎/GUI，並增量印出它的日誌。
+/// 引擎是唯一狀態持有者：CLI 只是客戶端（M1/M2 前後端分離）。
+Future<void> _forwardPipeline(int port, String target) async {
+  final start =
+      await ControlClient.call(port, 'POST', '/control/pipeline/start', {
+    'target': target,
+  });
+  final err = start.body?['error'] as String?;
+  if (start.status == 409) {
+    print('已有管線在執行（$err）：用 playlist-admin status 或 GUI 查看進度。');
+    return;
+  }
+  if (start.status != 200 || err != null) {
+    print('引擎拒絕啟動（HTTP ${start.status}${err != null ? '：$err' : ''}）');
+    return;
+  }
+  print('已交給引擎執行（127.0.0.1:$port），即時日誌如下（Ctrl+C 中止 CLI 不會停引擎）：');
+  var printed = 0;
+  while (true) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final st = await ControlClient.call(
+        port, 'GET', '/control/pipeline/status?from=$printed');
+    if (st.status != 200 || st.body == null) {
+      print('與引擎失聯（HTTP ${st.status}），停止顯示日誌。');
+      return;
+    }
+    final logs = (st.body!['log'] as List?)?.cast<String>() ?? const <String>[];
+    for (final l in logs) {
+      print(l);
+    }
+    printed += logs.length;
+    if (st.body!['running'] != true) {
+      print('引擎管線結束。');
+      return;
+    }
+  }
+}
+
 // Shared CLI engine — used by the Flutter app binary itself (main.dart
 // dispatches CLI args here) and by `playlist-admin` (npm wrapper spawning
 // the built exe). One engine, two surfaces.
@@ -93,7 +132,9 @@ Future<void> runCli(List<String> args) async {
   if (args.isEmpty) {
     print('''playlist-admin CLI
 Usage:
-  dart cli_main.dart pipeline                   Run full pipeline（單步 --step 已停用）
+  dart cli_main.dart engine                    常駐引擎（GUI 關閉時 CLI/TUI/MCP 共用同一狀態）
+  dart cli_main.dart pipeline                   Run full pipeline（有引擎/GUI 在跑會轉發給它；--local 強制本機）
+  dart cli_main.dart pipeline --local           強制在本行程跑（不轉發）
   dart cli_main.dart podcast                    Run podcast pipeline
   dart cli_main.dart status                     Show status
   dart cli_main.dart play <歌曲名>               播放（本機庫優先，找不到走串流）
@@ -123,6 +164,19 @@ Usage:
   }
 
   switch (cmd) {
+    case 'engine': {
+      // 常駐引擎：持有控制面 API，CLI/TUI/GUI/MCP 都當客戶端連它。
+      // 不初始化 PlayerController：它依賴 Flutter 綁定（SMTC/插件），
+      // 在無視窗的 CLI 引擎裡會炸；播放端點先回「播放器未就緒」。
+      MediaKit.ensureInitialized();
+      final engine = EngineServer();
+      final port = await engine.start();
+      print('Engine 已啟動: http://127.0.0.1:$port');
+      print('CLI 指令（pipeline/podcast/status）會自動轉發到這裡；Ctrl+C 結束。');
+      await Completer<void>().future;
+      break;
+    }
+
     case 'pipeline':
       // 單步執行（--step）已停用：步驟之間有相依性（例如先抓取才能下載、
       // 先下載才能建清單），單跑一步容易留下不一致的半成品狀態。
@@ -131,6 +185,15 @@ Usage:
         print('錯誤: pipeline 單步執行（--step）已停用。');
         print('請直接執行 playlist-admin pipeline 跑完整流程（各步驟皆為增量、可重跑）。');
         exit(1);
+      }
+      // 前後端分離（M1/M2）：有引擎或 GUI 的控制伺服器在跑就轉發，
+      // 讓 CLI/TUI 與 GUI 操作同一份狀態；--local 強制本機執行。
+      if (!args.contains('--local')) {
+        final port = await ControlClient.probe();
+        if (port != null) {
+          await _forwardPipeline(port, 'music');
+          break;
+        }
       }
       final state = PipelineState();
       final orch = PipelineOrchestrator(
@@ -143,6 +206,13 @@ Usage:
       break;
 
     case 'podcast':
+      if (!args.contains('--local')) {
+        final port = await ControlClient.probe();
+        if (port != null) {
+          await _forwardPipeline(port, 'podcast');
+          break;
+        }
+      }
       final state = PipelineState();
       final pipeline = PodcastPipeline(
         onLog: (msg) => print(msg),
@@ -209,6 +279,26 @@ Usage:
       print('''Library: ${cfg.libraryPath}
 Playlists: ${cfg.urlNames.length}
 Downloaded: ${cfg.lastUpdated.length}''');
+      // 有引擎/GUI 控制伺服器時，把它的即時狀態一起印出來（CLI 與 GUI 同步）。
+      try {
+        final port = await ControlClient.probe();
+        if (port != null) {
+          final st = await ControlClient.call(port, 'GET', '/control/state');
+          final ps =
+              await ControlClient.call(port, 'GET', '/control/pipeline/status');
+          final s0 = st.body ?? const {};
+          final p0 = ps.body ?? const {};
+          final playing = s0['isPlaying'] == true ? '播放中' : '暫停';
+          print('Control: http://127.0.0.1:$port');
+          if (s0['hasTrack'] == true) {
+            print('Player: ${s0['title']} - ${s0['artist']}（$playing）');
+          }
+          if (p0['running'] == true) {
+            final pct = ((p0['progress'] as num? ?? 0) * 100).toStringAsFixed(0);
+            print('Pipeline: ${p0['target']} $pct%');
+          }
+        }
+      } catch (_) {}
       break;
 
     case 'play':
