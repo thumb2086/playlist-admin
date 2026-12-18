@@ -8,7 +8,9 @@ import '../../services/artwork_embedder.dart';
 import '../../services/chinese_converter.dart';
 import '../../services/config_service.dart';
 import '../../services/cookie_export.dart';
+import '../../services/engine_api.dart';
 import '../../services/history_recorder.dart';
+import '../../services/sync_server.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
 import '../../services/rag_service.dart';
@@ -190,8 +192,89 @@ class PipelineViewModel extends ChangeNotifier {
     return DateTime.now().difference(last).inMilliseconds < 250;
   }
 
+  /// 外部引擎（不是本 GUI 自己的控制伺服器）的埠號；沒有回 null。
+  /// 有引擎在跑時 GUI 當客戶端轉發，讓 GUI/CLI/TUI 操作同一份狀態（M3）。
+  Future<int?> _externalEnginePort() async {
+    final port = await ControlClient.probe();
+    if (port == null) return null;
+    final own = SyncServer.instance.isControlRunning
+        ? SyncServer.instance.controlPort
+        : 0;
+    return port == own ? null : port;
+  }
+
+  /// 把工作交給外部引擎並輪詢日誌/進度；取消按鈕（state.cancel）會轉發
+  /// /control/pipeline/cancel。暫停按鈕在引擎模式下不支援（引擎沒有 pause）。
+  Future<void> _runOnEngine(
+    int port,
+    String target,
+    PipelineState localState,
+    void Function(String) log,
+    void Function(double) onProgress,
+  ) async {
+    final start = await ControlClient.call(
+        port, 'POST', '/control/pipeline/start', {'target': target});
+    if (start.status == 409) {
+      log('引擎已有管線在執行（用 GUI/CLI status 查看進度）');
+      return;
+    }
+    if (start.status != 200) {
+      log('引擎拒絕啟動（HTTP ${start.status}）');
+      return;
+    }
+    log('已交給引擎執行（127.0.0.1:$port），即時同步日誌如下…');
+    var printed = 0;
+    var cancelSent = false;
+    while (true) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (localState.isCancelled && !cancelSent) {
+        cancelSent = true;
+        await ControlClient.call(port, 'POST', '/control/pipeline/cancel', {});
+        log('已送出取消（引擎會停止管線）');
+      }
+      final st = await ControlClient.call(
+          port, 'GET', '/control/pipeline/status?from=$printed');
+      if (st.status != 200 || st.body == null) {
+        log('與引擎失聯（HTTP ${st.status}），停止同步。');
+        return;
+      }
+      final logs = (st.body!['log'] as List?)?.cast<String>() ?? const <String>[];
+      for (final l in logs) {
+        log(l);
+      }
+      printed += logs.length;
+      onProgress((st.body!['progress'] as num? ?? 0).toDouble());
+      if (st.body!['running'] != true) {
+        log('引擎管線結束。');
+        return;
+      }
+    }
+  }
+
   Future<void> run({int fromStep = 0, int? toStep}) async {
     if (musicRunning) return;
+    // M3：外部引擎在跑就當客戶端（自己的控制伺服器不算）。
+    final extPort = await _externalEnginePort();
+    if (extPort != null) {
+      musicRunning = true;
+      musicProgress = 0;
+      musicState = PipelineState();
+      _notify();
+      try {
+        await _runOnEngine(extPort, 'music', musicState, musicLog, (p) {
+          musicProgress = p;
+          if (!_disposed) _notify();
+        });
+      } finally {
+        _flushLogs();
+        if (!_disposed) {
+          musicRunning = false;
+          musicProgress = 0;
+          _notify();
+        }
+      }
+      return;
+    }
     musicRunning = true;
     musicProgress = 0;
     musicStep = fromStep;
@@ -316,6 +399,28 @@ class PipelineViewModel extends ChangeNotifier {
 
   Future<void> runPodcast() async {
     if (podcastRunning) return;
+    // M3：外部引擎在跑就當客戶端。
+    final extPort = await _externalEnginePort();
+    if (extPort != null) {
+      podcastRunning = true;
+      podcastProgress = 0;
+      podcastState = PipelineState();
+      _notify();
+      try {
+        await _runOnEngine(extPort, 'podcast', podcastState, podcastLog, (p) {
+          podcastProgress = p;
+          if (!_disposed) _notify();
+        });
+      } finally {
+        _flushLogs();
+        if (!_disposed) {
+          podcastRunning = false;
+          podcastProgress = 0;
+          _notify();
+        }
+      }
+      return;
+    }
     podcastRunning = true;
     podcastProgress = 0;
     _notify();
