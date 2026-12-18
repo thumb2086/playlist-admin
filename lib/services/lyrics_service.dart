@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:logger/logger.dart';
 
 import '../plugins/providers/lyrics_provider.dart';
-import '../plugins/providers/lyrics_ovh_provider.dart';
 import '../plugins/providers/lyrics_provider_registry.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
@@ -124,13 +123,11 @@ class LyricsService {
     }
 
     final reg = LyricsProviderRegistry.instance;
-    if (reg.all.isEmpty) {
-      // 兩個來源都是非中國服務、都免註冊：
-      //   priority 10 LRCLib（有 LRC 時間軸）
-      //   priority 30 Lyrics.ovh（只有純歌詞；LRCLib 被 429 時接手）
-      reg.register(LrclibLyricsProvider());
-      reg.register(LyricsOvhProvider());
-    }
+    // 兩個來源都是非中國服務、都免註冊：
+    //   priority 10 LRCLib（有 LRC 時間軸）
+    //   priority 30 Lyrics.ovh（只有純歌詞；LRCLib 被 429 時接手）
+    // 冪等註冊；設定頁的來源管理可逐一停用。
+    reg.ensureDefaults();
 
     for (final provider in reg.enabledSorted) {
       try {

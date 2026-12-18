@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import '../../services/config_service.dart';
 import '../../services/lyrics_service.dart';
 import '../../version.dart';
 
@@ -22,8 +23,10 @@ class LrclibLyricsProvider implements LyricsProvider {
   @override
   String get displayName => 'LRCLib.net';
 
+  // 來源管理（設定頁／CLI sources）可停用：停用後鏈上直接跳過。
   @override
-  bool get enabled => true;
+  bool get enabled =>
+      !ConfigService.instance.config.disabledSources.contains(id);
 
   @override
   final int priority;

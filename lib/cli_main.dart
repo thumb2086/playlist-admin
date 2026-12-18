@@ -9,6 +9,7 @@ import 'package:ffi/ffi.dart';
 import 'models/config_model.dart';
 import 'version.dart';
 import 'services/config_service.dart';
+import 'plugins/providers/lyrics_provider_registry.dart';
 import 'services/engine_api.dart';
 import 'services/player_controller.dart';
 import 'services/favorites_service.dart';
@@ -323,6 +324,34 @@ Downloaded: ${cfg.lastUpdated.length}''');
         await _playCmd(q);
       }
       break;
+
+    case 'sources': {
+      // 來源管理（provider 鏈）：list / enable <id> / disable <id>
+      final reg = LyricsProviderRegistry.instance..ensureDefaults();
+      final sub = args.length > 1 ? args[1] : 'list';
+      if (sub == 'list') {
+        print('歌詞來源（依 priority）：');
+        for (final p in reg.all) {
+          print('  ${p.enabled ? 'on ' : 'off'}  ${p.id.padRight(12)} ${p.displayName}  priority=${p.priority}');
+        }
+      } else if (sub == 'enable' || sub == 'disable') {
+        final id = args.length > 2 ? args[2] : '';
+        if (id.isEmpty || !reg.all.any((p) => p.id == id)) {
+          print('Usage: sources $sub <id>（可用 id: ${reg.all.map((p) => p.id).join(', ')}）');
+          return;
+        }
+        if (sub == 'disable') {
+          if (!cfg.disabledSources.contains(id)) cfg.disabledSources.add(id);
+        } else {
+          cfg.disabledSources.remove(id);
+        }
+        await ConfigService.instance.save();
+        print('$id 已$sub（設定頁「來源管理」同步）');
+      } else {
+        print('Usage: sources [list|enable <id>|disable <id>]');
+      }
+      break;
+    }
 
     case 'organize':
       print('整理中：歌單外歌曲 → ${LibraryOrganizer.unsortedDirName}\\（歌單內原位）...');

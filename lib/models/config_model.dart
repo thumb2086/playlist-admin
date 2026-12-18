@@ -53,6 +53,8 @@ class AppConfig {
   Map<String, String> searchNames;
   Map<String, String> lastUpdated;
   Map<String, double> lyricsOffsets;
+  /// 被停用的來源 provider id（歌詞等）。空 = 全部啟用。
+  List<String> disabledSources;
 
   AppConfig({
     this.basePath = '',
@@ -97,7 +99,9 @@ class AppConfig {
     Map<String, String>? searchNames,
     Map<String, String>? lastUpdated,
     Map<String, double>? lyricsOffsets,
+    List<String>? disabledSources,
   })  : syncLanHosts = syncLanHosts ?? [],
+        disabledSources = disabledSources ?? [],
         podcastSubscriptions = podcastSubscriptions ?? {},
         podcastHistory = podcastHistory ?? {},
         urlNames = urlNames ?? {},
@@ -248,6 +252,7 @@ class AppConfig {
         searchNames: (json['search_names'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
         lastUpdated: (json['last_updated'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
         lyricsOffsets: (json['lyrics_offsets'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, (v as num).toDouble())) ?? {},
+        disabledSources: (json['disabled_sources'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
       );
 
   Map<String, dynamic> toJson() => {
@@ -293,5 +298,6 @@ class AppConfig {
         'search_names': searchNames,
         'last_updated': lastUpdated,
         'lyrics_offsets': lyricsOffsets,
+        'disabled_sources': disabledSources,
       };
 }

@@ -9,6 +9,7 @@ import '../../models/config_model.dart';
 import '../../services/config_service.dart';
 import '../../services/discord_rpc_service.dart';
 import '../../services/cover_cache.dart';
+import '../../plugins/providers/lyrics_provider_registry.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
 import '../../services/tunnel_service.dart';
@@ -230,6 +231,29 @@ class _SettingsPageState extends State<SettingsPage> {
           _Field(t('settings.lyrics_folder'), _lyricsFolderCtrl, 'Lyrics'),
           _Toggle('管線下載歌詞（音樂管線步驟 7）', c.enablePipelineLyricsDownload, (v) { c.enablePipelineLyricsDownload = v; _saveQuiet(); setState(() {}); }),
           _Toggle('音樂管線一併更新 Podcast RAG 索引', c.podcastRagInMusic, (v) { c.podcastRagInMusic = v; _saveQuiet(); setState(() {}); }),
+          const SizedBox(height: 8),
+          // 來源管理（provider 鏈）：可逐一啟停，順序由 priority 決定。
+          Text('來源管理（歌詞 provider 鏈，依優先序）',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ...() {
+            LyricsProviderRegistry.instance.ensureDefaults();
+            return LyricsProviderRegistry.instance.all
+                .map((p) => _Toggle(
+                      '${p.displayName}（${p.id}，優先 ${p.priority}）',
+                      p.enabled,
+                      (v) {
+                        final list = c.disabledSources;
+                        if (v) {
+                          list.remove(p.id);
+                        } else if (!list.contains(p.id)) {
+                          list.add(p.id);
+                        }
+                        _saveQuiet();
+                        setState(() {});
+                      },
+                    ))
+                .toList();
+          }(),
         ]),
         const SizedBox(height: 12),
         if (!isMobile)

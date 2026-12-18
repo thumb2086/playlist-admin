@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import '../../services/config_service.dart';
 import '../../services/lyrics_service.dart';
 import '../../version.dart';
 import 'lyrics_provider.dart';
@@ -22,7 +23,8 @@ class LyricsOvhProvider implements LyricsProvider {
   String get displayName => 'Lyrics.ovh';
 
   @override
-  bool get enabled => true;
+  bool get enabled =>
+      !ConfigService.instance.config.disabledSources.contains(id);
 
   @override
   final int priority;
