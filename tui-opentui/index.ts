@@ -130,6 +130,10 @@ function padTo(s: string, width: number): string {
 const logScroll: any = new ScrollBoxRenderable(renderer, {
   flexGrow: 1,
   backgroundColor: BG,
+  // 原生 sticky：新日誌抵達時維持在底部；使用者往上捲就自動暫停，
+  // 捲回底部才恢復（不必自己維護旗標，滑鼠滾輪也一體適用）。
+  stickyScroll: true,
+  stickyStart: "bottom",
 });
 rightCol.add(logScroll);
 
@@ -274,12 +278,18 @@ function appendLogs() {
     logScroll.add(t);
     logNodes.push(t);
   }
+  // 捲動交給 ScrollBox 的 sticky 行為，不再手動跳底（手動跳底會蓋掉使用者上捲）。
+}
+
+function scrollLogsBy(delta: number) {
   try {
-    logScroll.scrollTo(Number.POSITIVE_INFINITY);
-  } catch {}
-  try {
-    (logScroll as any).scrollTop = 999999;
-  } catch {}
+    logScroll.scrollBy(delta);
+  } catch {
+    try {
+      (logScroll as any).scrollTop =
+        Math.max(0, Number((logScroll as any).scrollTop ?? 0) + delta);
+    } catch {}
+  }
 }
 
 function progressText(): string {
@@ -317,7 +327,7 @@ function refresh() {
   renderDetail();
   appendLogs();
   hintBar.content =
-    " ↑↓ 選擇 · Enter 執行 · Tab 搜尋 · c 取消 · q 離開 ";
+    " ↑↓ 選擇 · Enter 執行 · Tab 搜尋 · PgUp/PgDn 捲日誌 · End 最新 · c 取消 · q 離開 ";
   (hintBar as any).fg = MUTED;
   inputBar.content =
     mode === "prompt"
@@ -381,6 +391,21 @@ renderer.keyInput.on("keypress", (e: any) => {
   if (name === "tab") {
     mode = mode === "search" ? "browse" : "search";
     return refresh();
+  }
+  // 日誌捲動（任何模式都可用）：PgUp/PgDn 十行，End 回到最新。
+  if (name === "pageup") return scrollLogsBy(-10);
+  if (name === "pagedown") return scrollLogsBy(10);
+  if (name === "end") {
+    try {
+      logScroll.scrollTo(Number.POSITIVE_INFINITY);
+    } catch {}
+    return;
+  }
+  if (name === "home") {
+    try {
+      logScroll.scrollTo(0);
+    } catch {}
+    return;
   }
   if (name === "up" || (mode === "browse" && seq === "k")) return moveSel(-1);
   if (name === "down" || (mode === "browse" && seq === "j")) return moveSel(1);

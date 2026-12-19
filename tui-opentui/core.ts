@@ -253,6 +253,8 @@ export function runCli(args: string[], onDone?: (code: number | null) => void) {
     buf = "";
     state.running = false;
     state.lastExit = code;
+    // 清掉進度列：否則結束後還停在「100% (N/N) 最後一首」看起來像還在跑。
+    state.progress = null;
     if (currentChild === child) currentChild = null;
     const secs = state.startedAt ? Math.round((Date.now() - state.startedAt) / 1000) : 0;
     pushLog(`[TUI] 結束：代碼 ${code ?? '無'}（${secs} 秒）`);
