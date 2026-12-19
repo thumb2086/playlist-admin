@@ -19,13 +19,17 @@ import {
   type Cmd,
 } from "./core";
 
+// 低對比深色底 + Spotify 綠只用在「品牌、選取、成功」；邊框一律不用，
+// 靠三層底色（BG / PANEL / PANEL_2）分區，終端機才不會整片都是框線。
 const FG = "#e6edf3";
-const MUTED = "#8b949e";
+const MUTED = "#6e7681";
 const ACCENT = "#1DB954";
-const ACCENT_SOFT = "#7ee2a0";
-const BORDER = "#21262d";
+const ACCENT_SOFT = "#56d364";
 const BG = "#0b0f14";
-const PANEL = "#0d1117";
+const PANEL = "#11161c";
+const PANEL_2 = "#0e1318";
+const HEADER_BG = "#0e1a12";
+const SEL_FG = "#06180c";
 
 // 非 TTY（管線/測試）不要建 renderer，否則會卡在事件迴圈不退出
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -49,47 +53,64 @@ function bar(height = 1, bg?: string) {
   return t;
 }
 
-const statusBar = bar(1, "#12261a");
+// 標頭：左品牌、右狀態（space-between；不支援時也只是靠左排在一起）。
+const header = new BoxRenderable(renderer, {
+  flexDirection: "row",
+  width: "100%",
+  height: 1,
+  backgroundColor: HEADER_BG,
+  justifyContent: "space-between",
+});
+const brandText = new TextRenderable(renderer, {
+  content: " playlist-admin",
+  fg: ACCENT,
+  backgroundColor: HEADER_BG,
+});
+const statusText = new TextRenderable(renderer, {
+  content: "",
+  fg: MUTED,
+  backgroundColor: HEADER_BG,
+});
+header.add(brandText);
+header.add(statusText);
+root.add(header);
+
 const progressBar = bar(1);
-root.add(statusBar);
 root.add(progressBar);
 
 const body = new BoxRenderable(renderer, { flexDirection: "row", flexGrow: 1 });
 root.add(body);
 
 const listBox = new BoxRenderable(renderer, {
-  width: 38,
+  width: 36,
   flexDirection: "column",
   backgroundColor: PANEL,
-  border: true,
-  borderColor: BORDER,
 });
 body.add(listBox);
 
-const rightCol = new BoxRenderable(renderer, { flexDirection: "column", flexGrow: 1 });
+const rightCol = new BoxRenderable(renderer,
+  { flexDirection: "column", flexGrow: 1, backgroundColor: BG });
 body.add(rightCol);
 
 const detailBox = new BoxRenderable(renderer, {
-  height: 6,
+  height: 5,
   flexDirection: "column",
-  backgroundColor: PANEL,
-  border: true,
-  borderColor: BORDER,
+  backgroundColor: PANEL_2,
 });
 rightCol.add(detailBox);
 
 const logScroll: any = new ScrollBoxRenderable(renderer, {
   flexGrow: 1,
   backgroundColor: BG,
-  border: true,
-  borderColor: BORDER,
 });
 rightCol.add(logScroll);
 
-const hintBar = bar(1, "#12261a");
-const inputBar = bar(1);
+const hintBar = bar(1);
+const inputBar = bar(1, PANEL);
 root.add(hintBar);
 root.add(inputBar);
+hintBar.content = "";
+(inputBar as any).fg = FG;
 
 let sel = 0;
 let mode: "browse" | "search" = "browse";
@@ -103,7 +124,7 @@ function colorFor(line: string): string {
   if (line.includes("❌") || /失敗|錯誤|error/i.test(line)) return "#ff7b72";
   if (line.includes("✅") || /成功|完成|已達標/.test(line)) return ACCENT_SOFT;
   if (line.startsWith("$ ")) return "#79c0ff";
-  if (line.includes("[TUI]")) return "#d2a8ff";
+  if (line.includes("[TUI]")) return MUTED;
   return "#c9d1d9";
 }
 
@@ -139,19 +160,18 @@ function renderList() {
   for (const g of grouped(list)) {
     listBox.add(
       new TextRenderable(renderer, {
-        content: `── ${g.category} ──`,
-        fg: ACCENT_SOFT,
+        content: ` ${g.category}`,
+        fg: ACCENT,
         backgroundColor: PANEL,
       }),
     );
     for (const c of g.items) {
       const on = idx === sel;
-      const marker = on ? "›" : " ";
-      const hot = c.hotkey ? ` [${c.hotkey}]` : "";
+      const hot = c.hotkey ? `  ${c.hotkey}` : "";
       listBox.add(
         new TextRenderable(renderer, {
-          content: `${marker} ${c.label}${hot}`,
-          fg: on ? "#06280f" : FG,
+          content: `${on ? "▸" : " "} ${c.label}${hot}`,
+          fg: on ? SEL_FG : FG,
           backgroundColor: on ? ACCENT : PANEL,
         }),
       );
@@ -171,12 +191,12 @@ function renderDetail() {
     return;
   }
   const exe = getExe() ?? ensureExe() ?? "找不到 exe";
+  const shortExe = exe.length > 64 ? "…" + exe.slice(-63) : exe;
   const lines: [string, string][] = [
     [`▶ ${c.label}`, ACCENT_SOFT],
-    [`分類：${c.category}${c.hotkey ? `  ·  快捷鍵 ${c.hotkey}` : ""}`, FG],
+    [`${c.category}${c.hotkey ? ` · 快捷鍵 ${c.hotkey}` : ""} · playlist-admin ${c.args.join(" ")}`, FG],
     [c.desc, MUTED],
-    [`指令：playlist-admin ${c.args.join(" ")}`, FG],
-    [`引擎：${exe}`, MUTED],
+    [`引擎 ${shortExe}`, MUTED],
   ];
   for (const [content, fg] of lines) {
     detailBox.add(new TextRenderable(renderer, { content: ` ${content}`, fg, backgroundColor: PANEL }));
@@ -213,13 +233,13 @@ function appendLogs() {
 function progressText(): string {
   const p = state.progress;
   if (p) {
-    const filled = Math.max(0, Math.min(24, Math.round((p.pct / 100) * 24)));
-    const barStr = "█".repeat(filled) + "░".repeat(24 - filled);
-    const label = p.label.length > 48 ? p.label.slice(0, 48) + "…" : p.label;
-    return ` 進度 ${barStr} ${Math.round(p.pct)}% (${p.done}/${p.total}) ${label}`;
+    const filled = Math.max(0, Math.min(20, Math.round((p.pct / 100) * 20)));
+    const barStr = "█".repeat(filled) + "░".repeat(20 - filled);
+    const label = p.label.length > 40 ? p.label.slice(0, 40) + "…" : p.label;
+    return ` ${barStr} ${Math.round(p.pct)}% (${p.done}/${p.total}) ${label}`;
   }
   if (state.running) return ` 執行中：${state.lastCmd} …`;
-  return " 就緒";
+  return "";
 }
 
 function refresh() {
@@ -228,22 +248,23 @@ function refresh() {
   const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}`;
   if (sig !== lastStatusSig) {
     lastStatusSig = sig;
-    statusBar.content =
-      ` playlist-admin TUI   ${state.running ? "● 執行中 " + state.lastCmd : "○ 就緒"}` +
-      `   引擎${getExe() ? "OK" : "未找到"}   exit=${state.lastExit ?? "-"}`;
+    statusText.content =
+      `${state.running ? "● 執行中 " + state.lastCmd : "○ 就緒"}` +
+      ` · 引擎${getExe() ? " OK" : " 未找到"} · exit ${state.lastExit ?? "-"} `;
   }
   progressBar.content = progressText();
   renderList();
   renderDetail();
   appendLogs();
   hintBar.content =
-    " ↑↓/jk 選擇 · Enter 執行 · Tab 搜尋 · Esc 清除 · c 取消/檢查 · q 離開 ";
+    " ↑↓ 選擇 · Enter 執行 · Tab 搜尋 · c 取消 · q 離開 ";
+  (hintBar as any).fg = MUTED;
   inputBar.content =
     mode === "search"
-      ? ` 搜尋> ${state.query}█`
+      ? ` 搜尋 › ${state.query}█`
       : state.query
-        ? ` 篩選：${state.query}（Esc 清除）`
-        : " 按 Tab 搜尋，或直接用快捷鍵 p/o/c/e/d/s/v";
+        ? ` 篩選 › ${state.query}（Esc 清除）`
+        : " 快捷鍵 p o c e d s v · Tab 搜尋";
 }
 
 function moveSel(d: number) {
