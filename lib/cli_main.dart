@@ -10,7 +10,9 @@ import 'models/config_model.dart';
 import 'version.dart';
 import 'services/config_service.dart';
 import 'plugins/providers/lyrics_provider_registry.dart';
+import 'services/audio_exts.dart';
 import 'services/engine_api.dart';
+import 'services/playlist_parser.dart';
 import 'services/player_controller.dart';
 import 'services/favorites_service.dart';
 import 'services/library_organizer.dart';
@@ -324,6 +326,68 @@ Downloaded: ${cfg.lastUpdated.length}''');
         await _playCmd(q);
       }
       break;
+
+    case 'playlists': {
+      // 歌單清單（TUI 的「歌單」檢視用）：名稱＋曲目數。
+      final dir = Directory(cfg.playlistsPath);
+      if (!await dir.exists()) {
+        print('沒有歌單目錄：${cfg.playlistsPath}');
+        break;
+      }
+      final rows = <String>[];
+      await for (final e in dir.list(followLinks: false)) {
+        if (e is! File) continue;
+        final name = e.uri.pathSegments.last;
+        if (!name.toLowerCase().endsWith('.m3u8')) continue;
+        if (PlaylistParser.isInternalPlaylist(name)) continue;
+        final base =
+            name.replaceAll(RegExp(r'\.m3u8$', caseSensitive: false), '');
+        final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, base);
+        rows.add('$base  (${items.length})');
+      }
+      rows.sort();
+      print('歌單 ${rows.length} 份：');
+      for (final r in rows) print('  $r');
+      break;
+    }
+
+    case 'search': {
+      // 搜尋音樂庫曲目與歌單名（TUI 搜尋用，輸出純文字）。
+      final q = args.sublist(1).join(' ').trim().toLowerCase();
+      if (q.isEmpty) {
+        print('Usage: playlist-admin search <關鍵字>');
+        return;
+      }
+      final hits = <String>[];
+      final dir = Directory(cfg.musicPath);
+      if (await dir.exists()) {
+        await for (final f in dir.list(recursive: true, followLinks: false)) {
+          if (f is! File || !isAudioFile(f.path)) continue;
+          final stem =
+              f.uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
+          if (stem.toLowerCase().contains(q)) hits.add(stem);
+          if (hits.length >= 50) break;
+        }
+      }
+      print('曲目 ${hits.length}${hits.length >= 50 ? '+' : ''}：');
+      for (final h in hits) print('  $h');
+      final pls = <String>{};
+      final pdir = Directory(cfg.playlistsPath);
+      if (await pdir.exists()) {
+        await for (final f in pdir.list(followLinks: false)) {
+          if (f is! File) continue;
+          final name = f.uri.pathSegments.last;
+          if (!name.toLowerCase().endsWith('.m3u8')) continue;
+          if (PlaylistParser.isInternalPlaylist(name)) continue;
+          final base =
+              name.replaceAll(RegExp(r'\.m3u8$', caseSensitive: false), '');
+          if (base.toLowerCase().contains(q)) pls.add(base);
+        }
+      }
+      print('歌單 ${pls.length}：');
+      for (final p0 in pls) print('  $p0');
+      break;
+    }
 
     case 'sources': {
       // 來源管理（provider 鏈）：list / enable <id> / disable <id>

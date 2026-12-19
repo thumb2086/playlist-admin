@@ -1,7 +1,7 @@
 // playlist-admin OpenTUI 薄客戶端核心
 // 邏輯全在 Dart 引擎；這個檔只負責找 exe、spawn、串流 stdout、解析進度。
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import * as os from "os";
 import * as path from "path";
 
@@ -13,6 +13,8 @@ export interface Cmd {
   args: string[];
   /** 快速鍵（單字元，瀏覽模式下按下直接執行） */
   hotkey?: string;
+  /** 需要額外輸入時顯示的提示（例如搜尋關鍵字）；輸入後附加在 args 之後 */
+  prompt?: string;
 }
 
 export const COMMANDS: Cmd[] = [
@@ -27,6 +29,9 @@ export const COMMANDS: Cmd[] = [
   { id: "status", label: "狀態總覽", category: "系統", desc: "版本、音樂庫與設定摘要", args: ["status"], hotkey: "s" },
   { id: "favorite", label: "收藏清單", category: "系統", desc: "列出收藏的歌曲", args: ["favorite", "list"] },
   { id: "version", label: "版本", category: "系統", desc: "CLI 與 GUI 版本（不一致會警告）", args: ["version"], hotkey: "v" },
+  { id: "playlists", label: "歌單清單", category: "音樂庫", desc: "列出所有歌單與曲目數", args: ["playlists"] },
+  { id: "search", label: "搜尋音樂", category: "音樂庫", desc: "依關鍵字搜尋曲目與歌單", args: ["search"], prompt: "關鍵字" },
+  { id: "play", label: "播放歌曲", category: "播放", desc: "播放指定歌曲（引擎/GUI 有開就交給它）", args: ["play"], prompt: "歌曲名" },
 ];
 
 export interface Progress {
@@ -47,6 +52,72 @@ export const state = {
   lastExit: null as number | null,
   startedAt: 0,
 };
+
+// ── 現在播放（讀控制伺服器，與 GUI 同一份狀態）──────────────────────────
+export const np = {
+  title: "",
+  artist: "",
+  playing: false,
+  posSec: 0,
+  durSec: 0,
+};
+
+let npPort = 0;
+let npAt = 0;
+
+function controlToken(): string {
+  try {
+    const base = process.env.PA_BASE_PATH ?? path.join(os.homedir(), "Music/playlist-admin");
+    for (const f of [path.join(base, "data/config.json"), path.join(base, "config.json")]) {
+      if (existsSync(f)) {
+        const cfg = JSON.parse(readFileSync(f, "utf8"));
+        return cfg.sync_server_token ?? "";
+      }
+    }
+  } catch {}
+  return "";
+}
+
+/// 每 5 秒最多一次：探測 15488 起的控制伺服器並更新 np。
+/// 沒有 GUI/引擎在跑就靜默（TUI 照常可本機執行命令）。
+export async function pollNowPlaying(): Promise<void> {
+  if (Date.now() - npAt < 5000) return;
+  npAt = Date.now();
+  const token = controlToken();
+  try {
+    if (!npPort) {
+      for (let p = 15488; p < 15496; p++) {
+        try {
+          const r = await fetch(`http://127.0.0.1:${p}/control/state`, {
+            headers: token ? { "x-sync-token": token } : {},
+            signal: AbortSignal.timeout(800),
+          });
+          if (r.status === 200 || r.status === 401) {
+            npPort = p;
+            break;
+          }
+        } catch {}
+      }
+      if (!npPort) return;
+    }
+    const r = await fetch(`http://127.0.0.1:${npPort}/control/state`, {
+      headers: token ? { "x-sync-token": token } : {},
+      signal: AbortSignal.timeout(800),
+    });
+    if (r.status !== 200) {
+      if (r.status === 401) npPort = 0;
+      return;
+    }
+    const j = (await r.json()) as any;
+    np.title = j.title ?? "";
+    np.artist = j.artist ?? "";
+    np.playing = !!j.isPlaying;
+    np.posSec = j.positionSec ?? 0;
+    np.durSec = j.durationSec ?? 0;
+  } catch {
+    npPort = 0;
+  }
+}
 
 let currentChild: ChildProcessWithoutNullStreams | null = null;
 

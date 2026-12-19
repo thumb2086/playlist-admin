@@ -13,6 +13,8 @@ import {
   filtered,
   getExe,
   grouped,
+  np,
+  pollNowPlaying,
   pushLog,
   runCli,
   state,
@@ -139,7 +141,9 @@ hintBar.content = "";
 (inputBar as any).fg = FG;
 
 let sel = 0;
-let mode: "browse" | "search" = "browse";
+let mode: "browse" | "search" | "prompt" = "browse";
+let promptCmd: Cmd | null = null;
+let promptBuf = "";
 let renderedLogs = 0;
 const logNodes: any[] = [];
 let lastListSig = "";
@@ -173,7 +177,13 @@ function selectedCmd(): Cmd | undefined {
 }
 
 // 分類圖示（純文字符號，任何終端都顯示）
-const CAT_ICON: Record<string, string> = { 同步: "♪", 維護: "⚙", 系統: "◈" };
+const CAT_ICON: Record<string, string> = {
+  同步: "♪",
+  維護: "⚙",
+  系統: "◈",
+  音樂庫: "♫",
+  播放: "▶",
+};
 
 /// 一行選單列：選取時整列綠底（TextRenderable 的背景不生效，改用 Box 包）。
 function rowLine(content: string, on: boolean) {
@@ -287,12 +297,19 @@ function progressText(): string {
 function refresh() {
   const list = filtered();
   if (sel >= list.length) sel = Math.max(0, list.length - 1);
-  const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}`;
+  pollNowPlaying();
+  const mmss = (s: number) =>
+    `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const npText = np.title
+    ? `♪ ${np.title}${np.artist ? " · " + np.artist : ""} ${mmss(np.posSec)}/${mmss(np.durSec)}${np.playing ? "" : " ⏸"}`
+    : "";
+  const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}|${npText}`;
   if (sig !== lastStatusSig) {
     lastStatusSig = sig;
     statusText.content =
-      `${state.running ? "● 執行中 " + state.lastCmd : "○ 就緒"}` +
-      ` · 引擎${getExe() ? "正常" : "未找到"} · 上次 ${state.lastExit ?? "-"} `;
+      (state.running ? `● 執行中 ${state.lastCmd} · ` : "") +
+      (npText ? npText + " · " : "") +
+      `引擎${getExe() ? "正常" : "未找到"} · 上次 ${state.lastExit ?? "-"} `;
   }
   progressBar.content = progressText();
   (progressBar as any).fg = state.running ? ACCENT : MUTED;
@@ -303,11 +320,13 @@ function refresh() {
     " ↑↓ 選擇 · Enter 執行 · Tab 搜尋 · c 取消 · q 離開 ";
   (hintBar as any).fg = MUTED;
   inputBar.content =
-    mode === "search"
-      ? ` 搜尋 › ${state.query}█`
-      : state.query
-        ? ` 篩選 › ${state.query}（Esc 清除）`
-        : " 快捷鍵 p o c e d s v · Tab 搜尋";
+    mode === "prompt"
+      ? ` ${promptCmd?.prompt ?? "輸入"} › ${promptBuf}█（Enter 執行 · Esc 取消）`
+      : mode === "search"
+        ? ` 搜尋 › ${state.query}█`
+        : state.query
+          ? ` 篩選 › ${state.query}（Esc 清除）`
+          : " 快捷鍵 p o c e d s v · Tab 搜尋";
 }
 
 function moveSel(d: number) {
@@ -322,6 +341,14 @@ function runCmd(c?: Cmd) {
   if (!c) return;
   if (state.running) {
     pushLog("已有命令在執行，按 c 取消");
+    refresh();
+    return;
+  }
+  if (c.prompt) {
+    // 需要輸入的命令（搜尋、播放）：先進輸入模式，Enter 才執行。
+    mode = "prompt";
+    promptCmd = c;
+    promptBuf = "";
     refresh();
     return;
   }
@@ -344,6 +371,8 @@ renderer.keyInput.on("keypress", (e: any) => {
   if (name === "escape") {
     mode = "browse";
     state.query = "";
+    promptBuf = "";
+    promptCmd = null;
     sel = 0;
     lastListSig = "";
     lastDetailId = "";
@@ -355,7 +384,30 @@ renderer.keyInput.on("keypress", (e: any) => {
   }
   if (name === "up" || (mode === "browse" && seq === "k")) return moveSel(-1);
   if (name === "down" || (mode === "browse" && seq === "j")) return moveSel(1);
-  if (name === "return" || name === "enter") return runCmd(selectedCmd());
+  if (name === "return" || name === "enter") {
+    if (mode === "prompt" && promptCmd) {
+      const q = promptBuf.trim();
+      const cmd = promptCmd;
+      mode = "browse";
+      promptBuf = "";
+      promptCmd = null;
+      if (q) runCli([...cmd.args, q], () => refresh());
+      return refresh();
+    }
+    return runCmd(selectedCmd());
+  }
+
+  if (mode === "prompt") {
+    if (name === "backspace" || seq === "\x7f" || seq === "\x08") {
+      promptBuf = promptBuf.slice(0, -1);
+      return refresh();
+    }
+    if (seq.length >= 1 && seq >= " ") {
+      promptBuf += seq;
+      return refresh();
+    }
+    return;
+  }
 
   if (mode === "search") {
     if (name === "backspace" || seq === "\x7f" || seq === "\x08") {
