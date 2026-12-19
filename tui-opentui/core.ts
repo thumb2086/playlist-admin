@@ -50,17 +50,18 @@ export const state = {
 
 let currentChild: ChildProcessWithoutNullStreams | null = null;
 
+// 順序：明確指定 → 正式安裝版（per-user）→ 開發版建置 → 目前工作目錄相對建置。
 const EXE_CANDIDATES = [
   process.env.PA_EXE,
+  path.join(
+    process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData/Local"),
+    "Programs/playlist-admin/playlist-admin.exe",
+  ),
   path.join(
     os.homedir(),
     "Desktop/thumb/01_Active/playlist-admin/src/build/windows/x64/runner/Release/playlist-admin.exe",
   ),
-  "C:/Program Files (x86)/playlist-admin/playlist-admin.exe",
-  path.join(
-    os.homedir(),
-    "Desktop/thumb/Projects/playlist-admin-src/build/windows/x64/runner/Release/playlist-admin.exe",
-  ),
+  path.join(process.cwd(), "build/windows/x64/runner/Release/playlist-admin.exe"),
 ].filter((p): p is string => !!p);
 
 export function ensureExe(): string | null {
@@ -183,11 +184,11 @@ export function runCli(args: string[], onDone?: (code: number | null) => void) {
     state.lastExit = code;
     if (currentChild === child) currentChild = null;
     const secs = state.startedAt ? Math.round((Date.now() - state.startedAt) / 1000) : 0;
-    pushLog(`[TUI] 結束 exit=${code}（${secs}s）`);
+    pushLog(`[TUI] 結束：代碼 ${code ?? '無'}（${secs} 秒）`);
     onDone?.(code);
   });
   child.on("error", (err) => {
-    pushLog(`[TUI] spawn 失敗：${err.message}`);
+    pushLog(`[TUI] 無法啟動引擎：${err.message}`);
     state.running = false;
     if (currentChild === child) currentChild = null;
     onDone?.(null);

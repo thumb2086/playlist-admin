@@ -250,7 +250,7 @@ function refresh() {
     lastStatusSig = sig;
     statusText.content =
       `${state.running ? "● 執行中 " + state.lastCmd : "○ 就緒"}` +
-      ` · 引擎${getExe() ? " OK" : " 未找到"} · exit ${state.lastExit ?? "-"} `;
+      ` · 引擎${getExe() ? "正常" : "未找到"} · 上次 ${state.lastExit ?? "-"} `;
   }
   progressBar.content = progressText();
   renderList();
