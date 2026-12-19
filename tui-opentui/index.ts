@@ -81,8 +81,9 @@ root.add(progressBar);
 const body = new BoxRenderable(renderer, { flexDirection: "row", flexGrow: 1 });
 root.add(body);
 
+const SIDEBAR_W = 32;
 const listBox = new BoxRenderable(renderer, {
-  width: 36,
+  width: SIDEBAR_W,
   flexDirection: "column",
   backgroundColor: PANEL,
 });
@@ -93,11 +94,36 @@ const rightCol = new BoxRenderable(renderer,
 body.add(rightCol);
 
 const detailBox = new BoxRenderable(renderer, {
-  height: 5,
+  height: 6,
   flexDirection: "column",
   backgroundColor: PANEL_2,
 });
 rightCol.add(detailBox);
+
+/// 終端顯示寬度：CJK/全形算 2 欄，其餘算 1 欄（對齊用，不能只數字元）。
+function dw(s: string): number {
+  let w = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const wide =
+      (cp >= 0x1100 && cp <= 0x115f) ||
+      (cp >= 0x2e80 && cp <= 0xa4cf) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe30 && cp <= 0xfe4f) ||
+      (cp >= 0xff00 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      cp >= 0x1f300;
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+
+/// 把字串補到指定顯示寬度（右側留白）。
+function padTo(s: string, width: number): string {
+  const pad = width - dw(s);
+  return pad > 0 ? s + " ".repeat(pad) : s;
+}
 
 const logScroll: any = new ScrollBoxRenderable(renderer, {
   flexGrow: 1,
@@ -146,6 +172,24 @@ function selectedCmd(): Cmd | undefined {
   return list[sel];
 }
 
+// 分類圖示（純文字符號，任何終端都顯示）
+const CAT_ICON: Record<string, string> = { 同步: "♪", 維護: "⚙", 系統: "◈" };
+
+/// 一行選單列：選取時整列綠底（TextRenderable 的背景不生效，改用 Box 包）。
+function rowLine(content: string, on: boolean) {
+  if (!on) {
+    return new TextRenderable(renderer, { content, fg: FG, backgroundColor: PANEL });
+  }
+  const b = new BoxRenderable(renderer, {
+    height: 1,
+    width: "100%",
+    backgroundColor: ACCENT,
+    flexDirection: "row",
+  });
+  b.add(new TextRenderable(renderer, { content, fg: SEL_FG, backgroundColor: ACCENT }));
+  return b;
+}
+
 function renderList() {
   const list = filtered();
   const sig = `${state.query}|${sel}|${list.length}`;
@@ -156,25 +200,22 @@ function renderList() {
     listBox.add(new TextRenderable(renderer, { content: "  （無符合的命令）", fg: MUTED }));
     return;
   }
+  const inner = SIDEBAR_W - 1;
   let idx = 0;
   for (const g of grouped(list)) {
     listBox.add(
       new TextRenderable(renderer, {
-        content: ` ${g.category}`,
+        content: ` ${CAT_ICON[g.category] ?? "·"} ${g.category}`,
         fg: ACCENT,
         backgroundColor: PANEL,
       }),
     );
     for (const c of g.items) {
       const on = idx === sel;
-      const hot = c.hotkey ? `  ${c.hotkey}` : "";
-      listBox.add(
-        new TextRenderable(renderer, {
-          content: `${on ? "▸" : " "} ${c.label}${hot}`,
-          fg: on ? SEL_FG : FG,
-          backgroundColor: on ? ACCENT : PANEL,
-        }),
-      );
+      const hot = c.hotkey ?? "";
+      const label = ` ${on ? "▸" : " "} ${c.label}`;
+      const content = padTo(label, Math.max(dw(label) + 1, inner - dw(hot))) + hot;
+      listBox.add(rowLine(content, on));
       idx++;
     }
   }
@@ -193,13 +234,14 @@ function renderDetail() {
   const exe = getExe() ?? ensureExe() ?? "找不到 exe";
   const shortExe = exe.length > 64 ? "…" + exe.slice(-63) : exe;
   const lines: [string, string][] = [
-    [`▶ ${c.label}`, ACCENT_SOFT],
-    [`${c.category}${c.hotkey ? ` · 快捷鍵 ${c.hotkey}` : ""} · playlist-admin ${c.args.join(" ")}`, FG],
-    [c.desc, MUTED],
-    [`引擎 ${shortExe}`, MUTED],
+    [`▌ ▶ ${c.label}`, ACCENT_SOFT],
+    [`▌ ${c.category}${c.hotkey ? ` · 快捷鍵 ${c.hotkey}` : ""}`, FG],
+    [`▌ playlist-admin ${c.args.join(" ")}`, FG],
+    [`▌ ${c.desc}`, MUTED],
+    [`▌ 引擎 ${shortExe}`, MUTED],
   ];
   for (const [content, fg] of lines) {
-    detailBox.add(new TextRenderable(renderer, { content: ` ${content}`, fg, backgroundColor: PANEL }));
+    detailBox.add(new TextRenderable(renderer, { content, fg, backgroundColor: PANEL_2 }));
   }
 }
 
@@ -253,6 +295,7 @@ function refresh() {
       ` · 引擎${getExe() ? "正常" : "未找到"} · 上次 ${state.lastExit ?? "-"} `;
   }
   progressBar.content = progressText();
+  (progressBar as any).fg = state.running ? ACCENT : MUTED;
   renderList();
   renderDetail();
   appendLogs();
