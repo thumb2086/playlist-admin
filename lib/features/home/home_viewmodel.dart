@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../models/playlist_item.dart';
 import '../../services/config_service.dart';
+import '../../services/playlist_parser.dart';
 import '../../services/spotify_gql_client.dart';
 import '../../services/spotify_session.dart';
+import '../../services/sync_client.dart';
 
 /// 首頁資料模型（Phase 4 自 home_page 搬入，改公開命名供 Screen/VM 共用）。
 class HomeSection {
@@ -34,7 +37,14 @@ class HomeCard {
   final String name;
   final String subtitle;
   final String? coverUrl;
-  HomeCard({required this.uri, required this.name, this.subtitle = '', this.coverUrl});
+  /// 本機封面檔（同步下來的歌單封面），與 coverUrl 擇一使用。
+  final String? coverFile;
+  HomeCard(
+      {required this.uri,
+      required this.name,
+      this.subtitle = '',
+      this.coverUrl,
+      this.coverFile});
 }
 
 /// 首頁狀態（Phase 4）：GQL 三路載入與解析、登入狀態訂閱、分類篩選、
@@ -49,6 +59,8 @@ class HomeViewModel extends ChangeNotifier {
   bool loading = false;
   String error = '';
   List<HomeSection> sections = [];
+  /// 本機歌單（已同步到磁碟的 m3u8）：與 Spotify 登入狀態無關，一律顯示。
+  List<HomeCard> localPlaylists = [];
   // 分類篩選：all | music（歌單）| podcast — 對應「歌單跟 podcast 分開的選項」。
   String homeFilter = 'all';
   List<NewRelease> newReleases = [];
@@ -112,10 +124,39 @@ class HomeViewModel extends ChangeNotifier {
     return null;
   }
 
+  /// 本機歌單卡片：掃磁碟上的 m3u8（內部歌單除外），uri 用 `local:<歌單名>`，
+  /// 首頁點卡走本機詳情、播放鍵直接整份入佇列。
+  Future<List<HomeCard>> _loadLocalPlaylists() async {
+    final cfg = ConfigService.instance.config;
+    final dir = Directory(cfg.playlistsPath);
+    final out = <HomeCard>[];
+    if (!await dir.exists()) return out;
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is! File) continue;
+      final fname = e.uri.pathSegments.last;
+      if (!fname.toLowerCase().endsWith('.m3u8')) continue;
+      if (PlaylistParser.isInternalPlaylist(fname)) continue;
+      final name =
+          fname.replaceAll(RegExp(r'\.m3u8$', caseSensitive: false), '');
+      final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, name);
+      final cover = SyncClient.localPlaylistCoverPath(name);
+      out.add(HomeCard(
+        uri: 'local:$name',
+        name: name,
+        subtitle: '${items.length} 首',
+        coverFile:
+            (cover != null && File(cover).existsSync()) ? cover : null,
+      ));
+    }
+    out.sort((a, b) => a.name.compareTo(b.name));
+    return out;
+  }
+
   Future<void> load() async {
     loading = true;
     error = '';
     _notify();
+    localPlaylists = await _loadLocalPlaylists();
     try {
       if (!SpotifySession.instance.isLoggedIn) {
         sections = [];

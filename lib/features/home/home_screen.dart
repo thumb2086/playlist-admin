@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../models/playlist_item.dart';
 import '../../services/config_service.dart';
+import '../../services/playlist_parser.dart';
 import '../../services/spotify_session.dart';
 import '../../services/podcast_service.dart';
 import '../../services/player_controller.dart';
@@ -78,6 +79,10 @@ class _HomePageState extends State<HomePage> {
                 controller: _scroll,
                 children: [
                   _filterChips(),
+                  // 本機歌單永遠排在 Spotify 推薦之前：有自己的東西就先看到。
+                  if (_vm.homeFilter != 'podcast' &&
+                      _vm.localPlaylists.isNotEmpty)
+                    _sectionRow('你的歌單', _vm.localPlaylists),
                   for (final s in homeSections) _sectionRow(s.title, s.cards),
                   if (showNew) ...[
                     const SizedBox(height: 8),
@@ -108,6 +113,13 @@ class _HomePageState extends State<HomePage> {
       child: ListView(
         padding: EdgeInsets.only(bottom: 24),
         children: [
+          SizedBox(height: 20),
+          // 沒登入也看得到本機歌單。
+          if (_vm.localPlaylists.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: _sectionRow('你的歌單', _vm.localPlaylists),
+            ),
           SizedBox(height: 20),
           // Spotify 登入區
           Center(
@@ -255,6 +267,7 @@ class _HomePageState extends State<HomePage> {
                     width: 110, height: 110,
                     child: CachedCover(
                       url: c.coverUrl,
+                      filePath: c.coverFile,
                       width: 110, height: 110, radius: 8,
                       label: c.name, subtitle: c.subtitle,
                       icon: isPodcast ? Icons.podcasts_rounded : Icons.music_note_rounded,
@@ -295,6 +308,24 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openDetail(HomeCard c) async {
     final uri = c.uri;
     if (uri.isEmpty) return;
+
+    // 本機歌單（首頁「你的歌單」）：直接開本機詳情，不經 Spotify。
+    if (uri.startsWith('local:')) {
+      final name = uri.substring('local:'.length);
+      final cfg = ConfigService.instance.config;
+      final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, name);
+      if (items.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('歌單是空的或檔案不存在')));
+        }
+        return;
+      }
+      if (mounted) {
+        MainShell.showDetail(PlaylistDetailPage(title: name, items: items));
+      }
+      return;
+    }
 
     if (_uriHas(uri, 'playlist')) {
       final id = uri.split(':').last;
@@ -413,6 +444,20 @@ class _HomePageState extends State<HomePage> {
   Future<void> _onQuickPlay(HomeCard c) async {
     final uri = c.uri;
     if (uri.isEmpty) return;
+    // 本機歌單：整份入佇列並從第一首播。
+    if (uri.startsWith('local:')) {
+      final name = uri.substring('local:'.length);
+      final cfg = ConfigService.instance.config;
+      final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, name);
+      if (items.isEmpty) return;
+      PlayerController.instance.setQueue(
+          items.map((i) => i.audioQuery).toList(),
+          titles: items.map((i) => i.name).toList(),
+          startIndex: 0,
+          items: items);
+      PlayerController.instance.playItem(items.first);
+      return;
+    }
     if (_uriHas(uri, 'playlist')) {
       final id = uri.split(':').last;
       try {
