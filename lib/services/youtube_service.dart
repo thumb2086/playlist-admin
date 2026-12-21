@@ -651,11 +651,7 @@ class YoutubeService {
   /// 標題核心（去括號段）完整包含 +60、歌手命中 +30、頻道全等 +10。
   static int scoreSearchEntry(String query, Map<String, dynamic> e) {
     final parts = query.split(' - ');
-    final coreTitle = parts
-        .first
-        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
-        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
-        .trim();
+    final coreTitle = _stripBrackets(parts.first).trim();
     var firstArtist = '';
     if (parts.length > 1) {
       firstArtist =
@@ -674,6 +670,26 @@ class YoutubeService {
     if (ca.isNotEmpty && (et.contains(ca) || ch.contains(ca))) score += 30;
     if (ca.isNotEmpty && ch == ca) score += 10;
     return score;
+  }
+
+  /// 去掉所有括號段（半形/全形、方括號、書名號，支援巢狀）。
+  /// Spotify 標題常混用「棠棣賦（黎明曙光版） [電視劇《兩京十五日》主題曲]」，
+  /// 只用單一正則會在巢狀處斷錯（實測核心標題變成「棠棣賦 主題曲]」）。
+  static String _stripBrackets(String s) {
+    const opens = '（([［《';
+    const closes = '）)]］》';
+    final out = StringBuffer();
+    var depth = 0;
+    for (final ch in s.split('')) {
+      if (opens.contains(ch)) {
+        depth++;
+      } else if (closes.contains(ch)) {
+        if (depth > 0) depth--;
+      } else if (depth == 0) {
+        out.write(ch);
+      }
+    }
+    return out.toString();
   }
 
   /// 搜尋無結果時的替代查詢詞。

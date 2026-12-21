@@ -30,4 +30,14 @@ void main() {
     expect(good, greaterThanOrEqualTo(60));
     expect(bad, lessThan(60));
   });
+
+  test('全形括號與書名號不吞掉核心標題（棠棣賦 官方 MV）', () {
+    const q = '棠棣賦（黎明曙光版） [電視劇《兩京十五日》主題曲] - 五月天 阿信';
+    final good = YoutubeService.scoreSearchEntry(q, {
+      'title':
+          '五月天阿信 Ashin [ 棠棣賦 Blood Beyond Blood ] Official Music Video 黎明曙光版｜電視劇《兩京十五日》主題曲',
+      'channel': '五月天阿信',
+    });
+    expect(good, greaterThanOrEqualTo(60));
+  });
 }
