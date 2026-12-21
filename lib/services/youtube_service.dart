@@ -8,6 +8,7 @@ import 'package:logger/logger.dart';
 import 'process_runner.dart';
 import 'cover_cache.dart';
 import 'config_service.dart';
+import 'chinese_converter.dart';
 
 final _log = Logger(printer: PrettyPrinter(methodCount: 0));
 
@@ -372,6 +373,8 @@ class YoutubeService {
     bool bypassMatchedCache = false,
   }) async {
     onProgress?.call(0.05);
+    // 比對前確保繁簡轉換器已載入（GUI 管線會先載；CLI 沒有，靠這裡 lazy 載）。
+    await _ensureConverter();
     final dlDir = Directory.systemTemp.createTempSync('yt_dl_');
     final dlTemp = '${dlDir.path}\\audio';
 
@@ -657,10 +660,14 @@ class YoutubeService {
       firstArtist =
           parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
     }
-    final ct = CoverCache.norm(coreTitle);
-    final ca = CoverCache.norm(firstArtist);
-    final et = CoverCache.norm('${e['title'] ?? ''}');
-    final ch = CoverCache.norm('${e['channel'] ?? e['uploader'] ?? ''}');
+    // 兩邊都先轉繁體再比對：YouTube 上大量中文標題是簡體，
+    // 不轉的話「手卷烟」永遠比不上「手卷煙」（實測 OpenCC：手卷烟→手卷煙）。
+    // 轉換器未載入時 toTraditional 原樣回傳，安全。
+    final cc = ChineseConverter.instance;
+    final ct = CoverCache.norm(cc.toTraditional(coreTitle));
+    final ca = CoverCache.norm(cc.toTraditional(firstArtist));
+    final et = CoverCache.norm(cc.toTraditional('${e['title'] ?? ''}'));
+    final ch = CoverCache.norm(cc.toTraditional('${e['channel'] ?? e['uploader'] ?? ''}'));
     var score = 0;
     if (ct.isNotEmpty && et.contains(ct)) {
       score += 60;
@@ -670,6 +677,17 @@ class YoutubeService {
     if (ca.isNotEmpty && (et.contains(ca) || ch.contains(ca))) score += 30;
     if (ca.isNotEmpty && ch == ca) score += 10;
     return score;
+  }
+
+  static bool _converterTried = false;
+
+  /// 只嘗試一次：載入失敗（無 assets 的環境）就維持原樣比對，不影響下載。
+  static Future<void> _ensureConverter() async {
+    if (_converterTried) return;
+    _converterTried = true;
+    try {
+      await ChineseConverter.instance.load();
+    } catch (_) {}
   }
 
   /// 去掉所有括號段（半形/全形、方括號、書名號，支援巢狀）。

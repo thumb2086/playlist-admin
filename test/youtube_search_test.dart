@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:playlist_admin/services/chinese_converter.dart';
 import 'package:playlist_admin/services/youtube_service.dart';
 
 /// 下載搜尋防下錯首歌：標題核心吻合才算高分（實測案例）。
@@ -39,5 +40,16 @@ void main() {
       'channel': '五月天阿信',
     });
     expect(good, greaterThanOrEqualTo(60));
+  });
+
+  test('簡體標題視為同一首（手卷烟 = 手卷煙）', () async {
+    // 轉換器要載入才真的會轉；未載入時 toTraditional 原樣回傳。
+    await ChineseConverter.instance.load();
+    const q = '手卷煙 - Capper';
+    final simp = YoutubeService.scoreSearchEntry(q, {
+      'title': '手卷烟 Rollmantic Lyric Video',
+      'channel': 'Capper',
+    });
+    expect(simp, greaterThanOrEqualTo(60));
   });
 }
