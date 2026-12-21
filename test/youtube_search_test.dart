@@ -42,6 +42,13 @@ void main() {
     expect(good, greaterThanOrEqualTo(60));
   });
 
+  test('別名查詢排在最前（エクレアボーイ → Eclair Boy 7co）', () {
+    final qs = YoutubeService.buildQueries(
+        'エクレアボーイ - 7co', {'エクレアボーイ': 'Eclair Boy'});
+    expect(qs.first, 'Eclair Boy - 7co');
+    expect(qs, contains('エクレアボーイ - 7co'));
+  });
+
   test('簡體標題視為同一首（手卷烟 = 手卷煙）', () async {
     // 轉換器要載入才真的會轉；未載入時 toTraditional 原樣回傳。
     await ChineseConverter.instance.load();

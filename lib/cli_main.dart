@@ -13,6 +13,7 @@ import 'plugins/providers/lyrics_provider_registry.dart';
 import 'services/audio_exts.dart';
 import 'services/engine_api.dart';
 import 'services/playlist_parser.dart';
+import 'services/youtube_service.dart';
 import 'services/player_controller.dart';
 import 'services/favorites_service.dart';
 import 'services/library_organizer.dart';
@@ -386,6 +387,50 @@ Downloaded: ${cfg.lastUpdated.length}''');
       }
       print('歌單 ${pls.length}：');
       for (final p0 in pls) print('  $p0');
+      break;
+    }
+
+    case 'alias': {
+      // 搜尋別名（跨語言/異體標題）：list / set <歌名> <搜尋詞> / remove <歌名>
+      final sub = args.length > 1 ? args[1] : 'list';
+      if (sub == 'list') {
+        final m = await YoutubeService.aliasesSnapshot();
+        if (m.isEmpty) {
+          print('（沒有別名）');
+        }
+        for (final e in m.entries) {
+          print('  ${e.key}  →  ${e.value}');
+        }
+      } else if (sub == 'set' && args.length >= 4) {
+        final to = args.sublist(3).join(' ');
+        await YoutubeService.setAlias(args[2], to);
+        print('已設定別名：${args[2]} → $to');
+      } else if (sub == 'remove' && args.length >= 3) {
+        await YoutubeService.removeAlias(args[2]);
+        print('已移除別名：${args[2]}');
+      } else {
+        print('Usage: alias [list|set <歌名> <搜尋詞>|remove <歌名>]');
+      }
+      break;
+    }
+
+    case 'misses': {
+      // 搜尋失敗記錄：list / clear（清除後下次 pipeline 會重新嘗試）
+      final sub = args.length > 1 ? args[1] : 'list';
+      if (sub == 'list') {
+        final l = await YoutubeService.missesList();
+        if (l.isEmpty) {
+          print('（沒有記錄）');
+        }
+        for (final q in l) {
+          print('  $q');
+        }
+      } else if (sub == 'clear') {
+        await YoutubeService.clearMisses();
+        print('已清除全部失敗記錄，下次 pipeline 會重新嘗試。');
+      } else {
+        print('Usage: misses [list|clear]');
+      }
       break;
     }
 

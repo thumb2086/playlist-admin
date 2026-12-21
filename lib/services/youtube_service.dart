@@ -360,6 +360,126 @@ class YoutubeService {
 
   static String _matchedKey(String query) => CoverCache.norm(query);
 
+  // ── 搜尋別名：跨語言/異體標題的手動對照（エクレアボーイ → Eclair Boy）──
+  // 存在 data/search_aliases.json，CLI `alias list|set|remove` 維護。
+  static Map<String, String>? _aliasCache;
+  static final JsonCacheStore _aliasStore =
+      JsonCacheStore(file: File('search_aliases.json'));
+
+  static String get _aliasCacheFile => joinPath(
+      joinPath(ConfigService.instance.config.basePath, 'data'),
+      'search_aliases.json');
+
+  static Future<Map<String, String>> _loadAliases() async {
+    if (_aliasCache != null) return _aliasCache!;
+    try {
+      _aliasStore.file = File(_aliasCacheFile);
+      final decoded = await _aliasStore.load();
+      _aliasCache = decoded.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      _aliasCache = {};
+    }
+    return _aliasCache!;
+  }
+
+  static Future<Map<String, String>> aliasesSnapshot() async =>
+      Map.of(await _loadAliases());
+
+  static Future<void> setAlias(String from, String to) async {
+    final m = await _loadAliases();
+    m[from.trim()] = to.trim();
+    _aliasStore.file = File(_aliasCacheFile);
+    await _aliasStore.save(m);
+    // 別名改變了搜尋空間：清掉該歌的失敗記錄，下一輪才會用別名重試。
+    final misses = await _loadMisses();
+    final before = misses.length;
+    misses.removeWhere((k, v) =>
+        (v['query']?.toString() ?? '').split(' - ').first.trim() ==
+        from.trim());
+    if (misses.length != before) await _saveMisses();
+  }
+
+  static Future<void> removeAlias(String from) async {
+    final m = await _loadAliases();
+    m.remove(from.trim());
+    _aliasStore.file = File(_aliasCacheFile);
+    await _aliasStore.save(m);
+  }
+
+  // ── 搜尋失敗記錄：確認找不到的（冷門/不存在）下次 pipeline 不再重試，
+  //    免得每輪都花搜尋與退避等待。成功下載或 CLI `misses clear` 會清掉。 ──
+  static Map<String, Map<String, dynamic>>? _missCache;
+  static final JsonCacheStore _missStore =
+      JsonCacheStore(file: File('search_misses.json'));
+
+  static String get _missCacheFile => joinPath(
+      joinPath(ConfigService.instance.config.basePath, 'data'),
+      'search_misses.json');
+
+  static Future<Map<String, Map<String, dynamic>>> _loadMisses() async {
+    if (_missCache != null) return _missCache!;
+    try {
+      _missStore.file = File(_missCacheFile);
+      final decoded = await _missStore.load();
+      _missCache = decoded.map(
+          (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
+    } catch (_) {
+      _missCache = {};
+    }
+    return _missCache!;
+  }
+
+  static Future<void> _saveMisses() async {
+    final cache = await _loadMisses();
+    _missStore.file = File(_missCacheFile);
+    await _missStore.save(cache);
+  }
+
+  static Future<void> recordMiss(String query) async {
+    final m = await _loadMisses();
+    m[_matchedKey(query)] = {
+      'query': query,
+      'at': DateTime.now().toIso8601String(),
+    };
+    await _saveMisses();
+  }
+
+  static Future<void> clearMiss(String query) async {
+    final m = await _loadMisses();
+    if (m.remove(_matchedKey(query)) != null) await _saveMisses();
+  }
+
+  static Future<List<String>> missesList() async =>
+      (await _loadMisses())
+          .values
+          .map((e) => e['query']?.toString() ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+
+  static Future<void> clearMisses() async {
+    final m = await _loadMisses();
+    m.clear();
+    await _saveMisses();
+  }
+
+  /// 搜尋用的查詢序列（純函式，測試用）：別名優先，其次原查詢與變體。
+  static List<String> buildQueries(
+      String query, Map<String, String> aliases) {
+    final parts = query.split(' - ');
+    final title = parts.first.trim();
+    final artist = parts.length > 1 ? parts.sublist(1).join(' - ').trim() : '';
+    final out = <String>[];
+    final alias = aliases[title];
+    if (alias != null && alias.isNotEmpty) {
+      // 保留「 - 」分隔：評分靠它拆核心標題與歌手，接在一起會只得 25 分
+      // （實測 "Eclair Boy 7co" vs 標題 "7co 'Eclair Boy'"）。
+      out.add(artist.isEmpty ? alias : '$alias - $artist');
+    }
+    out.add(query);
+    out.addAll(_searchVariants(query));
+    return out;
+  }
+
   // ── 搜尋 + 下載一步到位（取代 resolveStream + downloadAudio） ──
   /// 用 yt-dlp 的 ytsearch: 一次搞定搜尋+下載，避免雙重 HTTP 被 YouTube bot 偵測。
   Future<String?> searchAndDownload(
@@ -375,6 +495,17 @@ class YoutubeService {
     onProgress?.call(0.05);
     // 比對前確保繁簡轉換器已載入（GUI 管線會先載；CLI 沒有，靠這裡 lazy 載）。
     await _ensureConverter();
+    // 先前已確認找不到：不再花搜尋與退避，直接跳過（成功後會自動解除）。
+    // 有別名時不跳過：別名代表換了搜尋方式，值得再試。
+    final aliases = await _loadAliases();
+    final hasAlias =
+        (aliases[query.split(' - ').first.trim()] ?? '').isNotEmpty;
+    if (!hasAlias &&
+        (await _loadMisses()).containsKey(_matchedKey(query))) {
+      _log.i('先前已確認找不到，跳過: $query');
+      onError?.call('先前已確認找不到，跳過不再搜尋: $query（CLI misses clear 可重試）');
+      return null;
+    }
     final dlDir = Directory.systemTemp.createTempSync('yt_dl_');
     final dlTemp = '${dlDir.path}\\audio';
 
@@ -441,7 +572,7 @@ class YoutubeService {
         }
       }
       if (!fromMatched) {
-        for (final q in [query, ..._searchVariants(query)]) {
+        for (final q in buildQueries(query, aliases)) {
           final entries = await _searchEntries(baseArgs, q);
           Map<String, dynamic>? best;
           var bestScore = -1;
@@ -467,9 +598,13 @@ class YoutubeService {
           matched[_matchedKey(query)] = {'id': pickedId, 'title': pickedTitle};
           _matchedDirty = true;
           unawaited(_saveMatched());
+          // 這次找到了：解除先前的失敗記錄。
+          unawaited(clearMiss(query));
         }
       }
       if (pickedUrl == null) {
+        // 記錄失敗：下次 pipeline 不再重試這首（別名或 misses clear 後會再試）。
+        unawaited(recordMiss(query));
         onError?.call('搜尋不到符合的影片（避免下錯首歌）: $query');
         return null;
       }
