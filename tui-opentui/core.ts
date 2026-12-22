@@ -119,6 +119,62 @@ export async function pollNowPlaying(): Promise<void> {
   }
 }
 
+// ── 管線狀態（讀控制伺服器；GUI/引擎跑的 pipeline 在 TUI 顯示同一份）────
+export const pipe = {
+  running: false,
+  target: "",
+  progress: 0,
+};
+
+let pipeFrom: number | null = null; // null = 尚未同步過（下次抓尾 30 行）
+let pipeAt = 0;
+
+export async function pollPipeline(): Promise<void> {
+  if (!npPort || Date.now() - pipeAt < 2000) return;
+  pipeAt = Date.now();
+  const token = controlToken();
+  try {
+    const q = pipeFrom == null ? "" : `?from=${pipeFrom}`;
+    const r = await fetch(
+      `http://127.0.0.1:${npPort}/control/pipeline/status${q}`,
+      { headers: token ? { "x-sync-token": token } : {}, signal: AbortSignal.timeout(800) },
+    );
+    if (r.status !== 200) {
+      if (r.status === 401) npPort = 0;
+      return;
+    }
+    const j = (await r.json()) as any;
+    const logs = (j.log as string[]) ?? [];
+    if (j.running) {
+      pipe.running = true;
+      pipe.target = j.target ?? "";
+      pipe.progress = j.progress ?? 0;
+      for (const l of logs) pushLog(l);
+      pipeFrom = (j.logStart ?? 0) + logs.length;
+    } else if (pipe.running) {
+      pipe.running = false;
+      pipeFrom = null;
+      pushLog(`✅ ${pipe.target === "music" ? "音樂同步" : "Podcast 同步"}已結束（GUI/引擎）`);
+    }
+  } catch {}
+}
+
+/// 取消 GUI/引擎上執行中的 pipeline。
+export async function cancelExternal(): Promise<boolean> {
+  if (!npPort || !pipe.running) return false;
+  const token = controlToken();
+  try {
+    await fetch(`http://127.0.0.1:${npPort}/control/pipeline/cancel`, {
+      method: "POST",
+      headers: token ? { "x-sync-token": token } : {},
+      signal: AbortSignal.timeout(1500),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let currentChild: ChildProcessWithoutNullStreams | null = null;
 
 // 順序：明確指定 → 正式安裝版（per-user）→ 開發版建置 → 目前工作目錄相對建置。

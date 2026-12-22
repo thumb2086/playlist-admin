@@ -8,13 +8,16 @@ import {
 } from "@opentui/core";
 import {
   COMMANDS,
+  cancelExternal,
   cancelRun,
   ensureExe,
   filtered,
   getExe,
   grouped,
   np,
+  pipe,
   pollNowPlaying,
+  pollPipeline,
   pushLog,
   runCli,
   state,
@@ -301,6 +304,13 @@ function progressText(): string {
     return ` ${barStr} ${Math.round(p.pct)}% (${p.done}/${p.total}) ${label}`;
   }
   if (state.running) return ` 執行中：${state.lastCmd} …`;
+  // GUI/引擎在本機跑的 pipeline：TUI 顯示同一份進度（控制伺服器輪詢）。
+  if (pipe.running) {
+    const filled = Math.max(0, Math.min(20, Math.round(pipe.progress * 20)));
+    const barStr = "█".repeat(filled) + "░".repeat(20 - filled);
+    const name = pipe.target === "music" ? "音樂同步" : "Podcast 同步";
+    return ` ${barStr} ${Math.round(pipe.progress * 100)}% ${name}（GUI/引擎執行中）`;
+  }
   return "";
 }
 
@@ -308,21 +318,27 @@ function refresh() {
   const list = filtered();
   if (sel >= list.length) sel = Math.max(0, list.length - 1);
   pollNowPlaying();
+  pollPipeline();
   const mmss = (s: number) =>
     `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const npText = np.title
     ? `♪ ${np.title}${np.artist ? " · " + np.artist : ""} ${mmss(np.posSec)}/${mmss(np.durSec)}${np.playing ? "" : " ⏸"}`
     : "";
-  const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}|${npText}`;
+  const ext = !state.running && pipe.running;
+  const sig = `${state.running}|${state.lastExit}|${getExe() ? 1 : 0}|${npText}|${pipe.running}|${ext ? pipe.target : ""}`;
   if (sig !== lastStatusSig) {
     lastStatusSig = sig;
     statusText.content =
-      (state.running ? `● 執行中 ${state.lastCmd} · ` : "") +
+      (state.running
+        ? `● 執行中 ${state.lastCmd} · `
+        : ext
+          ? `● ${pipe.target === "music" ? "音樂同步" : "Podcast 同步"}（GUI/引擎）· `
+          : "") +
       (npText ? npText + " · " : "") +
       `引擎${getExe() ? "正常" : "未找到"} · 上次 ${state.lastExit ?? "-"} `;
   }
   progressBar.content = progressText();
-  (progressBar as any).fg = state.running ? ACCENT : MUTED;
+  (progressBar as any).fg = state.running || pipe.running ? ACCENT : MUTED;
   renderList();
   renderDetail();
   appendLogs();
@@ -456,6 +472,11 @@ renderer.keyInput.on("keypress", (e: any) => {
   if (seq === "q") return quit();
   if (seq === "c" && state.running) {
     cancelRun();
+    return refresh();
+  }
+  if (seq === "c" && pipe.running) {
+    cancelExternal().then(() => refresh());
+    pushLog("[TUI] 已送出取消（GUI/引擎 pipeline）");
     return refresh();
   }
   const hot = COMMANDS.find((c) => c.hotkey === seq);

@@ -39,6 +39,35 @@ class ControlApi {
   final List<String> _pipeLog = [];
   int _pipeLogDropped = 0; // 被環形緩衝丟掉的行數（給增量讀取對齊用）
 
+  // GUI 本機執行的管線鏡像：TUI/CLI 經 pipeline/status 看到與 GUI 相同進度。
+  // key：'music' | 'podcast'。日誌只在該路 busy 時收（避免雜訊）。
+  static final Map<String, bool> _mirrorBusy = {
+    'music': false,
+    'podcast': false,
+  };
+  static final Map<String, double> _mirrorProgress = {'music': 0, 'podcast': 0};
+  static final Map<String, List<String>> _mirrorLog = {
+    'music': <String>[],
+    'podcast': <String>[],
+  };
+  static final Map<String, int> _mirrorDropped = {'music': 0, 'podcast': 0};
+
+  /// GUI 本機管線發布進度／日誌（PipelineViewModel 呼叫；引擎不經此路）。
+  void mirrorPublish(String kind,
+      {bool? busy, double? progress, String? log}) {
+    if (busy != null) _mirrorBusy[kind] = busy;
+    if (progress != null) _mirrorProgress[kind] = progress.clamp(0.0, 1.0);
+    if (log != null && _mirrorBusy[kind] == true) {
+      final buf = _mirrorLog[kind]!;
+      buf.add(log);
+      if (buf.length > 200) {
+        final drop = buf.length - 200;
+        buf.removeRange(0, drop);
+        _mirrorDropped[kind] = _mirrorDropped[kind]! + drop;
+      }
+    }
+  }
+
   /// 確保 Token 存在（MCP/CLI 都從 config.json 讀同一組）。
   static Future<void> ensureToken() async {
     final cfg = ConfigService.instance.config;
@@ -288,6 +317,37 @@ class ControlApi {
         case 'pipeline':
           final sub = segs.length > 2 ? segs[2] : '';
           if (sub == 'status') {
+            // GUI 本機執行中的管線優先回鏡像（前端看到的與 GUI 相同）。
+            final mk = _mirrorBusy['music'] == true
+                ? 'music'
+                : (_mirrorBusy['podcast'] == true ? 'podcast' : null);
+            if (mk != null) {
+              final buf = _mirrorLog[mk]!;
+              final mTotal = _mirrorDropped[mk]! + buf.length;
+              final mFromRaw =
+                  int.tryParse(req.uri.queryParameters['from'] ?? '');
+              List<String> mSlice;
+              if (mFromRaw == null) {
+                mSlice = buf.length > 30
+                    ? buf.sublist(buf.length - 30)
+                    : List.of(buf);
+              } else {
+                final mFrom = mFromRaw.clamp(_mirrorDropped[mk]!, mTotal);
+                mSlice = buf.sublist(mFrom - _mirrorDropped[mk]!);
+              }
+              await _replyJson(req, {
+                'running': true,
+                'target': mk,
+                'progress': _mirrorProgress[mk]!.clamp(0.0, 1.0),
+                'log': mSlice,
+                'logStart': _mirrorDropped[mk]!,
+                'logTotal': mTotal,
+                'logTail': buf.length > 30
+                    ? buf.sublist(buf.length - 30)
+                    : List.of(buf),
+              });
+              return;
+            }
             final fromRaw =
                 int.tryParse(req.uri.queryParameters['from'] ?? '');
             final total = _pipeLogDropped + _pipeLog.length;

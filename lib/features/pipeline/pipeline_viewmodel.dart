@@ -147,6 +147,8 @@ class PipelineViewModel extends ChangeNotifier {
 
   void musicLog(String msg) {
     _musicPending.add(msg);
+    // 鏡像：GUI 本機執行時讓 TUI/CLI 看到同一份日誌（非 busy 時鏡像自動忽略）。
+    ControlApi.instance.mirrorPublish('music', log: msg);
     _scheduleLogFlush();
     // 同時寫檔：UI 只留 1500 行，檔案才是完整證據（含版本號開頭）。
     try { LogManager.instance.info('[music] $msg'); } catch (_) {}
@@ -154,6 +156,7 @@ class PipelineViewModel extends ChangeNotifier {
 
   void podcastLog(String msg) {
     _podcastPending.add(msg);
+    ControlApi.instance.mirrorPublish('podcast', log: msg);
     _scheduleLogFlush();
     try { LogManager.instance.info('[podcast] $msg'); } catch (_) {}
   }
@@ -280,6 +283,7 @@ class PipelineViewModel extends ChangeNotifier {
     musicStep = fromStep;
     _notify();
     musicState = PipelineState();
+    ControlApi.instance.mirrorPublish('music', busy: true);
     musicLog('${t('pipeline.starting')} (v$appVersion)');
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -297,6 +301,8 @@ class PipelineViewModel extends ChangeNotifier {
             if (!_disposed) {
               musicProgress = t > 0 ? c / t : 0.0;
               musicStep = stepIdx;
+              ControlApi.instance
+                  .mirrorPublish('music', progress: musicProgress);
               _notify();
             }
           } catch (_) {}
@@ -310,6 +316,7 @@ class PipelineViewModel extends ChangeNotifier {
     } finally {
       _logFlushTimer?.cancel();
       _flushLogs();
+      ControlApi.instance.mirrorPublish('music', busy: false);
       if (!_disposed) {
         musicRunning = false;
         musicProgress = 0;
@@ -425,6 +432,7 @@ class PipelineViewModel extends ChangeNotifier {
     podcastProgress = 0;
     _notify();
     podcastState = PipelineState();
+    ControlApi.instance.mirrorPublish('podcast', busy: true);
     podcastLog('Podcast Pipeline 啟動中… (v$appVersion)');
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -440,6 +448,8 @@ class PipelineViewModel extends ChangeNotifier {
           try {
             if (!_disposed) {
               podcastProgress = t > 0 ? c / t : 0.0;
+              ControlApi.instance
+                  .mirrorPublish('podcast', progress: podcastProgress);
               _notify();
             }
           } catch (_) {}
@@ -452,6 +462,7 @@ class PipelineViewModel extends ChangeNotifier {
     } finally {
       _logFlushTimer?.cancel();
       _flushLogs();
+      ControlApi.instance.mirrorPublish('podcast', busy: false);
       if (!_disposed) {
         podcastRunning = false;
         podcastProgress = 0;
