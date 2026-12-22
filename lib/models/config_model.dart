@@ -40,6 +40,7 @@ class AppConfig {
   int streamCacheMaxMb;
   String streamQuality; // low / standard / high 對應 yt-dlp format selector
   String downloadQuality; // low / standard / high：下載音質上限（Spotube 同款）
+  int crossfadeSec; // 曲末交叉淡入淡出秒數（0=關；Spotube #3291 同款）
   bool eqEnabled; // 十段等化器（Spotube #3289 同款）
   double eqPreamp; // 前級 dB
   String eqPreset; // low / standard / high — yt-dlp format selector
@@ -91,6 +92,7 @@ class AppConfig {
     this.streamCacheMaxMb = 2048,
     this.streamQuality = 'standard',
     this.downloadQuality = 'high',
+    this.crossfadeSec = 0,
     this.eqEnabled = false,
     this.eqPreamp = 0.0,
     List<double>? eqBands,
@@ -253,6 +255,7 @@ class AppConfig {
         streamCacheMaxMb: json['stream_cache_max_mb'] as int? ?? 2048,
         streamQuality: json['stream_quality'] as String? ?? 'standard',
         downloadQuality: json['download_quality'] as String? ?? 'high',
+        crossfadeSec: json['crossfade_sec'] as int? ?? 0,
         eqEnabled: json['eq_enabled'] as bool? ?? false,
         eqPreamp: (json['eq_preamp'] as num?)?.toDouble() ?? 0.0,
         eqPreset: json['eq_preset'] as String? ?? 'Flat',
@@ -303,6 +306,7 @@ class AppConfig {
         'stream_cache_max_mb': streamCacheMaxMb,
         'stream_quality': streamQuality,
       'download_quality': downloadQuality,
+      'crossfade_sec': crossfadeSec,
       'eq_enabled': eqEnabled,
       'eq_preamp': eqPreamp,
       'eq_bands': eqBands,

@@ -324,102 +324,8 @@ class PlayerController implements JamPlaybackPort {
     if (p is NativePlayer) {
       p.setProperty('gapless-audio', 'weak').catchError((_) {});
     }
-    _playerSubs.add(_player.stream.completed.listen((_) async {
-      if (!_eventCtrl.isClosed) {
-        _eventCtrl.add(PlaybackEvent(PlaybackEventType.completed,
-            title: _title, isPlaying: _isPlaying));
-      }
-      if (_jamGate == JamGateMode.follower) return;
-      if (_jamGate == JamGateMode.host) {
-        // jam 房主播完 → 接房間佇列（relay host_next → 解析 → 成員跟播）。
-        _jamHandlers?.next();
-        return;
-      }
-      if (_loadFailed) {
-        // 開檔失敗 ≠ 播完：不自動跳，否則 50 首的失敗佇列會連環空轉。
-        _loadFailed = false;
-        _isPlaying = false;
-        _notify();
-        _pushSmtc();
-        return;
-      }
-      // 隊列還有下一首 → 直接接（不管 loop 開關；播完停只發生在隊尾）。
-      if (_q.paths.isNotEmpty && _hasMore()) {
-        next();
-        return;
-      }
-      // 隊尾 / 單曲：loop 開 → 循環整單（loop 優先於 autoplay，用戶決議）。
-      // autoplay 只在 loop 關時接電台。
-      if (_loop) {
-        if (_q.paths.isEmpty) {
-          // 單曲直撥（queue 空）→ 重播 = 無限自動播放（舊版在這裡空轉卡死）。
-          _replayCurrent();
-        } else {
-          next(); // 有隊列 → 接下一首（% 取餘 = 播到尾回頭，無限循環）
-        }
-        return;
-      }
-      if (_q.shuffle && _q.paths.isNotEmpty) {
-        next();
-        return;
-      }
-      // 都沒開 → 自動接歌（電台）：播完播相似歌曲；Podcast 單集不接。
-      // （loop 優先：上面 loop 開已 return，到這裡表示 loop 關。）
-      if (_autoplay &&
-          _title.isNotEmpty &&
-          !_currentIsPodcast &&
-          _jamGate == JamGateMode.none) {
-        await _playRadio();
-        return;
-      }
-      _isPlaying = false;
-      _notify();
-      _pushSmtc(); // 播完停住：卡片若不更新會停在 Playing，按了像沒反應
-    }));
-    _playerSubs.add(_player.stream.position.listen((p) {
-      _position = p;
-      if (p > Duration.zero && _statusText.startsWith('播放錯誤')) {
-        _statusText = ''; // 已在動：剛才的 error 是雜訊，清掉
-      }
-      _checkPlaybackRecord(p);
-      // position 每秒更新數十次：節流 notify，否則整頁高頻 rebuild。
-      final now = DateTime.now();
-      if (now.difference(_lastPositionNotify).inMilliseconds < 500) return;
-      _lastPositionNotify = now;
-      _notify();
-    }));
-    _playerSubs.add(_player.stream.duration.listen((d) {
-      _duration = d;
-      _notify();
-    }));
-    // 詳細面板：即時解碼參數（取樣率/聲道/格式）+ 位元率。
-    _playerSubs.add(_player.stream.audioParams.listen((p) {
-      _sampleRate = p.sampleRate;
-      _channelCount = p.channelCount;
-      _audioFormat = p.format;
-    }));
-    _playerSubs.add(_player.stream.audioBitrate.listen((b) {
-      _bitrateRaw = b;
-    }));
-    // mpv 開不起來（404 等）→ 顯示錯誤並停；已在播時的 error 多半是串流
-    // 雜訊，只記 log 不動播放狀態（否則「按鈕狀態怪=播著卻顯示▶」）。
-    _playerSubs.add(_player.stream.error.listen((msg) {
-      if (msg.isEmpty) return;
-      LogManager.instance.info('[player] mpv error: $msg');
-      // 字幕自動載入失敗（相鄰 .srt 缺失/長檔名）＝無害雜訊，絕不可殺播放。
-      final low = msg.toLowerCase();
-      if (low.contains('.srt') || low.contains('external file') ||
-          low.contains('sub') || low.contains('subtitle')) {
-        return;
-      }
-      if (_position > Duration.zero) return; // 有進度 = 正在播 → 雜訊
-      _loadFailed = true; // completed 不可把失敗當播完去自動跳下一首
-      _statusText = '播放錯誤: $msg';
-      _isPlaying = false;
-      _notify();
-      _pushSmtc();
-    }));
-    // Attach SMTC: media buttons → PlayerController.
+    _subscribePlayerEvents();
+  // Attach SMTC: media buttons → PlayerController.
     // 無 Flutter 綁定（CLI/引擎無視窗模式）時 SMTC 的 method channel 不可用：
     // 跳過即可，播放本身不依賴它（實測引擎 init 曾因此 Null check 崩潰）。
     try {
@@ -443,6 +349,251 @@ class PlayerController implements JamPlaybackPort {
     // Jam 埠注入（Phase 3-J1）：JamService 之後只經 JamPlaybackPort 驅動本類別。
     JamService.instance.attachPort(this);
   }
+
+  /// 綁定活動播放器的事件流（init 與 crossfade 換機後都要重跑）。
+  void _subscribePlayerEvents() {
+    _playerSubs.add(_player.stream.completed.listen((_) async {
+      // crossfade 進行中：自然結尾＝交接時刻（淡入中的播放器已是下一首）。
+      if (_xfading) {
+        _finishCrossfade();
+        return;
+      }
+      if (!_eventCtrl.isClosed) {
+        _eventCtrl.add(PlaybackEvent(PlaybackEventType.completed,
+            title: _title, isPlaying: _isPlaying));
+      }
+      if (_jamGate == JamGateMode.follower) return;
+      if (_jamGate == JamGateMode.host) {
+        _jamHandlers?.next();
+        return;
+      }
+      if (_loadFailed) {
+        _loadFailed = false;
+        _isPlaying = false;
+        _notify();
+        _pushSmtc();
+        return;
+      }
+      if (_q.paths.isNotEmpty && _hasMore()) {
+        next();
+        return;
+      }
+      if (_loop) {
+        if (_q.paths.isEmpty) {
+          _replayCurrent();
+        } else {
+          next();
+        }
+        return;
+      }
+      if (_q.shuffle && _q.paths.isNotEmpty) {
+        next();
+        return;
+      }
+      if (_autoplay &&
+          _title.isNotEmpty &&
+          !_currentIsPodcast &&
+          _jamGate == JamGateMode.none) {
+        await _playRadio();
+        return;
+      }
+      _isPlaying = false;
+      _notify();
+      _pushSmtc();
+    }));
+    _playerSubs.add(_player.stream.position.listen((p) {
+      _position = p;
+      if (p > Duration.zero && _statusText.startsWith('播放錯誤')) {
+        _statusText = '';
+      }
+      _maybeStartCrossfade(p);
+      _checkPlaybackRecord(p);
+      final now = DateTime.now();
+      if (now.difference(_lastPositionNotify).inMilliseconds < 500) return;
+      _lastPositionNotify = now;
+      _notify();
+    }));
+    _playerSubs.add(_player.stream.duration.listen((d) {
+      _duration = d;
+      _notify();
+    }));
+    _playerSubs.add(_player.stream.audioParams.listen((p) {
+      _sampleRate = p.sampleRate;
+      _channelCount = p.channelCount;
+      _audioFormat = p.format;
+    }));
+    _playerSubs.add(_player.stream.audioBitrate.listen((b) {
+      _bitrateRaw = b;
+    }));
+    _playerSubs.add(_player.stream.error.listen((msg) {
+      if (msg.isEmpty) return;
+      LogManager.instance.info('[player] mpv error: $msg');
+      final low = msg.toLowerCase();
+      if (low.contains('.srt') || low.contains('external file') ||
+          low.contains('sub') || low.contains('subtitle')) {
+        return;
+      }
+      if (_position > Duration.zero) return;
+      _loadFailed = true;
+      _statusText = '播放錯誤: $msg';
+      _isPlaying = false;
+      _notify();
+      _pushSmtc();
+    }));
+  }
+
+  // ── Crossfade（Spotube #3291 同款）：曲末 N 秒雙播放器交叉淡入淡出 ──
+  // 桌面限定 v1：淡入來源＝預取後的串流快取檔（yt-dlp 轉好的 mp3）或本機檔；
+  // 手機（無 yt-dlp 預取）與 Podcast/Jam 自動跳過，走原本 next()。
+  bool _xfading = false;
+  Timer? _xfadeTimer;
+
+  void _maybeStartCrossfade(Duration p) {
+    if (_xfading) {
+      // 使用者把進度拉回交叉區之外 → 取消淡入，無縫回到主播放器。
+      final fadeSec =
+          ConfigService.instance.config.crossfadeSec;
+      if (fadeSec > 0 &&
+          _duration > Duration.zero &&
+          p < _duration - Duration(seconds: fadeSec) - const Duration(seconds: 1)) {
+        _cancelCrossfade();
+      }
+      return;
+    }
+    if (kIsWeb || Platform.isAndroid || Platform.isIOS) return;
+    final fadeSec = ConfigService.instance.config.crossfadeSec;
+    if (fadeSec <= 0) return;
+    if (_currentIsPodcast || _loadFailed || _jamGate != JamGateMode.none) {
+      return;
+    }
+    if (_duration <= Duration.zero ||
+        p.inMilliseconds * 2 <= _duration.inMilliseconds) {
+      return;
+    }
+    if (p < _duration - Duration(seconds: fadeSec)) return;
+    if (_q.paths.isEmpty || !_hasMore()) return;
+
+    final nextIdx = QueueState.nextIndex(
+        current: _q.index,
+        length: _q.paths.length,
+        shuffle: _q.shuffle,
+        shuffleOrder: _q.shuffle ? _q.shuffleOrder : const []);
+    if (nextIdx < 0 || nextIdx >= _q.paths.length) return;
+    final target = _q.paths[nextIdx];
+    // 可即播來源：本機檔案 或 預取好的串流快取（resolveToFile 產物）。
+    var playable = '';
+    if (File(target).existsSync()) {
+      playable = target;
+    } else {
+      final cached = StreamServer.instance.findCached(target);
+      if (cached != null) playable = cached;
+    }
+    if (playable.isEmpty) return;
+
+    final fp = _core.other;
+    _xfading = true;
+    fp.setVolume(0);
+    fp.open(Media(playable)).then((_) {
+      if (!_xfading) {
+        try { fp.stop(); } catch (_) {}
+        return;
+      }
+      fp.play();
+      var elapsed = 0;
+      final stepMs = 100;
+      _xfadeTimer?.cancel();
+      _xfadeTimer = Timer.periodic(Duration(milliseconds: stepMs), (t) {
+        elapsed += stepMs;
+        final f = (elapsed / (fadeSec * 1000)).clamp(0.0, 1.0);
+        try {
+          fp.setVolume(_volume * 100 * f);
+          _player.setVolume(_volume * 100 * (1 - f));
+        } catch (_) {}
+        if (f >= 1.0) {
+          t.cancel();
+          // 淡入完成但主播放器還沒到結尾（少量誤差）→ 等 completed 交接。
+          try { _player.setVolume(0); } catch (_) {}
+        }
+      });
+    }).catchError((_) {
+      _xfading = false;
+    });
+  }
+
+  /// 交接：活動播放器換成淡入中的那顆，推進佇列狀態（不重複開檔）。
+  void _finishCrossfade() {
+    _xfadeTimer?.cancel();
+    _xfadeTimer = null;
+    final wasFading = _xfading;
+    _xfading = false;
+    if (!wasFading) return;
+    final old = _player;
+    try { old.stop(); } catch (_) {}
+    try { old.setVolume(_volume * 100); } catch (_) {}
+    _core.swapPlayer();
+    // 重綁事件流到新活動播放器。
+    for (final s in _playerSubs) {
+      try { s.cancel(); } catch (_) {}
+    }
+    _playerSubs.clear();
+    _subscribePlayerEvents();
+    // 推進佇列（與 next() 同邏輯，但已由淡入播放器開好檔，不重複 resolve）。
+    if (_q.paths.isEmpty) return;
+    if (_q.shuffle) {
+      if (_q.shuffleOrder.isEmpty) _buildShuffleOrder();
+      final pos = _q.shuffleOrder.indexOf(_q.index);
+      _q.index = QueueState.nextIndex(
+          current: _q.index,
+          length: _q.paths.length,
+          shuffle: true,
+          shuffleOrder: _q.shuffleOrder);
+      if (pos < 0 || pos + 1 >= _q.shuffleOrder.length) {
+        _buildShuffleOrder();
+      }
+    } else {
+      _q.index = QueueState.nextIndex(
+          current: _q.index,
+          length: _q.paths.length,
+          shuffle: false,
+          shuffleOrder: const []);
+    }
+    if (_q.index < 0) return;
+    _title = _q.titles[_q.index];
+    _artist = PlaybackSources.artistFromPath(_q.paths[_q.index]);
+    if (_q.index < _q.items.length) {
+      final item = _q.items[_q.index];
+      _coverPath = item.coverUrl;
+      _album = item.album ?? '';
+    }
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _sourceKind = '本機檔案';
+    _sourceDetail = '';
+    _statusText = '';
+    _recordedSongKey = '';
+    _isPlaying = true;
+    _notify();
+    _pushSmtc();
+    _applyLoudnessFor(currentPlayingPath);
+    _warmLyrics();
+    _prefetchNext();
+  }
+
+  /// 取消淡入（手動切歌/暫停/拉回進度）：停掉淡入播放器、主播放器音量還原。
+  void _cancelCrossfade() {
+    _xfadeTimer?.cancel();
+    _xfadeTimer = null;
+    if (!_xfading) return;
+    _xfading = false;
+    try {
+      _core.other.stop();
+    } catch (_) {}
+    try {
+      _player.setVolume(_volume * 100);
+    } catch (_) {}
+  }
+
+
 
   /// Play a local file.
   Future<void> playFile(String path,
@@ -1004,6 +1155,7 @@ class PlayerController implements JamPlaybackPort {
       _jamHandlers?.next();
       return;
     }
+    _cancelCrossfade(); // 手動切歌＝放棄交叉淡入，主播放器無縫接手
     if (_q.paths.isEmpty) {
       // 空佇列（單曲直撥）→ 重播這首；沒標題才只同步 SMTC。
       if (_title.isNotEmpty) {
@@ -1043,6 +1195,7 @@ class PlayerController implements JamPlaybackPort {
       _jamHandlers?.previous();
       return;
     }
+    _cancelCrossfade();
     if (_q.paths.isEmpty) {
       if (_title.isNotEmpty) _replayCurrent(); // 單曲 → 回到開頭
       return;
@@ -1067,6 +1220,7 @@ class PlayerController implements JamPlaybackPort {
       return;
     }
     if (_isPlaying) {
+      _cancelCrossfade(); // 暫停＝放棄淡入，避免淡入播放器續播不同步
       _player.pause();
       _isPlaying = false;
     } else {

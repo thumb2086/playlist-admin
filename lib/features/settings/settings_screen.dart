@@ -231,6 +231,18 @@ class _SettingsPageState extends State<SettingsPage> {
           _Toggle('播放時預取歌詞', c.enableRetroactiveLyrics, (v) { c.enableRetroactiveLyrics = v; _saveQuiet(); setState(() {}); }),
           _Toggle('串流快取（本機代理快取串流音訊）', c.streamCacheEnabled, (v) { c.streamCacheEnabled = v; _saveQuiet(); setState(() {}); }),
           _Field('串流快取上限 MB', _streamCacheMbCtrl, '2048'),
+          // 交叉淡入淡出（Spotube #3291 同款；桌面 v1，手機自動跳過）。
+          const _DropdownLabel('交叉淡入淡出（曲末重疊播放）'),
+          _Dropdown(
+            value: c.crossfadeSec.toString(),
+            items: const [
+              DropdownMenuItem(value: '0', child: Text('關閉')),
+              DropdownMenuItem(value: '3', child: Text('3 秒')),
+              DropdownMenuItem(value: '5', child: Text('5 秒')),
+              DropdownMenuItem(value: '8', child: Text('8 秒')),
+            ],
+            onChanged: (v) { c.crossfadeSec = int.tryParse(v ?? '0') ?? 0; _saveQuiet(); setState(() {}); },
+          ),
           // 音訊輸出裝置（Spotube 同款，桌面）：mpv 初始化後才有裝置清單。
           if (!kIsWeb &&
               !Platform.isAndroid &&

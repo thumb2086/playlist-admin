@@ -11,6 +11,11 @@ import 'fs_paths.dart';
 /// 流程＝公開桌面 API 慣例：token.get（自動續期，拒收 UpgradeOnly）→
 /// matcher.track.get（時長護欄）→ track.richsync.get → JSON 逐字陣列。
 /// 來源參考：spotiflac-better-lyrics（public desktop-app API 慣例）。
+///
+/// ⚠️ 2026-12-22 實測（curl 全流程）：公開無登入流程已被伺服器端閘門化——
+/// token.get 回 56 個 0 的 placeholder、matcher/richsync 端點 404
+/// endpoint not found。本供應商因此目前恆為靜默失敗（回 null，行級歌詞不受影響）；
+/// 保留程式以備：真桌面 App session token 或其他逐字來源核准後接入。
 class MxWord {
   final int startMs;
   final String text;

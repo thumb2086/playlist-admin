@@ -1,19 +1,35 @@
 import 'package:media_kit/media_kit.dart';
 
-/// media_kit Player 的薄封裝（Spotube AudioPlayerInterface 對應的 Flutter 版）。
-/// 只管原生播放器實例與 mpv 屬性設定，不碰佇列/曲目狀態；
-/// 其餘播放邏輯仍在 PlayerController（Phase 3 漸進拆分中）。
+/// media_kit Player 薄封装（Spotube AudioPlayerInterface 同款 Flutter 抽象）。
+/// 只负责生態級供應與 mpv 屬性設置，重點在 crossfade/播放的狀態
+/// 原始播放邏輯都在 PlayerController（Phase 3 拆解邏輯）。
+/// crossfade（Spotube #3291 同款）：雙播放器交替，swapPlayer 後 player 回新位。
 class PlayerCore {
-  final Player player = Player();
+  final Player _a = Player();
+  final Player _b = Player();
+  bool _useA = true;
   bool _volumeMaxRaised = false;
 
-  /// mpv 預設 volume 上限 100：響度 boost 需要 >100%，把上限拉高（失敗不影響播放）。
+  /// 目前的活動播放器（crossfade 完成後 swapPlayer 會換人）。
+  Player get player => _useA ? _a : _b;
+
+  /// 另一顆（crossfade 淡入用）。
+  Player get other => _useA ? _b : _a;
+
+  /// crossfade 完成後交換：player 變成淡入中的新播放器。
+  void swapPlayer() {
+    _useA = !_useA;
+  }
+
+  /// mpv 預設 volume 上限 100：三倍 boost 需要 >100%，加高上限（不影響音質）。
   Future<void> raiseVolumeMax() async {
     if (_volumeMaxRaised) return;
     _volumeMaxRaised = true;
-    try {
-      await (player.platform as dynamic).setProperty('volume-max', '1000');
-    } catch (_) {}
+    for (final p in [_a, _b]) {
+      try {
+        await (p.platform as dynamic).setProperty('volume-max', '1000');
+      } catch (_) {}
+    }
   }
 
   Future<void> setVolumePercent(double percent) => player.setVolume(percent);
