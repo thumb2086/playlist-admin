@@ -257,9 +257,9 @@ jobs:
 
       - name: Require release-notes block in tagged commit (blocks if missing)
         run: |
-          git log -1 --pretty=format:%B ${{ github.sha }} > commit_msg.txt
+          git log -1 --pretty=format:%B ${{ github.sha }} | Out-File -Encoding utf8 commit_msg.txt
           python tools/gen_release_notes.py --message-file commit_msg.txt --out release_notes.md
-        shell: bash
+        shell: pwsh
 
       - name: Download artifacts
         uses: actions/download-artifact@v4

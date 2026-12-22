@@ -34,26 +34,22 @@ PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
 
 def git(repo, *args):
     # Windows 主控台是 cp950，commit 訊息是 UTF-8，必須吃 bytes 再以 UTF-8 解碼
-    # 強制 git 使用 UTF-8 輸出
+    # 使用 git 的配置強制 UTF-8 輸出
     env = os.environ.copy()
-    if sys.platform == "win32":
-        # Windows: use cmd to set code page to UTF-8 before running git
-        cmd = ["cmd", "/c", "chcp", "65001", ">", "nul", "&&", "git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args]
-        r = subprocess.run(
-            cmd,
-            capture_output=True, timeout=60, env=env, shell=True,
-        )
-    else:
-        env["LC_ALL"] = "C.UTF-8"
-        env["LANG"] = "C.UTF-8"
-        env["GIT_CONFIG_GLOBAL"] = "/dev/null"
-        r = subprocess.run(
-            ["git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args],
-            capture_output=True, timeout=60, env=env,
-        )
+    env["LC_ALL"] = "C.UTF-8"
+    env["LANG"] = "C.UTF-8"
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    
+    # 強制 git 使用 UTF-8
+    cmd = ["git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", "-c", "i18n.commitEncoding=UTF-8", *args]
+    r = subprocess.run(
+        cmd,
+        capture_output=True, timeout=60, env=env,
+    )
     if r.returncode != 0:
         print(f"DEBUG git failed: returncode={r.returncode}, stderr={r.stderr}", file=sys.stderr)
         return ""
+    # Decode as UTF-8 explicitly
     decoded = (r.stdout or b"").decode("utf-8", errors="replace")
     print(f"DEBUG git stdout: {repr(decoded[:500])}", file=sys.stderr)
     return decoded
@@ -64,10 +60,13 @@ def strip_bullet(s):
 
 
 def extract_items(message):
+    print(f"DEBUG extract_items: message length={len(message)}", file=sys.stderr)
+    print(f"DEBUG extract_items: message={repr(message[:500])}", file=sys.stderr)
     lines = message.splitlines()
     for i, raw in enumerate(lines):
         stripped = raw.strip()
         m = BLOCK_RE.match(stripped)
+        print(f"DEBUG line {i}: stripped={repr(stripped)}, match={m is not None}", file=sys.stderr)
         if not m:
             continue
         items = []
@@ -98,8 +97,20 @@ def main():
     args = ap.parse_args()
 
     if args.message_file:
-        with open(args.message_file, "r", encoding="utf-8") as f:
-            message = f.read()
+        # Try multiple encodings to handle BOM and different encodings
+        for enc in ("utf-8-sig", "utf-8", "utf-16", "cp950"):
+            try:
+                with open(args.message_file, "r", encoding=enc) as f:
+                    message = f.read()
+                print(f"DEBUG: read message_file with encoding={enc}", file=sys.stderr)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            # Fallback: read as bytes and decode with replace
+            with open(args.message_file, "rb") as f:
+                message = f.read().decode("utf-8", errors="replace")
+            print("DEBUG: read message_file with fallback utf-8 replace", file=sys.stderr)
     else:
         message = git(args.repo, "log", "-1", "--pretty=format:%B", args.tag)
 
