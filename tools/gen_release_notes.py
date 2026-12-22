@@ -26,7 +26,9 @@ import re
 import subprocess
 import sys
 
-BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[\uff1a:]", re.MULTILINE)
+# Use explicit Unicode character for full-width colon to avoid source encoding issues
+_FULLWIDTH_COLON = "\uFF1A"
+BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[:{}]".format(_FULLWIDTH_COLON), re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
