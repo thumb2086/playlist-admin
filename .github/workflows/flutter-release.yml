@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       # rag/ 是唯一真相來源：release 打包的是 assets/tools/rag/，
       # 每次 build 前強制同步，歷史分叉不再發生。
@@ -139,6 +140,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       # rag/ 是唯一真相來源：release 打包的是 assets/tools/rag/，
       # 每次 build 前強制同步，歷史分叉不再發生。
@@ -236,6 +238,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Get version & channel
         run: |
