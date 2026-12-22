@@ -34,9 +34,14 @@ PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
 
 def git(repo, *args):
     # Windows 主控台是 cp950，commit 訊息是 UTF-8，必須吃 bytes 再以 UTF-8 解碼
+    # 強制 git 使用 UTF-8 輸出
+    env = os.environ.copy()
+    env["LC_ALL"] = "C.UTF-8"
+    env["LANG"] = "C.UTF-8"
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
     r = subprocess.run(
-        ["git", "-C", repo, *args],
-        capture_output=True, timeout=60,
+        ["git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args],
+        capture_output=True, timeout=60, env=env,
     )
     if r.returncode != 0:
         return ""
@@ -86,6 +91,10 @@ def main():
             message = f.read()
     else:
         message = git(args.repo, "log", "-1", "--pretty=format:%B", args.tag)
+
+    # Strip BOM if present
+    if message.startswith("\ufeff"):
+        message = message[1:]
 
     items = extract_items(message)
     if not items:
