@@ -252,7 +252,7 @@ jobs:
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Require release-notes block in tagged commit (blocks if missing)
-        run: python tools/gen_release_notes.py --tag "${{ github.ref_name }}" --out release_notes.md
+        run: python tools/gen_release_notes.py --tag "${{ github.sha }}" --out release_notes.md
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
