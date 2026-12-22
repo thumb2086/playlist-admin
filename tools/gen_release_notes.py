@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 
-BLOCK_RE = re.compile(r"^(更新說明|Release-Notes)\\s*[:：]?\\s*(.*)$", re.MULTILINE)
+BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[\uff1a:]", re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
@@ -65,14 +65,16 @@ def extract_items(message):
     lines = message.splitlines()
     for i, raw in enumerate(lines):
         stripped = raw.strip()
-        m = BLOCK_RE.match(stripped)
+        m = BLOCK_RE.search(stripped)
         print(f"DEBUG line {i}: stripped={repr(stripped)}, match={m is not None}", file=sys.stderr)
         if not m:
             continue
         items = []
-        first = m.group(2).strip()
-        if first:
-            items.append(strip_bullet(first))
+        # The matched line contains the header, extract the rest after the colon
+        header_end = m.end()
+        rest = stripped[header_end:].strip()
+        if rest:
+            items.append(strip_bullet(rest))
         for raw2 in lines[i + 1:]:
             s = raw2.strip()
             if not s:
