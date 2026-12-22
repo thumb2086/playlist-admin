@@ -54,3 +54,6 @@ tools/opentunnel-sidecar/node_modules/
 # npm（MCP server 相依本機安裝產物，不進版控）
 node_modules/
 
+
+# 舊安裝包不入版控（曾把 2.15.x 舊檔附上每個 Release）
+installer/*.exe

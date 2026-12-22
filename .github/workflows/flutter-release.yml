@@ -215,7 +215,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playlist-admin-Setup-${{ env.CHANNEL }}
-          path: installer\playlist-admin-Setup-*.exe
+          path: installer\playlist-admin-Setup-${{ env.APP_VERSION }}.exe
 
   # =====================================================================
   # 建立 Release（等 Windows + Android 雙邊完成才建立，資產一次齊全；
