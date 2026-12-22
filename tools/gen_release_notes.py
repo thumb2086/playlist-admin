@@ -36,16 +36,27 @@ def git(repo, *args):
     # Windows 主控台是 cp950，commit 訊息是 UTF-8，必須吃 bytes 再以 UTF-8 解碼
     # 強制 git 使用 UTF-8 輸出
     env = os.environ.copy()
-    env["LC_ALL"] = "C.UTF-8"
-    env["LANG"] = "C.UTF-8"
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
-    r = subprocess.run(
-        ["git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args],
-        capture_output=True, timeout=60, env=env,
-    )
+    if sys.platform == "win32":
+        # Windows: use cmd to set code page to UTF-8 before running git
+        cmd = ["cmd", "/c", "chcp", "65001", ">", "nul", "&&", "git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args]
+        r = subprocess.run(
+            cmd,
+            capture_output=True, timeout=60, env=env, shell=True,
+        )
+    else:
+        env["LC_ALL"] = "C.UTF-8"
+        env["LANG"] = "C.UTF-8"
+        env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        r = subprocess.run(
+            ["git", "-C", repo, "-c", "i18n.logOutputEncoding=UTF-8", *args],
+            capture_output=True, timeout=60, env=env,
+        )
     if r.returncode != 0:
+        print(f"DEBUG git failed: returncode={r.returncode}, stderr={r.stderr}", file=sys.stderr)
         return ""
-    return (r.stdout or b"").decode("utf-8", errors="replace")
+    decoded = (r.stdout or b"").decode("utf-8", errors="replace")
+    print(f"DEBUG git stdout: {repr(decoded[:500])}", file=sys.stderr)
+    return decoded
 
 
 def strip_bullet(s):
