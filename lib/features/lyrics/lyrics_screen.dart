@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../widgets/dark_theme.dart';
 import 'lyrics_viewmodel.dart';
@@ -39,6 +41,12 @@ class _LyricsPageState extends State<LyricsPage> {
     _vm.onLineChanged = _scrollToCurrent;
     _vm.addListener(_onVmChanged);
     _vm.fetch();
+    // 逐字卡拉 OK 的畫面節拍：有逐字資料時每 150ms 重繪當前行（唱字推進）。
+    _wordTick = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      if (mounted && _vm.wordLines != null && _vm.showSynced) {
+        setState(() {});
+      }
+    });
   }
 
   void _onVmChanged() {
@@ -51,9 +59,13 @@ class _LyricsPageState extends State<LyricsPage> {
     });
   }
 
+  /// 逐字卡拉 OK 的畫面節拍：有逐字資料時每 150ms 重繪當前行（唱字推進）。
+  Timer? _wordTick;
+
   @override
   void dispose() {
     _vm.removeListener(_onVmChanged);
+    _wordTick?.cancel();
     _vm.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -219,6 +231,7 @@ class _LyricsPageState extends State<LyricsPage> {
                       ? 0.5
                       : 0.32;
           final isCurrent = i == _vm.currentLine;
+          final wl = isCurrent ? _vm.wordLineAt() : null;
           return InkWell(
             key: _lineKeys[i],
             onTap: () => _vm.seekLine(line),
@@ -230,7 +243,27 @@ class _LyricsPageState extends State<LyricsPage> {
                 scale: isCurrent ? 1.0 : 0.9,
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOut,
-                child: AnimatedDefaultTextStyle(
+                child: (wl != null)
+                    // 逐字卡拉 OK（Spotube 新版 word-sync 同款）：唱過的字亮色。
+                    ? Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        children: [
+                          for (final w in wl.words)
+                            Text(w.text,
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: w.startMs <= _vm.positionMs
+                                      ? AppColors.accent
+                                      : AppColors.text
+                                          .withValues(alpha: alpha * 0.5),
+                                  height: 1.35,
+                                )),
+                        ],
+                      )
+                    : AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 300),
                   curve: Curves.easeOut,
                   style: TextStyle(

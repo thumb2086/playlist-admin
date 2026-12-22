@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../services/config_service.dart';
 import '../../services/lyrics_service.dart';
+import '../../services/musixmatch_word_lyrics.dart';
 import '../../services/player_controller.dart';
 
 /// 同步歌詞頁的狀態與邏輯（Spotube LyricsViewModel 對應，Phase 4 試點）。
@@ -32,6 +33,10 @@ class LyricsViewModel extends ChangeNotifier {
   int currentLine = 0;
   bool loading = true;
   bool showSynced = true;
+  // 逐字歌詞（Musixmatch richsync，Spotube 新版 word-sync 同款）：有資料時
+  // 當前行改逐字卡拉 OK；抓取為背景補充，不影響行級歌詞先出場。
+  List<MxLine>? wordLines;
+  bool _wordFetched = false;
 
   String _artist;
   String _track;
@@ -85,11 +90,59 @@ class LyricsViewModel extends ChangeNotifier {
       }
       notifyListeners();
       _updateLine();
+      unawaited(_fetchWords());
     } catch (_) {
       // 失敗/逾時不可永遠轉圈。
       loading = false;
       notifyListeners();
     }
+  }
+
+  /// 背景補抓逐字歌詞（Musixmatch richsync）；失敗靜默，行級歌詞不受影響。
+  Future<void> _fetchWords() async {
+    if (_wordFetched) return;
+    _wordFetched = true;
+    final dur = _durationSec ?? _player.duration.inSeconds;
+    try {
+      final lines = await MusixmatchWordLyrics.instance
+          .fetch(title: _track, artist: _artist, durationSec: dur)
+          .timeout(const Duration(seconds: 20));
+      if (lines != null && lines.isNotEmpty) {
+        wordLines = lines;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// 目前播放位置（含偏移），ms——逐字卡拉 OK 用。
+  int get positionMs {
+    var pos = _player.position +
+        Duration(milliseconds: (_offsetSec * 1000).round());
+    if (pos.isNegative) pos = Duration.zero;
+    return pos.inMilliseconds;
+  }
+
+  /// 目前位置的逐字行（有逐字資料時回傳，UI 做逐字卡拉 OK）。
+  MxLine? wordLineAt() {
+    if (wordLines == null || syncedLines.isEmpty) return null;
+    if (currentLine < 0 || currentLine >= syncedLines.length) return null;
+    final posMs = positionMs;
+    for (final l in wordLines!) {
+      if (posMs >= l.startMs - 300 && posMs < l.endMs + 300) return l;
+    }
+    // 位置對不上逐字行（LRC 與 richsync 時間軸漂移）→ 取最接近且 ≤2 秒者。
+    final lineStart = syncedLines[currentLine].time.inMilliseconds;
+    MxLine? best;
+    var bestDist = 1 << 30;
+    for (final l in wordLines!) {
+      final d = (lineStart - l.startMs).abs();
+      if (d < bestDist) {
+        bestDist = d;
+        best = l;
+      }
+    }
+    if (best != null && bestDist <= 2000) return best;
+    return null;
   }
 
   void _onTrackChanged() {
@@ -105,6 +158,8 @@ class LyricsViewModel extends ChangeNotifier {
     _offsetSec =
         ConfigService.instance.config.lyricsOffsets[_offsetKey] ?? 0;
     currentLine = 0;
+    wordLines = null;
+    _wordFetched = false;
     fetch();
   }
 

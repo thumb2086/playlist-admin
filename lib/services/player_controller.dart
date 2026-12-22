@@ -318,6 +318,12 @@ class PlayerController implements JamPlaybackPort {
     _player.setVolume(_volume * 100);
     unawaited(_core.raiseVolumeMax());
     unawaited(LufsService.instance.preloadAnalysis());
+    // 無縫換曲（Spotube Rust 引擎波次的使用者可感知收益）：mpv gapless-audio=weak
+    // 讓連續播放不吃掉結尾、曲目之間無縫隙。
+    final p = _player.platform;
+    if (p is NativePlayer) {
+      p.setProperty('gapless-audio', 'weak').catchError((_) {});
+    }
     _playerSubs.add(_player.stream.completed.listen((_) async {
       if (!_eventCtrl.isClosed) {
         _eventCtrl.add(PlaybackEvent(PlaybackEventType.completed,
