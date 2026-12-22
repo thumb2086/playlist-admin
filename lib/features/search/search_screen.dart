@@ -10,6 +10,7 @@ import '../../services/player_controller.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/sync_client.dart';
 import '../../services/track_download_service.dart';
+import '../downloads/track_downloads_screen.dart';
 import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/spotify_login_dialog.dart';
@@ -229,12 +230,16 @@ class _SearchPageState extends State<SearchPage> {
           if (active.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                active.length == 1
-                    ? '⬇ 下載中：${active.first.title}（${(active.first.progress * 100).round()}%）'
-                    : '⬇ 下載中：${active.length} 首',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.accent),
+              child: InkWell(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const TrackDownloadsScreen())),
+                child: Text(
+                  active.length == 1
+                      ? '⬇ 下載中：${active.first.title}（${(active.first.progress * 100).round()}%）· 查看'
+                      : '⬇ 下載中：${active.length} 首 · 查看',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.accent),
+                ),
               ),
             ),
           if (_vm.onlineResults.isEmpty)

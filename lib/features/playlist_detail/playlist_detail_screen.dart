@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/playlist_item.dart';
 import '../../services/player_controller.dart';
 import '../../services/track_download_service.dart';
+import '../downloads/track_downloads_screen.dart';
 import '../../widgets/dark_theme.dart';
 import '../../services/sync_client.dart';
 import 'playlist_detail_viewmodel.dart';
@@ -209,7 +210,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
                     )
-                  else if (!widget.isPodcast)
+                  else
                     OutlinedButton.icon(
                       onPressed: _downloadAllMobile,
                       icon: const Icon(Icons.download_rounded, size: 16),
@@ -347,6 +348,26 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                               constraints: const BoxConstraints(minWidth: 32),
                             ),
             )
+          else if (_isMobile)
+            // 手機 Podcast 列：可逐集下載（PodcastService 純 Dart HTTP，手機可用）。
+            SizedBox(
+              width: 32,
+              child: _vm.isLocal(index)
+                  ? Icon(Icons.check_circle_rounded,
+                      size: 18, color: AppColors.accent)
+                  : _vm.isDownloading(index)
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : IconButton(
+                          icon: Icon(Icons.download_rounded,
+                              size: 18, color: AppColors.textMuted),
+                          onPressed: () => _vm.downloadTrack(index),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32),
+                        ),
+            )
           else
             IconButton(
               icon: Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.textMuted),
@@ -359,17 +380,27 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     );
   }
 
-  /// 手機下載整份歌單（離線）：排入純 Dart 下載服務，已在庫的自動跳過。
+  /// 手機下載整份歌單（離線）：歌曲排入純 Dart 下載服務（已在庫自動跳過）；
+  /// Podcast 集數走 VM 的 downloadTrack（PodcastService 純 Dart HTTP，手機可用）。
   void _downloadAllMobile() {
     final dl = TrackDownloadService.instance;
     var n = 0;
-    for (final it in _vm.items) {
-      dl.enqueue(it.name, it.artist);
+    for (var i = 0; i < _vm.items.length; i++) {
+      final it = _vm.items[i];
+      if (widget.isPodcast) {
+        _vm.downloadTrack(i);
+      } else {
+        dl.enqueue(it.name, it.artist);
+      }
       n++;
     }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('排入下載：$n 首（已在庫的自動跳過）'),
-        duration: const Duration(seconds: 2)));
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(
+            label: '查看',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const TrackDownloadsScreen())))));
   }
 
   void _playAll(BuildContext context, int startIndex) {

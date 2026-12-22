@@ -7,6 +7,7 @@ import '../app.dart';
 import '../features/lyrics/lyrics_screen.dart';
 import '../services/player_controller.dart';
 import '../services/track_download_service.dart';
+import '../features/downloads/track_downloads_screen.dart';
 import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
 import 'dark_theme.dart';
@@ -567,7 +568,11 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('排入下載：$title'),
-        duration: const Duration(seconds: 2)));
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(
+            label: '查看',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const TrackDownloadsScreen())))));
   }
 
   Widget _topBar() {
