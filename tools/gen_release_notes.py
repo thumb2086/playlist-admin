@@ -28,7 +28,8 @@ import sys
 
 # Use explicit Unicode character for full-width colon to avoid source encoding issues
 _FULLWIDTH_COLON = "\uFF1A"
-BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[:{}]".format(_FULLWIDTH_COLON), re.MULTILINE)
+# Properly escape the full-width colon for regex character class
+BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[" + re.escape(_FULLWIDTH_COLON) + r":]", re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
