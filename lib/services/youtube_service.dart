@@ -152,6 +152,51 @@ class YoutubeService {
   /// bot 擋死（mpv 404 "Failed to open"）。改走 yt-dlp + yt_cookies：
   /// ① ytsearch1: 拿 id/title/channel/duration ② -g 取 bestaudio 直鏈。
   /// 兩段皆實測可過（純 yt-dlp + cookies 找得到歌）。
+  /// 手機線上搜尋（youtube_explode，零 yt-dlp）：多查詢變體 + 同一套評分
+  /// （scoreSearchEntry），回最高分且 ≥60 的結果；失敗記 miss、成功寫
+  /// matched 快取（與桌面 yt-dlp 搜尋同語意，下載同一首跳過重搜）。
+  /// 找不到回 null（呼叫端顯示誠實失敗，不下錯歌）。
+  Future<YoutubeSearchResult?> searchBest(String query,
+      {int limit = 6}) async {
+    if (_closed) return null;
+    await _ensureConverter();
+    // matched 快取命中：同查詢免搜尋（Spotube matched_tracks 同款）。
+    final matched = await _loadMatched();
+    final hid = matched[_matchedKey(query)]?['id']?.toString();
+    if (hid != null && hid.isNotEmpty) {
+      final htitle = matched[_matchedKey(query)]?['title']?.toString() ?? query;
+      return YoutubeSearchResult(
+        videoId: hid,
+        title: htitle,
+        author: '',
+        duration: Duration.zero,
+        thumbnailUrl: 'https://i.ytimg.com/vi/$hid/hqdefault.jpg',
+      );
+    }
+    final aliases = await aliasesSnapshot();
+    for (final q in buildQueries(query, aliases)) {
+      final results = await search(q, limit: limit);
+      YoutubeSearchResult? best;
+      var bestScore = -1;
+      for (final r in results) {
+        final sc = scoreSearchEntry(q, {'title': r.title, 'channel': r.author});
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = r;
+        }
+      }
+      if (best != null && bestScore >= 60) {
+        matched[_matchedKey(query)] = {'id': best.videoId, 'title': best.title};
+        _matchedDirty = true;
+        unawaited(_saveMatched());
+        unawaited(clearMiss(query));
+        return best;
+      }
+    }
+    unawaited(recordMiss(query));
+    return null;
+  }
+
   Future<YoutubeStreamResult?> resolveStream(String query) async {
     for (int attempt = 0; attempt < 2; attempt++) {
       try {

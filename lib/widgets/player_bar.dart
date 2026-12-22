@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../features/lyrics/lyrics_screen.dart';
 import '../services/player_controller.dart';
+import '../services/track_download_service.dart';
 import '../services/favorites_service.dart';
 import '../services/sync_client.dart';
 import 'dark_theme.dart';
@@ -558,6 +559,17 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
     );
   }
 
+  /// 把目前播放的歌排入下載佇列（Spotube 同款離線鍵；兩平台通用）。
+  Future<void> _downloadCurrent() async {
+    final title = _ctrl.title.trim();
+    if (title.isEmpty) return;
+    TrackDownloadService.instance.enqueue(title, _ctrl.artist.trim());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('排入下載：$title'),
+        duration: const Duration(seconds: 2)));
+  }
+
   Widget _topBar() {
     return Row(children: [
       IconButton(
@@ -573,6 +585,11 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
         icon: const Icon(Icons.lyrics_rounded),
         tooltip: '歌詞',
         onPressed: _openLyrics,
+      ),
+      IconButton(
+        icon: const Icon(Icons.download_rounded),
+        tooltip: '下載此曲（離線）',
+        onPressed: _downloadCurrent,
       ),
       IconButton(
         icon: const Icon(Icons.queue_music_rounded),

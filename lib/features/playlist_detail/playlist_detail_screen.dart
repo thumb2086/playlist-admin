@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/playlist_item.dart';
 import '../../services/player_controller.dart';
+import '../../services/track_download_service.dart';
 import '../../widgets/dark_theme.dart';
 import '../../services/sync_client.dart';
 import 'playlist_detail_viewmodel.dart';
@@ -195,11 +196,24 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   ],
                   const SizedBox(width: 8),
                   // 手機無下載：歌從電腦同步來。這顆（含整單）只在桌面顯示。
+                  // 下載整份：桌面走 yt-dlp 管線；手機走純 Dart 下載服務
+                  // （TrackDownloadService，已在庫的歌自動跳過）。
                   if (!_isMobile)
                     OutlinedButton.icon(
                       onPressed: _vm.downloadAll,
                       icon: Icon(_vm.downloadingAll ? Icons.stop_rounded : Icons.download_rounded, size: 16),
                       label: Text(_vm.downloadingAll ? '取消下載' : (localCount > 0 ? '下載 ($localCount/$totalCount)' : '下載全部')),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.text,
+                        side: BorderSide(color: AppColors.border),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                    )
+                  else if (!widget.isPodcast)
+                    OutlinedButton.icon(
+                      onPressed: _downloadAllMobile,
+                      icon: const Icon(Icons.download_rounded, size: 16),
+                      label: Text(localCount > 0 ? '下載離線 ($localCount/$totalCount)' : '下載離線'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.text,
                         side: BorderSide(color: AppColors.border),
@@ -343,6 +357,19 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         ]),
       ),
     );
+  }
+
+  /// 手機下載整份歌單（離線）：排入純 Dart 下載服務，已在庫的自動跳過。
+  void _downloadAllMobile() {
+    final dl = TrackDownloadService.instance;
+    var n = 0;
+    for (final it in _vm.items) {
+      dl.enqueue(it.name, it.artist);
+      n++;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('排入下載：$n 首（已在庫的自動跳過）'),
+        duration: const Duration(seconds: 2)));
   }
 
   void _playAll(BuildContext context, int startIndex) {

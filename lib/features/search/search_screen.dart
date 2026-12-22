@@ -9,6 +9,7 @@ import '../../app.dart';
 import '../../services/player_controller.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/sync_client.dart';
+import '../../services/track_download_service.dart';
 import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/spotify_login_dialog.dart';
@@ -189,6 +190,7 @@ class _SearchPageState extends State<SearchPage> {
                           style: const TextStyle(fontSize: 11)),
                   onTap: () => PlayerController.instance.playFile(e.value),
                 ),
+              _buildOnlineSection(sectionStyle),
             ],
             const SizedBox(height: 24),
           ]),
@@ -202,6 +204,88 @@ class _SearchPageState extends State<SearchPage> {
     if (parts.length < 3) return null;
     final folder = parts[parts.length - 2];
     return folder == 'music' ? null : folder;
+  }
+
+  /// 手機線上搜尋（YouTube）：Spotube 式——點列播放，⬇ 下載入離線庫。
+  Widget _buildOnlineSection(TextStyle sectionStyle) {
+    return ListenableBuilder(
+      listenable: TrackDownloadService.instance,
+      builder: (context, _) {
+        final dl = TrackDownloadService.instance;
+        final active = dl.tasks.where(
+            (t) => t.state == TrackDlState.running || t.state == TrackDlState.waiting);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 16),
+          Row(children: [
+            Text('YouTube 線上', style: sectionStyle),
+            const Spacer(),
+            if (_vm.onlineSearching)
+              const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+          ]),
+          const SizedBox(height: 8),
+          if (active.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                active.length == 1
+                    ? '⬇ 下載中：${active.first.title}（${(active.first.progress * 100).round()}%）'
+                    : '⬇ 下載中：${active.length} 首',
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.accent),
+              ),
+            ),
+          if (_vm.onlineResults.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text('沒有線上結果', style: TextStyle(
+                  fontSize: 12, color: AppColors.textMuted)),
+            ),
+          for (final r in _vm.onlineResults)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: r.thumbnailUrl.isNotEmpty
+                    ? Image.network(r.thumbnailUrl,
+                        width: 44, height: 44, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                            width: 44,
+                            height: 44,
+                            color: AppColors.surfaceLight))
+                    : Container(width: 44, height: 44,
+                        color: AppColors.surfaceLight),
+              ),
+              title: Text(r.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13)),
+              subtitle: Text(r.author,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11, color: AppColors.textMuted)),
+              trailing: IconButton(
+                icon: const Icon(Icons.download_rounded, size: 20),
+                tooltip: '下載（離線）',
+                onPressed: () {
+                  TrackDownloadService.instance.enqueue(r.title, r.author);
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text('排入下載：${r.title}'),
+                      duration: const Duration(seconds: 2)));
+                },
+              ),
+              onTap: () => PlayerController.instance.play(
+                  '${r.author} - ${r.title}'.trim(),
+                  title: r.title,
+                  artist: r.author,
+                  coverUrl: r.thumbnailUrl),
+            ),
+        ]);
+      },
+    );
   }
 
 

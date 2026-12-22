@@ -6,6 +6,7 @@ import '../../services/config_service.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/spotify_gql_client.dart';
 import '../../services/spotify_session.dart';
+import '../../services/youtube_service.dart';
 
 /// 搜尋頁狀態（Phase 4）：桌面 GQL 搜尋（350ms debounce + 世代守衛）與
 /// 手機本機搜尋（共用同一 VM，isMobile 建構時注入定值）雙模。
@@ -34,6 +35,9 @@ class SearchViewModel extends ChangeNotifier {
   Map<String, String> localIndex = {};
   // 手機本機搜尋用：歌單名清單（登入與否都可用，不打 Spotify）。
   List<String> localPlaylists = [];
+  // 手機線上搜尋（YouTube）：本機結果之外的 Spotube 式下載入口。
+  List<YoutubeSearchResult> onlineResults = [];
+  bool onlineSearching = false;
   bool _disposed = false;
 
   bool get isMobile => _isMobile;
@@ -60,11 +64,11 @@ class SearchViewModel extends ChangeNotifier {
   void clearResults() {
     tracks = [];
     error = '';
+    onlineResults = [];
     _notify();
   }
 
   void onQueryChanged(String raw) {
-    if (_isMobile) return; // 手機本機搜尋是同步過濾，不用防抖打網路。
     _debounce?.cancel();
     final q = raw.trim();
     if (q.isEmpty) {
@@ -73,10 +77,33 @@ class SearchViewModel extends ChangeNotifier {
       artists = [];
       podcastShows = [];
       podcastEpisodes = [];
+      onlineResults = [];
       _notify();
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 350), () => search(q));
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      search(q);
+      if (_isMobile) searchOnline(q); // 手機：本機過濾 + YouTube 線上搜尋
+    });
+  }
+
+  /// 手機線上搜尋：youtube_explode（零 yt-dlp），世代守衛防慢回應覆蓋。
+  Future<void> searchOnline(String query) async {
+    final gen = ++_searchGen;
+    onlineSearching = true;
+    _notify();
+    try {
+      final r = await YoutubeService.instance.search(query, limit: 12);
+      if (_disposed || gen != _searchGen) return;
+      onlineResults = r;
+      onlineSearching = false;
+      _notify();
+    } catch (_) {
+      if (!_disposed && gen == _searchGen) {
+        onlineSearching = false;
+        _notify();
+      }
+    }
   }
 
   Future<void> search(String query) async {
