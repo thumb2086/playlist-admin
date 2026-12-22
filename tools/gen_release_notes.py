@@ -26,10 +26,10 @@ import re
 import subprocess
 import sys
 
-# Use explicit Unicode escapes to avoid source file encoding issues
-# 更新說明 = \u66f4\u65b0\u8aaa\u660e
-# ：(full-width colon) = \uFF1A
-BLOCK_RE = re.compile(r"(\u66f4\u65b0\u8aaa\u660e|Release-Notes)[\uFF1A:]", re.MULTILINE)
+# Use explicit Unicode characters in regex pattern (source file is UTF-8)
+# 更新說明 = 更新說明
+# ： = full-width colon (U+FF1A)
+BLOCK_RE = re.compile(r"(更新說明|Release-Notes)[：:]", re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
