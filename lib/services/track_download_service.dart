@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audiotags/audiotags.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -212,6 +213,11 @@ class TrackDownloadService extends ChangeNotifier {
         return;
       }
       await staged.rename(target.path);
+      // 嵌標籤（Rust lofty，audiotags 封裝；全平台）：title/artist＋封面縮圖。
+      // 只對 m4a 生效（lofty 不支援 webm 容器）；失敗不影響下載完成判定。
+      if (d.ext == 'm4a') {
+        await _embedTags(target.path, task.title, task.artist);
+      }
       await _saveCover(pick.videoId, safe);
       task.progress = 1;
     } catch (e) {
@@ -345,6 +351,38 @@ class TrackDownloadService extends ChangeNotifier {
 
   /// 封面：YouTube 縮圖寫入 track_covers（與同步封面同路徑慣例，
   /// UI 的 CachedCover 立即有圖）。
+  /// 嵌標籤＋封面進音檔（Spotube 本地下載同款體驗：檔案自帶正確 metadata）。
+  /// audiotags 內含 Rust lofty（flutter_rust_bridge 預編譯，零本機工具鏈）。
+  Future<void> _embedTags(String path, String title, String artist) async {
+    try {
+      List<Picture>? pic;
+      try {
+        final covers = Directory(joinPath(
+            ConfigService.instance.config.cachePath, 'track_covers'));
+        final cf = File(joinPath(
+            covers.path, '${safeName(title).toLowerCase()}.img'));
+        if (await cf.exists()) {
+          pic = [
+            Picture(
+              bytes: await cf.readAsBytes(),
+              mimeType: MimeType.jpeg,
+              pictureType: PictureType.coverFront,
+            ),
+          ];
+        }
+      } catch (_) {}
+      await AudioTags.write(
+          path,
+          Tag(
+            title: title,
+            trackArtist: artist,
+            pictures: pic ?? <Picture>[],
+          ));
+    } catch (_) {
+      // 標籤失敗＝檔案仍可用，靜默（enricher 之後也會補）。
+    }
+  }
+
   Future<void> _saveCover(String videoId, String safe) async {
     try {
       if (videoId.isEmpty) return;

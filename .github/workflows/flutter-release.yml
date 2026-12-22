@@ -51,6 +51,9 @@ jobs:
           flutter-version: '3.35.7'
           cache: true
 
+      # audiotags（Rust lofty，cargokit）需要 Rust 工具鏈。
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Get version & channel
         id: info
         run: |
@@ -154,6 +157,9 @@ jobs:
           flutter-version: '3.35.7'
           architecture: x64
           cache: true
+
+      # audiotags（Rust lofty，cargokit）需要 Rust 工具鏈。
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Get version & channel
         id: info

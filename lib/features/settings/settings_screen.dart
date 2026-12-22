@@ -10,6 +10,7 @@ import '../../services/config_service.dart';
 import '../../services/discord_rpc_service.dart';
 import '../../services/cover_cache.dart';
 import '../../plugins/providers/lyrics_provider_registry.dart';
+import '../../plugins/plugin_registry.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
 import '../../services/stream_server.dart';
@@ -290,28 +291,39 @@ class _SettingsPageState extends State<SettingsPage> {
           _Toggle('管線下載歌詞（音樂管線步驟 7）', c.enablePipelineLyricsDownload, (v) { c.enablePipelineLyricsDownload = v; _saveQuiet(); setState(() {}); }),
           _Toggle('音樂管線一併更新 Podcast RAG 索引', c.podcastRagInMusic, (v) { c.podcastRagInMusic = v; _saveQuiet(); setState(() {}); }),
           const SizedBox(height: 8),
-          // 來源管理（provider 鏈）：可逐一啟停，順序由 priority 決定。
-          Text('來源管理（歌詞 provider 鏈，依優先序）',
+          // 插件清單（PluginRegistry 單一真相）：來源級可開關、引擎級唯讀。
+          Text('插件（來源可開關；引擎級為唯讀資訊）',
               style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ...() {
-            LyricsProviderRegistry.instance.ensureDefaults();
-            return LyricsProviderRegistry.instance.all
-                .map((p) => _Toggle(
-                      '${p.displayName}（${p.id}，優先 ${p.priority}）',
-                      p.enabled,
-                      (v) {
-                        final list = c.disabledSources;
-                        if (v) {
-                          list.remove(p.id);
-                        } else if (!list.contains(p.id)) {
-                          list.add(p.id);
-                        }
-                        _saveQuiet();
-                        setState(() {});
-                      },
-                    ))
-                .toList();
+            final regs = LyricsProviderRegistry.instance;
+            regs.ensureDefaults();
+            final byId = {for (final p in regs.all) p.id: p};
+            return PluginRegistry.instance.all.map((e) {
+              final p = byId[e.id];
+              if (p != null) {
+                return _Toggle(
+                  '${e.name}（${e.id}，優先 ${p.priority})',
+                  p.enabled,
+                  (v) {
+                    final list = c.disabledSources;
+                    if (v) {
+                      list.remove(p.id);
+                    } else if (!list.contains(p.id)) {
+                      list.add(p.id);
+                    }
+                    _saveQuiet();
+                    setState(() {});
+                  },
+                );
+              }
+              return _Toggle(
+                '${e.name}（${e.capability.name})',
+                true,
+                (_) {},
+              );
+            }).toList();
           }(),
+
         ]),
         const SizedBox(height: 12),
         if (!isMobile)
