@@ -259,6 +259,7 @@ jobs:
         run: |
           git log -1 --pretty=format:%B ${{ github.sha }} > commit_msg.txt
           python tools/gen_release_notes.py --message-file commit_msg.txt --out release_notes.md
+        shell: bash
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
