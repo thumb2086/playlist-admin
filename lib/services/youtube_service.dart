@@ -93,18 +93,35 @@ class YoutubeService {
   /// 根據 videoId 取直鏈＋容器副檔名（Spotube 式：manifest → audioOnly）。
   /// 副檔名只會是 m4a（mp4 容器，相容性最高）或 webm（opus），
   /// 存檔直接用，不經 ffmpeg 轉碼——手機下載就靠這個。
-  Future<AudioDirect?> getAudioDirect(String videoId) async {
+  /// [quality]：low ≤96k / standard ≤160k / high 不設限（Spotube 同款分級）。
+  Future<AudioDirect?> getAudioDirect(String videoId,
+      {String quality = 'high'}) async {
     if (_closed) return null;
     final yt = _fresh();
     try {
       final manifest = await yt.videos.streams.getManifest(VideoId(videoId));
       final audioOnly = manifest.audioOnly.sortByBitrate();
       if (audioOnly.isEmpty) return null;
-      // 相容優先：m4a（mp4 容器）裡挑最高碼率；沒有才拿 webm/opus。
+      int? cap;
+      if (quality == 'low') cap = 96;
+      if (quality == 'standard') cap = 160;
+      bool withinCap(dynamic s) =>
+          cap == null || s.bitrate.kiloBitsPerSecond <= cap;
+      // 相容優先：m4a（mp4 容器）裡挑上限內最高碼率；沒有才 webm/opus。
       dynamic pick;
-      final mp4s = audioOnly.where(
-          (s) => s.container.name.toLowerCase().contains('mp4'));
-      pick = mp4s.isNotEmpty ? mp4s.last : audioOnly.last;
+      final mp4s = audioOnly
+          .where((s) =>
+              s.container.name.toLowerCase().contains('mp4') && withinCap(s))
+          .toList();
+      if (mp4s.isNotEmpty) {
+        pick = mp4s.last;
+      } else {
+        final webms = audioOnly.where((s) => withinCap(s)).toList();
+        // 上限內什麼都沒有 → 退回不設限（總比失敗好）。
+        pick = webms.isNotEmpty
+            ? webms.last
+            : audioOnly.last;
+      }
       final ext = pick.container.name.toLowerCase().contains('webm')
           ? 'webm'
           : 'm4a';
@@ -127,8 +144,8 @@ class YoutubeService {
     try {
       final hits = await search(query, limit: 3);
       for (final h in hits) {
-        final url = await getAudioUrl(h.videoId);
-        if (url != null && url.startsWith('http')) {
+        final d = await getAudioDirect(h.videoId);
+        if (d != null && d.url.startsWith('http')) {
           _log.i('direct resolve "$query" → ${h.videoId}');
           return YoutubeStreamResult(
             videoId: h.videoId,
@@ -137,7 +154,8 @@ class YoutubeService {
             duration: h.duration,
             thumbnailUrl:
                 'https://i.ytimg.com/vi/${h.videoId}/hqdefault.jpg',
-            audioUrl: url,
+            audioUrl: d.url,
+            ext: d.ext,
           );
         }
       }
@@ -1319,6 +1337,7 @@ class AudioDirect {
 /// 解析後的串流結果（含可播放 URL）。
 class YoutubeStreamResult extends YoutubeSearchResult {
   final String audioUrl;
+  final String ext; // 容器副檔名（m4a/webm），手機 tee 快取存檔用
 
   const YoutubeStreamResult({
     required super.videoId,
@@ -1327,5 +1346,6 @@ class YoutubeStreamResult extends YoutubeSearchResult {
     required super.duration,
     required super.thumbnailUrl,
     required this.audioUrl,
+    this.ext = '',
   });
 }

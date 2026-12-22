@@ -262,6 +262,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
     return InkWell(
       onTap: isDownloading ? null : () => _playTrack(context, index),
+      onLongPress: widget.isPodcast ? null : () => _rowMenu(context, index),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
         child: Row(children: [
@@ -401,6 +402,56 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             label: '查看',
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const TrackDownloadsScreen())))));
+  }
+
+  /// 列長按選單（Spotube 同款佇列操作）：播放下一首／加到佇列尾。
+  void _rowMenu(BuildContext context, int index) {
+    final item = _vm.items[index];
+    final target = _vm.localStems[index] ??
+        (item.artist.isEmpty ? item.name : '${item.artist} - ${item.name}');
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(item.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.queue_play_next_rounded, size: 20),
+            title: const Text('播放下一首', style: TextStyle(fontSize: 13)),
+            onTap: () {
+              Navigator.pop(ctx);
+              PlayerController.instance
+                  .playNext(target, title: item.name, item: item);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('下一首：${item.name}'),
+                  duration: const Duration(seconds: 2)));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.playlist_add_rounded, size: 20),
+            title: const Text('加到佇列尾', style: TextStyle(fontSize: 13)),
+            onTap: () {
+              Navigator.pop(ctx);
+              PlayerController.instance
+                  .addToQueue(target, title: item.name, item: item);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('已加到佇列：${item.name}'),
+                  duration: const Duration(seconds: 2)));
+            },
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
   }
 
   void _playAll(BuildContext context, int startIndex) {

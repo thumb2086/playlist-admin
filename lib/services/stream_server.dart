@@ -153,8 +153,140 @@ class StreamServer {
       }
       return;
     }
+    if (path.isNotEmpty && path[0] == 'tee' && path.length >= 2) {
+      // 手機邊播邊快取：/tee/<videoId>?q=<query>&ext=<ext>
+      try {
+        await _handleTee(
+            request,
+            path[1],
+            request.uri.queryParameters['q'] ?? '',
+            request.uri.queryParameters['ext'] ?? 'm4a');
+      } catch (e) {
+        try {
+          request.response.statusCode = HttpStatus.internalServerError;
+          await request.response.close();
+        } catch (_) {}
+      }
+      return;
+    }
     request.response.statusCode = HttpStatus.notFound;
     await request.response.close();
+  }
+
+  Future<String?> _freshAudioUrl(String videoId) async {
+    final d = await YoutubeService.instance
+        .getAudioDirect(videoId, quality: ConfigService.instance.config.streamQuality);
+    return d?.url;
+  }
+
+  /// 手機邊播邊快取（Spotube 同款）：解析直鏈 → 串流給播放器同時寫入串流快取，
+  /// 完整下載（大小核對）才原子入索引；之後同曲直接回快取檔。
+  /// mpv seek 會帶 Range 重開 → 穿透直連（快取只收完整起播，不收片段）。
+  Future<void> _handleTee(
+      HttpRequest request, String id, String query, String ext) async {
+    if (query.isEmpty || id.isEmpty) {
+      request.response.statusCode = HttpStatus.badRequest;
+      await request.response.close();
+      return;
+    }
+    final hasRange =
+        request.headers.value(HttpHeaders.rangeHeader) != null;
+    final cached = _cacheIndex[query];
+    if (cached != null && File(cached).existsSync()) {
+      await _serveFile(request, File(cached));
+      return;
+    }
+    final cacheEnabled = ConfigService.instance.config.streamCacheEnabled;
+    if (hasRange || !cacheEnabled) {
+      // 穿透：重新解析直鏈（舊直鏈易 403，等效 Spotube 的 403 刷新一次）。
+      final url = await _freshAudioUrl(id);
+      if (url == null) {
+        request.response.statusCode = HttpStatus.badGateway;
+        await request.response.close();
+        return;
+      }
+      final client = HttpClient();
+      try {
+        final up = await client.openUrl('GET', Uri.parse(url));
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        if (range != null) up.headers.set(HttpHeaders.rangeHeader, range);
+        final ur = await up.close();
+        request.response.statusCode = ur.statusCode;
+        final cr = ur.headers.value(HttpHeaders.contentRangeHeader);
+        if (cr != null) {
+          request.response.headers.set(HttpHeaders.contentRangeHeader, cr);
+        }
+        final cl = ur.headers.value(HttpHeaders.contentLengthHeader);
+        if (cl != null) {
+          request.response.headers.contentLength = int.tryParse(cl) ?? 0;
+        }
+        await request.response.addStream(ur);
+        await request.response.close();
+      } finally {
+        client.close();
+      }
+      return;
+    }
+    // 正常起播（無 Range）：上游 200 全檔 → 邊串流邊寫快取。
+    final url = await _freshAudioUrl(id);
+    if (url == null) {
+      request.response.statusCode = HttpStatus.badGateway;
+      await request.response.close();
+      return;
+    }
+    final dir = Directory(_cacheDir);
+    await dir.create(recursive: true);
+    final stem = _stemOf(query);
+    final cacheFile = File(joinPath(_cacheDir, '$stem.$ext'));
+    final client = HttpClient();
+    IOSink? cacheSink;
+    try {
+      final up = await client.openUrl('GET', Uri.parse(url));
+      final ur = await up.close();
+      if (ur.statusCode != 200) {
+        request.response.statusCode = HttpStatus.badGateway;
+        await request.response.close();
+        return;
+      }
+      final total = ur.contentLength ?? -1;
+      cacheSink = cacheFile.openWrite();
+      var received = 0;
+      await for (final chunk in ur) {
+        received += chunk.length;
+        cacheSink.add(chunk);
+        try {
+          request.response.add(chunk);
+        } catch (_) {}
+      }
+      await cacheSink.flush();
+      await cacheSink.close();
+      cacheSink = null;
+      try {
+        await request.response.close();
+      } catch (_) {}
+      // 大小核對通過才入索引（Spotube SIZE MISMATCH 檢查同款）。
+      if ((total <= 0 || received == total) && received > 65536) {
+        _cacheIndex[query] = cacheFile.path;
+        await _saveIndex();
+        await _enforceCacheLimit();
+      } else {
+        try {
+          if (await cacheFile.exists()) await cacheFile.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      try {
+        await cacheSink?.close();
+      } catch (_) {}
+      try {
+        if (await cacheFile.exists()) await cacheFile.delete();
+      } catch (_) {}
+      try {
+        await request.response.close();
+      } catch (_) {}
+    } finally {
+      client.close();
+    }
   }
 
   /// Resolve → download via yt-dlp one-shot → return local mp3 path.
@@ -354,6 +486,36 @@ class StreamServer {
     request.response.headers.contentType = ContentType('audio', 'mpeg');
     await request.response.addStream(file.openRead());
     await request.response.close();
+  }
+
+  /// 清空串流快取（設定頁按鈕用）：刪檔＋清索引。
+  Future<void> clearCache() async {
+    _cacheIndex.clear();
+    await _saveIndex();
+    try {
+      final dir = Directory(_cacheDir);
+      if (dir.existsSync()) {
+        for (final f in dir.listSync().whereType<File>()) {
+          try {
+            f.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// 目前快取佔用（bytes）。
+  int cacheBytes() {
+    try {
+      var total = 0;
+      for (final e in _cacheIndex.values) {
+        final f = File(e);
+        if (f.existsSync()) total += f.lengthSync();
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<void> _enforceCacheLimit() async {

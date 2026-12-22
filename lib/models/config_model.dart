@@ -38,7 +38,11 @@ class AppConfig {
   String loudnessNormalization;
   bool streamCacheEnabled;
   int streamCacheMaxMb;
-  String streamQuality; // low / standard / high — yt-dlp format selector
+  String streamQuality; // low / standard / high 對應 yt-dlp format selector
+  String downloadQuality; // low / standard / high：下載音質上限（Spotube 同款）
+  bool eqEnabled; // 十段等化器（Spotube #3289 同款）
+  double eqPreamp; // 前級 dB
+  String eqPreset; // low / standard / high — yt-dlp format selector
   bool receiveBetaUpdates;
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
   String lastSyncHost; // 上次同步成功的電腦基址（完整 URL，手機經電腦轉播用；空=沒連過）
@@ -86,6 +90,11 @@ class AppConfig {
     this.streamCacheEnabled = true,
     this.streamCacheMaxMb = 2048,
     this.streamQuality = 'standard',
+    this.downloadQuality = 'high',
+    this.eqEnabled = false,
+    this.eqPreamp = 0.0,
+    List<double>? eqBands,
+    this.eqPreset = 'Flat',
     this.receiveBetaUpdates = false,
     this.syncServerEnabled = false,
     this.lastSyncHost = '',
@@ -107,7 +116,11 @@ class AppConfig {
         urlNames = urlNames ?? {},
         searchNames = searchNames ?? {},
         lastUpdated = lastUpdated ?? {},
-        lyricsOffsets = lyricsOffsets ?? {};
+        lyricsOffsets = lyricsOffsets ?? {},
+        eqBands = eqBands ?? List.filled(10, 0.0);
+
+  /// ISO 十段等化器（Spotube 同款：31.25Hz–16kHz），dB -12~+12；全 0＝沒作用。
+  final List<double> eqBands;
 
   List<PlaylistConfig> get playlists =>
       urlNames.entries.map((e) => PlaylistConfig(url: e.key, name: e.value)).toList();
@@ -239,6 +252,10 @@ class AppConfig {
         streamCacheEnabled: json['stream_cache_enabled'] as bool? ?? true,
         streamCacheMaxMb: json['stream_cache_max_mb'] as int? ?? 2048,
         streamQuality: json['stream_quality'] as String? ?? 'standard',
+        downloadQuality: json['download_quality'] as String? ?? 'high',
+        eqEnabled: json['eq_enabled'] as bool? ?? false,
+        eqPreamp: (json['eq_preamp'] as num?)?.toDouble() ?? 0.0,
+        eqPreset: json['eq_preset'] as String? ?? 'Flat',
         receiveBetaUpdates: json['receive_beta_updates'] as bool? ?? false,
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         lastSyncHost: json['last_sync_host'] as String? ?? '',
@@ -285,6 +302,11 @@ class AppConfig {
         'stream_cache_enabled': streamCacheEnabled,
         'stream_cache_max_mb': streamCacheMaxMb,
         'stream_quality': streamQuality,
+      'download_quality': downloadQuality,
+      'eq_enabled': eqEnabled,
+      'eq_preamp': eqPreamp,
+      'eq_bands': eqBands,
+      'eq_preset': eqPreset,
         'receive_beta_updates': receiveBetaUpdates,
         'sync_server_enabled': syncServerEnabled,
         'last_sync_host': lastSyncHost,

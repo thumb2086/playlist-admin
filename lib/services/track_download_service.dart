@@ -180,7 +180,9 @@ class TrackDownloadService extends ChangeNotifier {
       }
       task.progress = 0.1;
       if (task.cancelRequested) throw Exception('已取消');
-      final d = await YoutubeService.instance.getAudioDirect(pick.videoId);
+      final d = await YoutubeService.instance.getAudioDirect(
+          pick.videoId,
+          quality: ConfigService.instance.config.downloadQuality);
       if (d == null || d.url.isEmpty) {
         throw Exception('拿不到音訊串流');
       }

@@ -9,6 +9,7 @@ import '../services/player_controller.dart';
 import '../services/track_download_service.dart';
 import '../features/downloads/track_downloads_screen.dart';
 import '../services/favorites_service.dart';
+import '../services/config_service.dart';
 import '../services/sync_client.dart';
 import 'dark_theme.dart';
 import '../features/queue/queue_screen.dart';
@@ -575,6 +576,216 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                 builder: (_) => const TrackDownloadsScreen())))));
   }
 
+  static String _fmtRate(double r) =>
+      r == r.roundToDouble() ? '${r.round()}.0x' : '${r}x';
+
+  static const _eqFrequencies = [
+    '31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k',
+  ];
+  static const _eqPresets = <String, List<double>>{
+    'Flat': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'Bass Boost': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+    'Treble Boost': [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+    'Rock': [4.4, 3.6, 2.4, -0.4, -1.6, 0.8, 3.6, 4.8, 4.8, 4.4],
+    'Pop': [-1.2, 0.8, 2.4, 3.6, 2.8, 0.4, -1.2, -1.6, -1.2, -0.8],
+    'Jazz': [3.2, 2.4, 0.8, 1.6, -1.2, -1.6, -0.4, 1.2, 2.4, 3.2],
+    'Classical': [3.6, 3.2, 2.4, 1.6, -0.8, -0.8, 0.4, 1.6, 2.4, 3.2],
+    'Dance': [5.6, 4.4, 2.0, 0.4, 0.4, 1.6, 3.6, 4.4, 5.2, 4.4],
+    'Vocal': [-2.4, -1.2, 0.4, 2.4, 3.6, 3.6, 2.4, 0.8, -0.4, -2.0],
+    'Electronic': [4.8, 3.6, 1.2, 0.4, -1.6, 1.6, 0.8, 1.2, 4.4, 5.2],
+    'Hip-Hop': [4.8, 4.4, 2.0, 2.4, -0.8, -1.2, 0.8, 2.0, 3.2, 3.6],
+    'Soft': [3.2, 2.0, 0.4, -1.2, 0.4, 1.6, 2.0, 2.8, 3.6, 4.0],
+  };
+
+  /// 等化器面板（Spotube #3289 同款）：ISO 十段縱向滑桿＋前級＋預設。
+  void _showEqualizerSheet() {
+    final cfg = ConfigService.instance.config;
+    var bands = List<double>.from(cfg.eqBands);
+    var preamp = cfg.eqPreamp;
+    var preset = cfg.eqPreset;
+    var enabled = cfg.eqEnabled;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+        Future<void> apply() => _ctrl.updateEqualizer(
+            enabled: enabled, preamp: preamp, bands: bands, preset: preset);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                const Text('等化器',
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Switch(
+                    value: enabled,
+                    activeColor: AppColors.accent,
+                    onChanged: (v) {
+                      enabled = v;
+                      setSheet(() {});
+                      apply();
+                    }),
+              ]),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 190,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: List.generate(10, (i) {
+                    return Column(children: [
+                      Expanded(
+                        child: RotatedBox(
+                          quarterTurns: -1,
+                          child: Slider(
+                            value: bands[i].clamp(-12.0, 12.0),
+                            min: -12,
+                            max: 12,
+                            activeColor: AppColors.accent,
+                            onChanged: enabled
+                                ? (v) {
+                                    bands[i] = v;
+                                    preset = '自訂';
+                                    setSheet(() {});
+                                  }
+                                : null,
+                            onChangeEnd: (v) {
+                              bands[i] = v;
+                              setSheet(() {});
+                              apply();
+                            },
+                          ),
+                        ),
+                      ),
+                      Text(_eqFrequencies[i],
+                          style: TextStyle(
+                              fontSize: 10, color: AppColors.textMuted)),
+                    ]);
+                  }),
+                ),
+              ),
+              Row(children: [
+                const Text('前級',
+                    style: TextStyle(fontSize: 12)),
+                Expanded(
+                  child: Slider(
+                    value: preamp.clamp(-12.0, 12.0),
+                    min: -12,
+                    max: 12,
+                    activeColor: AppColors.accent,
+                    onChanged: enabled
+                        ? (v) {
+                            preamp = v;
+                            setSheet(() {});
+                          }
+                        : null,
+                    onChangeEnd: (v) {
+                      preamp = v;
+                      setSheet(() {});
+                      apply();
+                    },
+                  ),
+                ),
+                SizedBox(
+                    width: 52,
+                    child: Text('${preamp.toStringAsFixed(1)} dB',
+                        style: TextStyle(
+                            fontSize: 11, color: AppColors.textMuted))),
+              ]),
+              const SizedBox(height: 4),
+              Row(children: [
+                Expanded(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: _eqPresets.containsKey(preset) ? preset : '自訂',
+                    items: [
+                      if (!_eqPresets.containsKey(preset))
+                        const DropdownMenuItem(
+                            value: '自訂', child: Text('自訂', style: TextStyle(fontSize: 13))),
+                      for (final name in _eqPresets.keys)
+                        DropdownMenuItem(
+                            value: name,
+                            child: Text(name, style: const TextStyle(fontSize: 13))),
+                    ],
+                    onChanged: enabled
+                        ? (v) {
+                            if (v == null) return;
+                            preset = v;
+                            if (_eqPresets.containsKey(v)) {
+                              bands = List.from(_eqPresets[v]!);
+                            }
+                            setSheet(() {});
+                            apply();
+                          }
+                        : null,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    preset = 'Flat';
+                    bands = List.from(_eqPresets['Flat']!);
+                    setSheet(() {});
+                    apply();
+                  },
+                  child: const Text('重設',
+                      style: TextStyle(fontSize: 12)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('關閉',
+                      style: TextStyle(fontSize: 12)),
+                ),
+              ]),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+
+  /// 播放速度（Spotube 同款）：0.5~3.0，跨曲持續。
+  void _showSpeedSheet() {
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.all(14),
+            child: Text('播放速度',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+          for (final r in rates)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                _ctrl.playbackRate == r
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 18,
+                color: _ctrl.playbackRate == r
+                    ? AppColors.accent
+                    : AppColors.textMuted,
+              ),
+              title: Text(_fmtRate(r), style: const TextStyle(fontSize: 13)),
+              onTap: () {
+                _ctrl.setPlaybackRate(r);
+                Navigator.pop(ctx);
+              },
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+  }
+
   Widget _topBar() {
     return Row(children: [
       IconButton(
@@ -595,6 +806,24 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
         icon: const Icon(Icons.download_rounded),
         tooltip: '下載此曲（離線）',
         onPressed: _downloadCurrent,
+      ),
+      IconButton(
+        icon: Icon(Icons.equalizer_rounded,
+            color: _ctrl.isEqualizerActive
+                ? AppColors.accent
+                : AppColors.textMuted),
+        tooltip: '等化器',
+        onPressed: _showEqualizerSheet,
+      ),
+      IconButton(
+        icon: Icon(Icons.speed_rounded,
+            color: _ctrl.playbackRate != 1.0
+                ? AppColors.accent
+                : AppColors.textMuted),
+        tooltip: _ctrl.playbackRate == 1.0
+            ? '播放速度'
+            : '播放速度（${_fmtRate(_ctrl.playbackRate)}）',
+        onPressed: _showSpeedSheet,
       ),
       IconButton(
         icon: const Icon(Icons.queue_music_rounded),

@@ -12,6 +12,8 @@ import '../../services/cover_cache.dart';
 import '../../plugins/providers/lyrics_provider_registry.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
+import '../../services/stream_server.dart';
+import '../../services/player_controller.dart';
 import '../../services/tunnel_service.dart';
 import '../../services/version_checker.dart';
 import '../../widgets/dark_theme.dart';
@@ -36,6 +38,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    PlayerController.instance.refreshAudioDevices();
     final c = ConfigService.instance.config;
     _basePathCtrl = TextEditingController(text: c.basePath);
     _workersCtrl = TextEditingController(text: c.maxThreads.toString());
@@ -203,6 +206,17 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: (v) { c.streamQuality = v; _saveQuiet(); setState(() {}); },
           ),
           const SizedBox(height: 4),
+          const _DropdownLabel('下載音質（Spotube 同款上限分級）'),
+          _Dropdown(
+            value: c.downloadQuality,
+            items: const [
+              DropdownMenuItem(value: 'low', child: Text('省流量（≤96 kbps）')),
+              DropdownMenuItem(value: 'standard', child: Text('標準（≤160 kbps）')),
+              DropdownMenuItem(value: 'high', child: Text('最高（不設限）')),
+            ],
+            onChanged: (v) { c.downloadQuality = v; _saveQuiet(); setState(() {}); },
+          ),
+          const SizedBox(height: 4),
           const _DropdownLabel('統一響度（播放時套增益，不改檔案）'),
           _Dropdown(
             value: c.loudnessNormalization,
@@ -217,6 +231,38 @@ class _SettingsPageState extends State<SettingsPage> {
           _Toggle('播放時預取歌詞', c.enableRetroactiveLyrics, (v) { c.enableRetroactiveLyrics = v; _saveQuiet(); setState(() {}); }),
           _Toggle('串流快取（本機代理快取串流音訊）', c.streamCacheEnabled, (v) { c.streamCacheEnabled = v; _saveQuiet(); setState(() {}); }),
           _Field('串流快取上限 MB', _streamCacheMbCtrl, '2048'),
+          // 音訊輸出裝置（Spotube 同款，桌面）：mpv 初始化後才有裝置清單。
+          if (!kIsWeb &&
+              !Platform.isAndroid &&
+              !Platform.isIOS &&
+              PlayerController.instance.audioDevices.isNotEmpty)
+            _Dropdown(
+              value: PlayerController.instance.audioDevice?.name ?? '',
+              items: PlayerController.instance.audioDevices
+                  .map((d) => DropdownMenuItem(value: d.name, child: Text(d.name, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) {
+                final d = PlayerController.instance.audioDevices
+                    .where((d) => d.name == v)
+                    .firstOrNull;
+                if (d != null) PlayerController.instance.setAudioDevice(d);
+                setState(() {});
+              },
+            ),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await StreamServer.instance.clearCache();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('串流快取已清除'),
+                        duration: Duration(seconds: 2)));
+              }
+              setState(() {});
+            },
+            icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+            label: Text('清除串流快取（${(StreamServer.instance.cacheBytes() / 1048576).toStringAsFixed(0)} MB）',
+                style: const TextStyle(fontSize: 12)),
+          ),
         ]),
         const SizedBox(height: 12),
         _Section('更新', [

@@ -46,6 +46,9 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   await SpotifySession.instance.load();
   MediaKit.ensureInitialized();
   PlayerController.instance.init();
+  // 等化器（Spotube #3289 同款）：setProperty 內建 waitForInitialization，
+  // 在首次播放前先套好設定即可，af 屬性跨檔案持續。
+  unawaited(PlayerController.instance.applyEqualizer());
   FlutterError.onError = (details) {
     LogManager.instance.error('FlutterError: ${details.exception}\n${details.stack}');
     FlutterError.presentError(details);

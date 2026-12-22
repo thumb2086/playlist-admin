@@ -170,6 +170,110 @@ class PlayerController implements JamPlaybackPort {
     _notify();
   }
 
+  // ── 播放速度（Spotube 同款）：0.5~3.0x，跨曲持續（Podcast 連續聽不用重調）──
+  double _rate = 1.0;
+  double get playbackRate => _rate;
+
+  Future<void> setPlaybackRate(double rate) async {
+    _rate = rate;
+    _notify();
+    try { await _player.setRate(rate); } catch (_) {}
+  }
+
+  // ── 十段等化器（Spotube #3289 同款）：mpv volume 前級＋10 個峰值濾波器 ──
+  static const List<double> eqFrequencies = [
+    31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+  ];
+
+  String _eqAfString() {
+    final c = ConfigService.instance.config;
+    if (!c.eqEnabled) return '';
+    final parts = <String>[];
+    if (c.eqPreamp != 0) parts.add('volume=${c.eqPreamp.toStringAsFixed(1)}dB');
+    for (var i = 0; i < 10; i++) {
+      final g = c.eqBands[i];
+      if (g == 0) continue;
+      parts.add(
+          'equalizer=f=${eqFrequencies[i]}:t=o:w=1.0:g=${g.toStringAsFixed(1)}');
+    }
+    return parts.join(',');
+  }
+
+  /// 套用等化器到 mpv（af 屬性）；全 0 或關閉＝清除。
+  Future<void> applyEqualizer() async {
+    final af = _eqAfString();
+    final p = _player.platform;
+    if (p is NativePlayer) {
+      try {
+        await p.setProperty('af', af);
+      } catch (_) {}
+    }
+  }
+
+  /// 更新等化器設定（設定頁／播放器等化器面板呼叫），立即生效。
+  Future<void> updateEqualizer(
+      {bool? enabled, double? preamp, List<double>? bands, String? preset}) async {
+    final c = ConfigService.instance.config;
+    if (enabled != null) c.eqEnabled = enabled;
+    if (preamp != null) c.eqPreamp = preamp.clamp(-12.0, 12.0);
+    if (bands != null) {
+      for (var i = 0; i < 10 && i < bands.length; i++) {
+        c.eqBands[i] = bands[i].clamp(-12.0, 12.0);
+      }
+    }
+    if (preset != null) c.eqPreset = preset;
+    ConfigService.instance.save().ignore();
+    await applyEqualizer();
+  }
+
+  bool get isEqualizerActive {
+    try {
+      final c = ConfigService.instance.config;
+      return c.eqEnabled && c.eqBands.any((g) => g != 0);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 「播放下一首」：插到目前曲目之後。隨機模式插隊會打亂順序，改附加到佇列尾。
+  void playNext(String path, {String? title, PlaylistItem? item}) {
+    if (_q.shuffle) {
+      addToQueue(path, title: title, item: item);
+      _statusText = '隨機播放中：已加到佇列尾';
+      _notify();
+      return;
+    }
+    final at = (_q.index + 1).clamp(0, _q.paths.length);
+    _q.paths.insert(at, path);
+    _q.titles.insert(at, title ?? _titleFromPath(path));
+    if (item != null && at <= _q.items.length) _q.items.insert(at, item);
+    _notify();
+  }
+
+  // ── 音訊輸出裝置（Spotube 同款：設定可選輸出裝置，桌面）──
+  List<AudioDevice> audioDevices = const [];
+  AudioDevice? audioDevice;
+
+  /// mpv 初始化後才有 audio-device-list：設定頁開啟時呼叫。
+  Future<void> refreshAudioDevices() async {
+    try {
+      final devs = _player.state.audioDevices;
+      if (devs.isNotEmpty) {
+        audioDevices = devs;
+        audioDevice = _player.state.audioDevice;
+        _notify();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setAudioDevice(AudioDevice d) async {
+    audioDevice = d;
+    _notify();
+    try {
+      await _player.setAudioDevice(d);
+    } catch (_) {}
+  }
+
   final _listeners = <VoidCallback>[];
   void addListener(VoidCallback fn) => _listeners.add(fn);
   void removeListener(VoidCallback fn) => _listeners.remove(fn);

@@ -126,9 +126,20 @@ class PlaybackSources {
     try {
       final r = await YoutubeService.instance.resolveStreamDirect(q);
       if (r != null && r.audioUrl.isNotEmpty) {
+        var uri = r.audioUrl;
+        // 手機：走本機 tee 代理（邊播邊快取，之後同曲秒開）；快取關閉才直連。
+        if (isMobile && ConfigService.instance.config.streamCacheEnabled) {
+          try {
+            await StreamServer.instance.start();
+            uri =
+                '${StreamServer.instance.baseUrl}/tee/${Uri.encodeComponent(r.videoId)}'
+                '?q=${Uri.encodeComponent(q)}'
+                '&ext=${Uri.encodeComponent(r.ext.isEmpty ? 'm4a' : r.ext)}';
+          } catch (_) {}
+        }
         try {
           await open(ResolvedPlayback(
-            uri: r.audioUrl,
+            uri: uri,
             kindLabel: '線上串流（YouTube 直連）',
             sourceDetail: Uri.tryParse(r.audioUrl)?.host ?? '',
             thumbnailUrl: r.thumbnailUrl,

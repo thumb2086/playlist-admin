@@ -9,6 +9,8 @@ import '../../services/playlist_parser.dart';
 import '../../services/spotify_session.dart';
 import '../../services/podcast_service.dart';
 import '../../services/player_controller.dart';
+import '../../services/playback_history.dart';
+import '../../services/sync_client.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/spotify_login_dialog.dart';
 import 'home_viewmodel.dart';
@@ -83,6 +85,7 @@ class _HomePageState extends State<HomePage> {
                   if (_vm.homeFilter != 'podcast' &&
                       _vm.localPlaylists.isNotEmpty)
                     _sectionRow('你的歌單', _vm.localPlaylists),
+                  if (_vm.homeFilter != 'podcast') _recentSection(),
                   for (final s in homeSections) _sectionRow(s.title, s.cards),
                   if (showNew) ...[
                     const SizedBox(height: 8),
@@ -196,6 +199,87 @@ class _HomePageState extends State<HomePage> {
 
   Widget _sectionRow(String title, List<HomeCard> cards) =>
       _SectionRow(title: title, cards: cards, cardBuilder: _card);
+
+  /// 最近播放（Spotube 首頁的 personalized 區塊同款）：本機播放歷史，
+  /// 連續重複去重，點卡片直接播同一首（本機查找優先、無檔走串流）。
+  Widget _recentSection() {
+    final cards = _recentCards();
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return _SectionRow(title: '最近播放', cards: cards, cardBuilder: _recentCard);
+  }
+
+  List<HomeCard> _recentCards() {
+    final cards = <HomeCard>[];
+    var lastKey = '';
+    for (final e in PlaybackHistory.instance.recent(limit: 80)) {
+      final key = '${e.title}\u0000${e.artist}';
+      if (key == lastKey) continue;
+      lastKey = key;
+      final stem = e.artist.isEmpty ? e.title : '${e.artist} - ${e.title}';
+      cards.add(HomeCard(
+        uri: 'local:track:${Uri.encodeComponent(stem)}',
+        name: e.title,
+        subtitle: e.artist,
+        coverFile: SyncClient.localTrackCoverPath(stem.toLowerCase()),
+      ));
+      if (cards.length >= 15) break;
+    }
+    return cards;
+  }
+
+  /// 最近播放卡片：封面用本機 cover sidecar，點了就播。
+  Widget _recentCard(HomeCard c) {
+    final stem = Uri.decodeComponent(c.uri.replaceFirst('local:track:', ''));
+    return GestureDetector(
+      onTap: () {
+        final artist = c.subtitle.trim();
+        PlayerController.instance.play(
+          stem,
+          title: c.name,
+          artist: artist,
+          coverUrl: c.coverFile,
+        );
+      },
+      child: Container(
+        width: 130,
+        margin: const EdgeInsets.only(right: 10),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        padding: const EdgeInsets.all(10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 110,
+              height: 110,
+              child: CachedCover(
+                url: c.coverUrl,
+                filePath: c.coverFile,
+                width: 110,
+                height: 110,
+                radius: 8,
+                label: c.name,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(c.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600)),
+          if (c.subtitle.isNotEmpty)
+            Text(c.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11, color: AppColors.textMuted)),
+        ]),
+      ),
+    );
+  }
 
   /// 分類篩選是否放行這張卡（show/episode = podcast，其餘 = 歌單/音樂）。
   static bool _isPodcastCard(HomeCard c) =>
