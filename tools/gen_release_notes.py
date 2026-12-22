@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 
-BLOCK_RE = re.compile(r"^(更新說明|Release-Notes)\s*[:：]\s*(.*)$")
+BLOCK_RE = re.compile(r"^(更新說明|Release-Notes)\\s*[:：]?\\s*(.*)\$", re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
@@ -50,7 +50,8 @@ def strip_bullet(s):
 def extract_items(message):
     lines = message.splitlines()
     for i, raw in enumerate(lines):
-        m = BLOCK_RE.match(raw.strip())
+        stripped = raw.strip()
+        m = BLOCK_RE.match(stripped)
         if not m:
             continue
         items = []
