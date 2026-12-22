@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 
-BLOCK_RE = re.compile(r"^(更新說明|Release-Notes)\\s*[:：]?\\s*(.*)\$", re.MULTILINE)
+BLOCK_RE = re.compile(r"^(更新說明|Release-Notes)\\s*[:：]?\\s*(.*)$", re.MULTILINE)
 BULLET_RE = re.compile(r"^([-*+•]|\d+[.)])\s+")
 TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*:\s")
 PLACEHOLDERS = {"", "todo", "tbd", "n/a", "none", "無", "待補", "稍後補"}
