@@ -109,7 +109,7 @@ jobs:
 
       - name: Require release-notes block in tagged commit (blocks if missing)
         if: github.ref_type == 'tag'
-        run: python tools/gen_release_notes.py --out release_notes.md
+        run: python tools/gen_release_notes.py --tag "${{ github.ref_name }}" --out release_notes.md
 
       - name: Build APK (release, universal single package)
         # 只打一包 universal（app-release.apk）：手機直接裝、in-app 更新鏈也吃它。
@@ -192,7 +192,7 @@ jobs:
 
       - name: Require release-notes block in tagged commit (blocks if missing)
         if: github.ref_type == 'tag'
-        run: python tools/gen_release_notes.py --out release_notes.md
+        run: python tools/gen_release_notes.py --tag "${{ github.ref_name }}" --out release_notes.md
 
       - name: Build Windows
         if: github.ref_type == 'tag'
@@ -249,7 +249,7 @@ jobs:
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Require release-notes block in tagged commit (blocks if missing)
-        run: python tools/gen_release_notes.py --out release_notes.md
+        run: python tools/gen_release_notes.py --tag "${{ github.ref_name }}" --out release_notes.md
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
