@@ -41,6 +41,7 @@ dependencies:
   charset: ^2.0.0
   audiotags: 1.4.5
   flutter_js: ^0.8.7
+  yaml: ^3.1.4
 dev_dependencies:
   flutter_test:
     sdk: flutter

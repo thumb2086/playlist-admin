@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../services/config_service.dart';
 import '../../services/lyrics_service.dart';
-import '../../services/musixmatch_word_lyrics.dart';
+import '../../services/word_lyrics_service.dart';
 import '../../services/player_controller.dart';
 
 /// 同步歌詞頁的狀態與邏輯（Spotube LyricsViewModel 對應，Phase 4 試點）。
@@ -98,14 +98,19 @@ class LyricsViewModel extends ChangeNotifier {
     }
   }
 
-  /// 背景補抓逐字歌詞（Musixmatch richsync）；失敗靜默，行級歌詞不受影響。
+  /// 背景補抓逐字歌詞（LRCLIB lyricsfile → Better Lyrics → Unison）；
+  /// 失敗靜默，行級歌詞不受影響。
   Future<void> _fetchWords() async {
     if (_wordFetched) return;
     _wordFetched = true;
     final dur = _durationSec ?? _player.duration.inSeconds;
     try {
-      final lines = await MusixmatchWordLyrics.instance
-          .fetch(title: _track, artist: _artist, durationSec: dur)
+      final lines = await WordLyricsService.instance
+          .fetch(
+              title: _track,
+              artist: _artist,
+              album: _album,
+              durationSec: dur)
           .timeout(const Duration(seconds: 20));
       if (lines != null && lines.isNotEmpty) {
         wordLines = lines;
