@@ -11,6 +11,7 @@ import '../../services/player_controller.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/sync_client.dart';
 import '../../services/track_download_service.dart';
+import '../../services/search_history_service.dart';
 import '../downloads/track_downloads_screen.dart';
 import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../../widgets/dark_theme.dart';
@@ -26,10 +27,18 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final _searchCtrl = TextEditingController();
+  final _focus = FocusNode();
   late final SearchViewModel _vm;
+  // 手機歷史記錄用 debounce：本機搜尋是逐鍵同步過濾（無送出動作），
+  // 比照桌機 debounce 語意——暫停 350ms 才算一次「送出」記進歷史。
+  Timer? _histDebounce;
 
   bool get _isMobile =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  /// 搜尋框有焦點且文字為空 → 顯示「最近搜尋」chips（失焦或輸入非空即隱藏）。
+  bool get _showRecentSearches =>
+      _focus.hasFocus && _searchCtrl.text.trim().isEmpty;
 
   @override
   void initState() {
@@ -37,16 +46,25 @@ class _SearchPageState extends State<SearchPage> {
     _vm = SearchViewModel(isMobile: _isMobile);
     _vm.addListener(_onVm);
     _searchCtrl.addListener(_onQueryChanged);
+    _focus.addListener(_onFocusChanged);
+    // 歷史載入完成後 notifyListeners，chips／建議列隨 ListenableBuilder 更新。
+    unawaited(SearchHistoryService.instance.load());
   }
 
   void _onVm() {
     if (mounted) setState(() {});
   }
 
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _histDebounce?.cancel();
     _vm.removeListener(_onVm);
     _vm.dispose();
+    _focus.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -76,12 +94,131 @@ class _SearchPageState extends State<SearchPage> {
   void _onQueryChanged() {
     if (_isMobile) {
       // 手機本機搜尋是同步過濾（見 _buildMobileLocalSearch），不用防抖打網路。
+      // 歷史：暫停 350ms 才記一筆（與桌機 debounce 同語意，純本地）。
+      _histDebounce?.cancel();
+      final q = _searchCtrl.text.trim();
+      if (q.isNotEmpty) {
+        _histDebounce = Timer(const Duration(milliseconds: 350), () {
+          unawaited(SearchHistoryService.instance.add(q));
+        });
+      }
       if (mounted) setState(() {});
       return;
     }
+    // 建議列＝純本地查表（見 _buildSuggestions），隨輸入即時重繪，
+    // 不等 viewmodel 的 350ms debounce，也不同步觸發網路搜尋。
+    if (mounted) setState(() {});
     _vm.onQueryChanged(_searchCtrl.text);
   }
 
+
+  /// 別名候選＝config.searchNames 的鍵與值（鍵值兩側都可能是人類可讀名稱；
+  /// 空字串由 suggestions() 濾除。此機制本身勿動，只讀取）。
+  Iterable<String> _aliasCandidates() {
+    final m = ConfigService.instance.config.searchNames;
+    return [...m.keys, ...m.values];
+  }
+
+  /// 「最近搜尋」chips 區：搜尋框有焦點且文字為空時顯示（手機／桌機共用）。
+  /// 點擊 chip＝填入＋執行搜尋；每顆小 X＝移除單筆；尾端「全部清除」。
+  Widget _buildRecentSearches() {
+    return ListenableBuilder(
+      listenable: SearchHistoryService.instance,
+      builder: (context, _) {
+        final hist = SearchHistoryService.instance.history;
+        if (hist.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('最近搜尋',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textMuted)),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  // 20 筆 chips 在窄螢幕可能換多行：限高可滾，360px 寬不溢出。
+                  constraints: const BoxConstraints(maxHeight: 168),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final q in hist)
+                          InputChip(
+                            label: Text(q,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12)),
+                            onPressed: () => _searchByName(q),
+                            onDeleted: () =>
+                                unawaited(SearchHistoryService.instance.remove(q)),
+                            deleteIconColor: AppColors.textMuted,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ActionChip(
+                          label: const Text('全部清除',
+                              style: TextStyle(fontSize: 12)),
+                          onPressed: () =>
+                              unawaited(SearchHistoryService.instance.clear()),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ]),
+        );
+      },
+    );
+  }
+
+  /// 輸入自動完成建議列：歷史優先、config.searchNames 別名次之，上限 8 列密列。
+  /// 純本地查表（不觸發網路搜尋）；點擊＝填入＋執行搜尋；空就不渲染。
+  Widget _buildSuggestions() {
+    return ListenableBuilder(
+      listenable: SearchHistoryService.instance,
+      builder: (context, _) {
+        final sugg = suggestions(_searchCtrl.text,
+            SearchHistoryService.instance.history, _aliasCandidates());
+        if (sugg.isEmpty) return const SizedBox.shrink();
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          // 最多 8 列密列：限高可滾，窄螢幕也不把結果區擠到溢出。
+          constraints: const BoxConstraints(maxHeight: 328),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLight,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            children: [
+              for (final s in sugg)
+                ListTile(
+                  dense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12),
+                  leading: Icon(Icons.search_rounded,
+                      size: 16, color: AppColors.textMuted),
+                  title: Text(s,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12)),
+                  onTap: () => _searchByName(s),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   void _openLocalPlaylist(String name) {
     final cfg = ConfigService.instance.config;
@@ -119,6 +256,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           child: TextField(
             controller: _searchCtrl,
+            focusNode: _focus,
             decoration: InputDecoration(
               hintText: '搜尋歌單、歌曲…',
               isDense: true,
@@ -131,6 +269,9 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
         SizedBox(height: 16),
+        // 手機／桌機同一套：焦點＋空字 → 最近搜尋 chips；有字 → 本地建議列。
+        if (_showRecentSearches) _buildRecentSearches(),
+        _buildSuggestions(),
         Expanded(
           child: ListView(children: [
             Text('歌單', style: sectionStyle),
@@ -348,6 +489,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
                 child: TextField(
                   controller: _searchCtrl,
+                  focusNode: _focus,
                   autofocus: false,
                   decoration: InputDecoration(
                     hintText: '搜尋歌曲、藝人、專輯…',
@@ -383,6 +525,9 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ]),
           SizedBox(height: 12),
+          // 手機／桌機同一套：焦點＋空字 → 最近搜尋 chips；有字 → 本地建議列。
+          if (_showRecentSearches) _buildRecentSearches(),
+          _buildSuggestions(),
           if (_vm.searching)
             Expanded(child: Center(child: CircularProgressIndicator()))
           else if (_vm.error.isNotEmpty)

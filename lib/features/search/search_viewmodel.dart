@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../services/config_service.dart';
 import '../../services/playlist_parser.dart';
+import '../../services/search_history_service.dart';
 import '../../services/spotify_gql_client.dart';
 import '../../services/spotify_session.dart';
 import '../../services/youtube_service.dart';
@@ -89,6 +90,8 @@ class SearchViewModel extends ChangeNotifier {
 
   /// 手機線上搜尋：youtube_explode（零 yt-dlp），世代守衛防慢回應覆蓋。
   Future<void> searchOnline(String query) async {
+    // 實際送出 YouTube 搜尋＝記入歷史（與 search() 的記錄重複時由 mergeHistory 去重）。
+    unawaited(SearchHistoryService.instance.add(query));
     final gen = ++_searchGen;
     onlineSearching = true;
     _notify();
@@ -111,6 +114,8 @@ class SearchViewModel extends ChangeNotifier {
       return; // 手機搜尋走本機歌單/歌曲，不打 Spotify
     }
     if (!SpotifySession.instance.isLoggedIn) return;
+    // 實際送出 GQL 搜尋＝記入歷史（空／純空白由 mergeHistory 過濾）。
+    unawaited(SearchHistoryService.instance.add(query));
     final gen = ++_searchGen;
     searching = true;
     error = '';
