@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
 import '../models/playlist_item.dart';
 import '../services/config_service.dart';
+import '../services/connectivity_service.dart';
 import '../services/cover_cache.dart';
 import '../services/stream_server.dart';
 import '../services/smtc_service.dart';
@@ -631,6 +632,17 @@ class PlayerController implements JamPlaybackPort {
   Future<void> playStream(String query,
       {String? title, String? artist, String? isrc, String? coverUrl, String? album}) async {
     _currentIsPodcast = false;
+    // 離線防護：斷網時直接給明確訊息並停手，不讓 yt-dlp／串流管線白跑
+    // 10–30 秒的連線錯誤（本機沒這首＝離線播不了）。探測有 30 秒快取，
+    // 連續切歌不重複量。
+    if (!await ConnectivityService.instance.probe()) {
+      _title = title ?? PlaybackSources.titleFromPath(query);
+      _artist = artist ?? '';
+      _statusText = PlaybackSources.offlineStreamStatus(_title);
+      _isPlaying = false;
+      _notify();
+      return;
+    }
     await _player.stop();
     _position = Duration.zero; // 開新檔歸零（見 error listener）
     _resetAudioInfo();

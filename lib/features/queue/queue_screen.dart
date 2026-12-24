@@ -153,6 +153,15 @@ class _QueueListState extends State<QueueList> {
                       fontWeight:
                           isCur ? FontWeight.w600 : FontWeight.normal)),
             ),
+            // 離線可播標記：本機檔或快取已有 → 斷網也照播。
+            if (_vm.availableOffline(i)) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: '離線可播（本機／快取已有）',
+                child: Icon(Icons.offline_pin_outlined,
+                    color: AppColors.textMuted, size: 13),
+              ),
+            ],
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (!isCur)

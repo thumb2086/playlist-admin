@@ -35,6 +35,10 @@ class PlaybackSources {
   static String cleanStreamQuery(String query) =>
       query.trim().replaceAll(RegExp(r'\s*-\s*$'), '').trim();
 
+  /// 離線時串流受阻的狀態列文字（純函式，可單測）。
+  static String offlineStreamStatus(String title) =>
+      '離線：無法串流「$title」（本機沒有這首；連線後再試，或先下載成離線可播）';
+
   static String _stemOf(String path) =>
       Uri.file(path).pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
 
