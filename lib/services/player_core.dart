@@ -33,4 +33,15 @@ class PlayerCore {
   }
 
   Future<void> setVolumePercent(double percent) => player.setVolume(percent);
+
+  /// 直接以 mpv 屬性設定音訊輸出裝置（raw 路徑，R3）：
+  /// 不經 Player.setAudioDevice 的高階狀態同步，也不持久化——
+  /// 還原持久化裝置失敗（已被拔除）把兩顆播放器退回 auto 時用。
+  Future<void> setAudioDeviceRaw(String name) async {
+    for (final p in [_a, _b]) {
+      try {
+        await (p.platform as dynamic).setProperty('audio-device', name);
+      } catch (_) {}
+    }
+  }
 }

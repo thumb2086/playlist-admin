@@ -294,8 +294,20 @@ class _SettingsPageState extends State<SettingsPage> {
               c.globalHotkeysEnabled = v;
               _saveQuiet();
               setState(() {});
-              unawaited(HotkeyService.instance.sync());
+              unawaited(HotkeyService.instance.sync()
+                  .then((_) { if (mounted) setState(() {}); }));
             }),
+            // 註冊失敗（熱鍵被其他程式佔用）在 toggle 下方以小字可見（R3）。
+            if (c.globalHotkeysEnabled &&
+                HotkeyService.instance.lastRegisterError != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, top: 2),
+                child: Text(
+                  HotkeyService.instance.lastRegisterError!,
+                  style: const TextStyle(
+                      fontSize: 11, color: AppColors.warning),
+                ),
+              ),
           ]),
         ],
         const SizedBox(height: 12),

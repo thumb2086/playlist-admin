@@ -68,6 +68,11 @@ class TrayService with TrayListener {
   /// 從托盤離開 App：先拆托盤再關視窗（鎖檔由 OS 在行程結束時釋放）。
   Future<void> exitApp() async {
     await dispose();
+    // 離開前 flush 設定（R3）：托盤離開直接 destroy 視窗，任何「已改欄位
+    // 但尚未 save()」的最後一次變更會丟失。save() 冪等、成本低，失敗也不擋關窗。
+    try {
+      await ConfigService.instance.save();
+    } catch (_) {}
     try {
       await windowManager.destroy();
     } catch (_) {}

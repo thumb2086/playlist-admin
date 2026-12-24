@@ -24,6 +24,7 @@ import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
 import '../services/snapshot_manager.dart';
 import '../services/app_data_dir.dart';
+import '../services/audio_device_restore.dart';
 import '../services/json_cache_store.dart';
 import '../services/queue_persistence.dart';
 
@@ -265,6 +266,8 @@ class PlayerController implements JamPlaybackPort {
   // ── 音訊輸出裝置（Spotube 同款：設定可選輸出裝置，桌面）──
   List<AudioDevice> audioDevices = const [];
   AudioDevice? audioDevice;
+  /// 「裝置不存在」的日誌只記一次（裝置插回還原成功後重置）。
+  bool _audioMissingLogged = false;
 
   /// mpv 初始化後才有 audio-device-list：設定頁開啟時呼叫。
   Future<void> refreshAudioDevices() async {
@@ -306,19 +309,23 @@ class PlayerController implements JamPlaybackPort {
     } catch (_) {
       return;
     }
-    if (devs.isEmpty) {
-      if (retries <= 0) return;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      return _restoreAudioDevice(retries: retries - 1);
+    switch (audioDeviceRestoreStatus(want, devs)) {
+      case AudioDeviceRestoreStatus.waiting:
+        if (retries <= 0) return;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        return _restoreAudioDevice(retries: retries - 1);
+      case AudioDeviceRestoreStatus.found:
+        _audioMissingLogged = false;
+        await setAudioDevice(devs.firstWhere((e) => e.name == want));
+      case AudioDeviceRestoreStatus.missing:
+        // 上次選的裝置已被拔除（R3）：不覆寫 config 的選擇（使用者可能
+        // 稍後插回），兩顆播放器先退回系統預設（mpv auto），並留下跡證。
+        await _core.setAudioDeviceRaw('auto');
+        if (!_audioMissingLogged) {
+          _audioMissingLogged = true;
+          LogManager.instance.info('上次選擇的音訊裝置不存在，本輪先以系統預設播放');
+        }
     }
-    AudioDevice? d;
-    for (final e in devs) {
-      if (e.name == want) {
-        d = e;
-        break;
-      }
-    }
-    if (d != null) await setAudioDevice(d);
   }
 
   final _listeners = <VoidCallback>[];

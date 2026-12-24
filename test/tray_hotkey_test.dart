@@ -69,5 +69,37 @@ void main() {
       await TrayService.instance.sync();
       await HotkeyService.instance.sync();
     });
+
+    test('托盤離開 exitApp：先 flush 設定再關窗，全程不炸（R3）', () async {
+      // basePath 空 → save() 靜默不寫；windowManager.destroy 丟
+      // MissingPluginException → 被吞。重點是 exitApp 這條路徑可走完。
+      ConfigService.instance.config = AppConfig(basePath: '', language: 'zh-TW');
+      await TrayService.instance.exitApp();
+    });
+  });
+
+  group('R3：快捷鍵註冊失敗可見化', () {
+    test('hotkeyErrorMessage 單一組合鍵格式', () {
+      expect(hotkeyErrorMessage('Ctrl+Alt+P'),
+          '全域快捷鍵註冊失敗（可能被其他程式佔用）：Ctrl+Alt+P');
+    });
+
+    test('hotkeyErrorMessage 多組合鍵（頓號串接）仍為同一前綴', () {
+      final msg = hotkeyErrorMessage('Ctrl+Alt+P、Ctrl+Alt+←');
+      expect(msg, startsWith('全域快捷鍵註冊失敗（可能被其他程式佔用）：'));
+      expect(msg, endsWith('Ctrl+Alt+P、Ctrl+Alt+←'));
+    });
+
+    test('註冊失敗會記 lastRegisterError（測試環境無平台通道）', () async {
+      // 宿主 Windows、config 開啟 → register 丟 MissingPluginException →
+      // 逐鍵記失敗，lastRegisterError 帶中文說明與組合鍵名。
+      ConfigService.instance.config = AppConfig(basePath: '', language: 'zh-TW')
+        ..globalHotkeysEnabled = true;
+      await HotkeyService.instance.sync();
+      final err = HotkeyService.instance.lastRegisterError;
+      expect(err, isNotNull);
+      expect(err, contains('全域快捷鍵註冊失敗'));
+      expect(err, contains('Ctrl+Alt+P'));
+    });
   });
 }
