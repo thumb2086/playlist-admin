@@ -64,6 +64,121 @@ class PlaylistShare {
     return dst.path;
   }
 
+  /// 匯出 JSPF（JSON Simple Playlist Format；Spotube #3288 同款跨界格式）：
+  /// `{"playlist":{"title","creator","track":[{"title","creator","location":[]}]}}`。
+  /// stem 慣例同 CSV：第一段＝曲名、其餘＝歌手。
+  static Future<String> exportJspf(String playlistName) async {
+    final cfg = ConfigService.instance.config;
+    final stems = PlaylistParser.parseTrackNames(
+        joinPath(cfg.playlistsPath, '$playlistName.m3u8'));
+    if (stems.isEmpty) {
+      throw Exception('歌單沒有可匯出的條目: $playlistName');
+    }
+    final dir = Directory(exportDir());
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final tracks = <Map<String, dynamic>>[];
+    for (final stem in stems) {
+      final parts = stem.split(' - ');
+      tracks.add({
+        'title': parts.first,
+        'creator': parts.length > 1 ? parts.sublist(1).join(' - ') : '',
+        'location': const <String>[],
+      });
+    }
+    final jspf = <String, dynamic>{
+      'playlist': {
+        'title': playlistName,
+        'creator': 'playlist-admin',
+        'annotation': '由 playlist-admin 匯出（JSPF，與 XSPF 生態互通）',
+        'track': tracks,
+      },
+    };
+    final dst =
+        File(joinPath(exportDir(), '${_safeName(playlistName)}.jspf'));
+    await dst.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(jspf),
+        encoding: utf8);
+    return dst.path;
+  }
+
+  /// 匯入 JSPF（.jspf/.json）：轉成本機 m3u8（條目「曲名 - 歌手」＝
+  /// 既有匯入慣例），回 (匯入條目數, 新歌單名)。同名自動 (2)(3)…、
+  /// 內部名保護，與 importM3u8 同規則。
+  static Future<(int, String)> importJspf(String sourcePath) async {
+    final lower = sourcePath.toLowerCase();
+    if (!lower.endsWith('.jspf') && !lower.endsWith('.json')) {
+      throw Exception('只支援 .jspf / .json');
+    }
+    final src = File(sourcePath);
+    if (!src.existsSync()) throw Exception('檔案不存在: $sourcePath');
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(src.readAsStringSync(encoding: utf8));
+    } catch (e) {
+      throw Exception('JSPF 解析失敗: $e');
+    }
+    final pl = decoded is Map ? decoded['playlist'] : null;
+    if (pl is! Map) throw Exception('缺少 playlist 物件');
+    var name = _safeName((pl['title'] ?? '').toString());
+    if (name.isEmpty) name = '匯入歌單';
+    if (name.startsWith('_') ||
+        PlaylistParser.isInternalPlaylist('$name.m3u8')) {
+      name = '匯入-$name';
+    }
+    final lines = <String>['#EXTM3U'];
+    var trackCount = 0;
+    for (final it in (pl['track'] as List? ?? const [])) {
+      if (it is! Map) continue;
+      final title = (it['title'] ?? '').toString().trim();
+      if (title.isEmpty) continue;
+      final creator = (it['creator'] ?? '').toString().trim();
+      final entry = creator.isEmpty ? title : '$title - $creator';
+      lines.add('#EXTINF:-1,$entry');
+      lines.add('../music/$entry.mp3');
+      trackCount++;
+    }
+    if (trackCount == 0) throw Exception('JSPF 裡沒有歌曲條目');
+    final cfg = ConfigService.instance.config;
+    await Directory(cfg.playlistsPath).create(recursive: true);
+    var dst = File(joinPath(cfg.playlistsPath, '$name.m3u8'));
+    var n = 2;
+    while (dst.existsSync()) {
+      dst = File(joinPath(cfg.playlistsPath, '$name ($n).m3u8'));
+      n++;
+    }
+    final finalName =
+        dst.uri.pathSegments.last.replaceAll(RegExp(r'\.m3u8$'), '');
+    await dst.writeAsString(lines.join('\n') + '\n', encoding: utf8);
+    return (trackCount, finalName);
+  }
+
+  /// 批次匯出全部歌單（Spotube #3288）：非內部歌單原樣複製成 m3u8 到
+  /// `<exportDir>/批次-YYYYMMDD-HHmmss/`。回 (數量, 目錄)。
+  static Future<(int, String)> exportAll() async {
+    final cfg = ConfigService.instance.config;
+    final dir = Directory(cfg.playlistsPath);
+    if (!dir.existsSync()) throw Exception('歌單目錄不存在');
+    final files = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) =>
+            f.path.toLowerCase().endsWith('.m3u8') &&
+            !PlaylistParser.isInternalPlaylist(f.uri.pathSegments.last))
+        .toList()
+      ..sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+    if (files.isEmpty) throw Exception('沒有可匯出的歌單');
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}${two(now.second)}';
+    final out = Directory(joinPath(exportDir(), '批次-$stamp'));
+    if (!out.existsSync()) out.createSync(recursive: true);
+    for (final f in files) {
+      await f.copy(joinPath(out.path, f.uri.pathSegments.last));
+    }
+    return (files.length, out.path);
+  }
+
   /// 匯入 m3u8/m3u：複製進 playlistsPath，回 (匯入條目數, 新歌單名)。
   /// 同名歌單自動加 (2)(3)…；內部歌單名（_開頭／_Unsorted 等）改名「匯入-」前綴。
   static Future<(int, String)> importM3u8(String sourcePath) async {

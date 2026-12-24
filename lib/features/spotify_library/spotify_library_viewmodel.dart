@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import '../../models/playlist_item.dart';
 import '../../services/config_service.dart';
+import '../../services/player_controller.dart';
 import '../../services/spotify_library_service.dart';
 import '../../services/spotify_scraper.dart';
 import '../../services/spotify_oauth_service.dart';
@@ -58,6 +60,10 @@ class SpotifyLibraryViewModel extends ChangeNotifier {
           break;
         case 'albums':
           data = await SpotifyLibraryService.instance.fetchSavedAlbums(force: true);
+          break;
+        case 'artists':
+          data = await SpotifyLibraryService.instance
+              .fetchFollowedArtists(force: true);
           break;
         case 'shows':
           data = await SpotifyLibraryService.instance.fetchSavedShows(force: true);
@@ -149,6 +155,50 @@ class SpotifyLibraryViewModel extends ChangeNotifier {
       return '已匯入「$name」(${tracks.length} 首)，執行 pipeline 即可下載 missing';
     } catch (e) {
       return '匯入失敗: $e';
+    }
+  }
+
+  /// 播放追蹤藝人的熱門曲目：抓 top-tracks → 組 PlaylistItem 佇列 →
+  /// setQueue + playItem（與歌單詳情「播放全部」同一套模式）。
+  /// 回傳 SnackBar 訊息（null＝已開始播放，不顯示）。
+  Future<String?> playArtist(String artistId, String artistName) async {
+    try {
+      final tracks =
+          await SpotifyLibraryService.instance.fetchArtistTopTracks(artistId);
+      final items = <PlaylistItem>[];
+      for (final tr in tracks) {
+        final name = (tr['name'] ?? '').toString();
+        if (name.isEmpty) continue;
+        final artists = tr['artists'] as List? ?? const [];
+        final artist = artists.isNotEmpty
+            ? (artists[0] is Map ? (artists[0]['name'] ?? '').toString() : '')
+            : artistName;
+        final images = (tr['album'] is Map)
+            ? (tr['album'] as Map)['images'] as List?
+            : null;
+        final cover = (images != null && images.isNotEmpty && images.first is Map)
+            ? (images.first as Map)['url'] as String?
+            : null;
+        items.add(PlaylistItem(
+          name: name,
+          artist: artist,
+          durationMs: ((tr['duration_ms'] as num?)?.toInt() ?? 0),
+          coverUrl: cover,
+          audioQuery: artist.isEmpty ? name : '$name - $artist',
+          isrc: (tr['external_ids'] is Map)
+              ? ((tr['external_ids'] as Map)['isrc'] ?? '').toString()
+              : null,
+        ));
+      }
+      if (items.isEmpty) return '$artistName 沒有可播放的熱門曲目';
+      final queries = items.map((i) => i.audioQuery).toList();
+      final titles = items.map((i) => i.name).toList();
+      PlayerController.instance
+          .setQueue(queries, titles: titles, startIndex: 0, items: items);
+      await PlayerController.instance.playItem(items.first);
+      return null;
+    } catch (e) {
+      return '播放失敗: $e';
     }
   }
 

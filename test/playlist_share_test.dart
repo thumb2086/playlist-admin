@@ -90,4 +90,89 @@ void main() {
     await expectLater(
         PlaylistShare.importM3u8(src.path), throwsA(isA<Exception>()));
   });
+
+  test('匯出 JSPF：title/creator 與 CSV 同款切分', () async {
+    writePl('清單J.m3u8',
+        '#EXTM3U\n#EXTINF:-1,愛人錯過 - 告五人\n../tracks/愛人錯過 - 告五人.mp3\n');
+    final path = await PlaylistShare.exportJspf('清單J');
+    final data =
+        jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+    final pl = data['playlist'] as Map<String, dynamic>;
+    expect(pl['title'], '清單J');
+    final tracks = pl['track'] as List;
+    expect(tracks.length, 1);
+    expect((tracks[0] as Map)['title'], '愛人錯過');
+    expect((tracks[0] as Map)['creator'], '告五人');
+  });
+
+  test('JSPF 匯入：條目為「曲名 - 歌手」、無 creator 只寫曲名', () async {
+    final src = File('${tmp.path}${Platform.pathSeparator}外來.jspf');
+    src.writeAsStringSync(jsonEncode(<String, dynamic>{
+      'playlist': {
+        'title': '外部JSPF',
+        'track': [
+          {'title': '歌A', 'creator': '甲'},
+          {'title': '歌B'},
+        ],
+      },
+    }), encoding: utf8);
+    final (count, name) = await PlaylistShare.importJspf(src.path);
+    expect(count, 2);
+    expect(name, '外部JSPF');
+    final dst = File(
+        '${ConfigService.instance.config.playlistsPath}${Platform.pathSeparator}外部JSPF.m3u8');
+    final text = dst.readAsStringSync();
+    expect(text, contains('#EXTINF:-1,歌A - 甲'));
+    expect(text, contains('#EXTINF:-1,歌B'));
+  });
+
+  test('JSPF round-trip：匯出再匯入條目一致＋同名自動 (2)', () async {
+    writePl('來回.m3u8',
+        '#EXTM3U\n#EXTINF:-1,歌1 - A\n../music/歌1 - A.mp3\n#EXTINF:-1,歌2 - B\n../music/歌2 - B.mp3\n');
+    final jspfPath = await PlaylistShare.exportJspf('來回');
+    final (count, name) = await PlaylistShare.importJspf(jspfPath);
+    expect(count, 2);
+    // 原歌單已存在 → 自動 (2)，不覆蓋。
+    expect(name, '來回 (2)');
+  });
+
+  test('JSPF 匯入內部名（playlist.title=_Unsorted）：加匯入-前綴', () async {
+    final src = File('${tmp.path}${Platform.pathSeparator}內部.jspf');
+    src.writeAsStringSync(jsonEncode(<String, dynamic>{
+      'playlist': {
+        'title': '_Unsorted',
+        'track': [
+          {'title': '歌A', 'creator': '甲'},
+        ],
+      },
+    }), encoding: utf8);
+    final (_, name) = await PlaylistShare.importJspf(src.path);
+    expect(name, startsWith('匯入-'));
+    expect(name, isNot('_Unsorted'));
+  });
+
+  test('JSPF 空曲目：拒絕', () async {
+    final src = File('${tmp.path}${Platform.pathSeparator}空.jspf');
+    src.writeAsStringSync(jsonEncode(<String, dynamic>{
+      'playlist': {'title': '空清單', 'track': []},
+    }), encoding: utf8);
+    await expectLater(
+        PlaylistShare.importJspf(src.path), throwsA(isA<Exception>()));
+  });
+
+  test('批次匯出：全部非內部歌單進批次資料夾、跳過內部', () async {
+    writePl('清單1.m3u8', '#EXTM3U\n#EXTINF:-1,a - b\na - b.mp3\n');
+    writePl('清單2.m3u8', '#EXTM3U\n#EXTINF:-1,c - d\nc - d.mp3\n');
+    writePl('_Unsorted.m3u8', '#EXTM3U\n#EXTINF:-1,x - y\nx - y.mp3\n');
+    final (count, dir) = await PlaylistShare.exportAll();
+    expect(count, 2);
+    expect(Directory(dir).existsSync(), true);
+    final files = Directory(dir)
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.uri.pathSegments.last)
+        .toList();
+    expect(files, containsAll(['清單1.m3u8', '清單2.m3u8']));
+    expect(files.any((n) => n.startsWith('_')), false);
+  });
 }

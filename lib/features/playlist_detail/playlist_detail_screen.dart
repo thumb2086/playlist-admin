@@ -104,7 +104,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       if (!mounted) return;
       if (_isMobile) {
         await Share.shareXFiles(
-            [XFile(path, mimeType: format == 'csv' ? 'text/csv' : 'audio/x-mpegurl')],
+            [XFile(path, mimeType: format == 'csv'
+                ? 'text/csv'
+                : format == 'jspf' ? 'application/json' : 'audio/x-mpegurl')],
             subject: widget.title);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -251,6 +253,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'm3u8', child: Text('匯出 M3U8')),
                         PopupMenuItem(value: 'csv', child: Text('匯出 CSV')),
+                        PopupMenuItem(value: 'jspf', child: Text('匯出 JSPF（JSON）')),
                       ],
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

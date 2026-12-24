@@ -54,7 +54,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
-              for (final f in const [('playlists', '歌單'), ('tracks', '收藏'), ('albums', '專輯'), ('shows', 'Podcast')])
+              for (final f in const [('playlists', '歌單'), ('tracks', '收藏'), ('albums', '專輯'), ('artists', '藝人'), ('shows', 'Podcast')])
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(label: Text(f.$2, style: const TextStyle(fontSize: 12)), selected: _vm.tab == f.$1, onSelected: (_) => _vm.setTab(f.$1)),
@@ -84,6 +84,10 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
               } else if (_vm.tab == 'albums') {
                 sub = (it['artists'] is List && (it['artists'] as List).isNotEmpty) ? (it['artists'][0]['name'] ?? '').toString() : '';
                 cover = _cover(it['images']);
+              } else if (_vm.tab == 'artists') {
+                final followers = (it['followers'] is Map) ? (it['followers']['total'] as num?)?.toInt() : null;
+                sub = followers != null ? '追蹤 $followers 人' : '藝人';
+                cover = _cover(it['images']);
               } else if (_vm.tab == 'shows') {
                 sub = (it['publisher'] ?? '').toString();
                 cover = _cover(it['images']);
@@ -101,7 +105,15 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                             .showSnackBar(SnackBar(content: Text(msg)));
                       }
                     })
-                    : null,
+                    : _vm.tab == 'artists'
+                        ? IconButton(icon: const Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent), tooltip: '播放熱門曲目', onPressed: () async {
+                          final msg = await _vm.playArtist(id, name);
+                          if (msg != null && mounted) {
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(SnackBar(content: Text(msg)));
+                          }
+                        })
+                        : null,
               );
             },
           )),

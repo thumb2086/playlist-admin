@@ -127,6 +127,45 @@ class SpotifyLibraryService {
     return v ?? <Map<String, dynamic>>[];
   }
 
+  // ---------- Followed artists ----------
+  /// GET /v1/me/following?type=artist（cursor 分頁；items 在 artists 節點下）。
+  Future<List<Map<String, dynamic>>> fetchFollowedArtists({bool force = false}) async {
+    final ttl = force ? Duration.zero : const Duration(minutes: 30);
+    final v = await _cachedOrFetch<List<Map<String, dynamic>>>(
+      'followed_artists',
+      () async {
+        final out = <Map<String, dynamic>>[];
+        String? url =
+            'https://api.spotify.com/v1/me/following?type=artist&limit=50';
+        while (url != null && url.isNotEmpty) {
+          final data = await _authedGet(Uri.parse(url));
+          if (data == null) break;
+          final artists = data['artists'];
+          for (final it in (artists is Map
+              ? artists['items'] as List? ?? const []
+              : const [])) {
+            if (it is Map<String, dynamic>) out.add(it);
+          }
+          final next = artists is Map ? artists['next'] : null;
+          url = next is String && next.isNotEmpty ? next : null;
+        }
+        return out;
+      },
+      ttl,
+    );
+    return v ?? <Map<String, dynamic>>[];
+  }
+
+  /// 藝人熱門曲目（播放用；Spotify 官方 top-tracks 端點）。
+  Future<List<Map<String, dynamic>>> fetchArtistTopTracks(String artistId) async {
+    final data = await _authedGet(Uri.parse(
+        'https://api.spotify.com/v1/artists/$artistId/top-tracks?market=TW'));
+    final tracks = (data?['tracks'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    return tracks;
+  }
+
   // ---------- Saved shows (podcasts) ----------
   Future<List<Map<String, dynamic>>> fetchSavedShows({bool force = false}) async {
     final ttl = force ? Duration.zero : const Duration(minutes: 30);

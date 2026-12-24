@@ -72,19 +72,39 @@ class LibraryPageState extends State<LibraryPage> {
 
   bool _importing = false;
 
-  /// 匯入歌單：挑 m3u8/m3u → 複製進歌單目錄 → 重新整理。
+  /// 批次匯出全部歌單到 data/exports/歌單/批次-<時間戳>/。
+  Future<void> _exportAll() async {
+    try {
+      final (count, dir) = await PlaylistShare.exportAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('已匯出 $count 個歌單到：$dir'),
+          duration: const Duration(seconds: 5)));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('批次匯出失敗：$e'),
+            duration: const Duration(seconds: 4)));
+      }
+    }
+  }
+
+  /// 匯入歌單：挑 m3u8/m3u/jspf/json → 複製/轉換進歌單目錄 → 重新整理。
   Future<void> _importPlaylist() async {
     if (_importing) return;
     setState(() => _importing = true);
     try {
       final r = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['m3u8', 'm3u'],
+        allowedExtensions: ['m3u8', 'm3u', 'jspf', 'json'],
         withData: false,
       );
       final path = r?.files.single.path;
       if (path == null || !mounted) return;
-      final (count, name) = await PlaylistShare.importM3u8(path);
+      final lower = path.toLowerCase();
+      final (count, name) = lower.endsWith('.jspf') || lower.endsWith('.json')
+          ? await PlaylistShare.importJspf(path)
+          : await PlaylistShare.importM3u8(path);
       await _vm.refresh(cleanOrphans: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -170,15 +190,25 @@ class LibraryPageState extends State<LibraryPage> {
                   style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
                 ),
                 const SizedBox(width: 4),
-                // 匯入歌單（m3u8/m3u；Spotube 同款匯入概念）。
+                // 匯入歌單（m3u8/m3u/jspf/json；Spotube 同款匯入概念）。
                 IconButton(
                   onPressed: _importing ? null : _importPlaylist,
                   icon: _importing
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.file_open_rounded),
-                  tooltip: '匯入歌單（.m3u8）',
+                  tooltip: '匯入歌單（.m3u8／.jspf）',
                   style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
                 ),
+                // 批次匯出全部歌單（桌面；Spotube #3288）。
+                if (!isMobile) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: _exportAll,
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    tooltip: '匯出全部歌單（批次 m3u8）',
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
+                  ),
+                ],
                 const SizedBox(width: 4),
                 IconButton(
                   onPressed: () => _vm.refresh(cleanOrphans: true),

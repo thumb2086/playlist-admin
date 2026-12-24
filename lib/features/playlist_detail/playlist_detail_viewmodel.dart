@@ -688,12 +688,14 @@ class PlaylistDetailViewModel extends ChangeNotifier {
     }
   }
 
-  /// 匯出歌單（format: 'm3u8' | 'csv'）；回傳要顯示的訊息（含檔案位置）。
+  /// 匯出歌單（format: 'm3u8' | 'csv' | 'jspf'）；回傳要顯示的訊息（含檔案位置）。
   /// 手機回傳給 Screen 走分享面板，桌面直接寫進匯出資料夾。
   Future<(String path, String kind)> exportPlaylist(String format) async {
     final path = format == 'csv'
         ? await PlaylistShare.exportCsv(_title)
-        : await PlaylistShare.exportM3u8(_title);
+        : format == 'jspf'
+            ? await PlaylistShare.exportJspf(_title)
+            : await PlaylistShare.exportM3u8(_title);
     return (path, format);
   }
 }
