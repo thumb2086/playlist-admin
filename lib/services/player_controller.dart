@@ -9,6 +9,7 @@ import '../models/playlist_item.dart';
 import '../services/config_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/cover_cache.dart';
+import '../services/silence_tail_service.dart';
 import '../services/stream_server.dart';
 import '../services/smtc_service.dart';
 import '../services/playback_history.dart';
@@ -265,14 +266,49 @@ class PlayerController implements JamPlaybackPort {
         _notify();
       }
     } catch (_) {}
+    // 設定頁開啟也是還原點：上次選的裝置還沒套上（例如啟動時清單太晚
+    // 就緒）就在這裡補套。
+    await _restoreAudioDevice();
   }
 
   Future<void> setAudioDevice(AudioDevice d) async {
     audioDevice = d;
     _notify();
+    // 雙播放器都要設：crossfade 換機後輸出裝置才不會跳回系統預設
+    // （原本只設 _player＝活動那顆，淡入交接後另一顆還在舊裝置）。
+    for (final p in [_core.player, _core.other]) {
+      try {
+        await p.setAudioDevice(d);
+      } catch (_) {}
+    }
+    // 持久化：下次啟動還原（Spotube #3295 audio output switching 補全）。
+    ConfigService.instance.config.audioDeviceName = d.name;
+    unawaited(ConfigService.instance.save());
+  }
+
+  /// 還原持久化的音訊輸出裝置；mpv 裝置清單非同步就緒，就緒前重試。
+  Future<void> _restoreAudioDevice({int retries = 0}) async {
+    final want = ConfigService.instance.config.audioDeviceName;
+    if (want.isEmpty || audioDevice?.name == want) return;
+    List<AudioDevice> devs;
     try {
-      await _player.setAudioDevice(d);
-    } catch (_) {}
+      devs = _player.state.audioDevices;
+    } catch (_) {
+      return;
+    }
+    if (devs.isEmpty) {
+      if (retries <= 0) return;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      return _restoreAudioDevice(retries: retries - 1);
+    }
+    AudioDevice? d;
+    for (final e in devs) {
+      if (e.name == want) {
+        d = e;
+        break;
+      }
+    }
+    if (d != null) await setAudioDevice(d);
   }
 
   final _listeners = <VoidCallback>[];
@@ -325,6 +361,8 @@ class PlayerController implements JamPlaybackPort {
     if (p is NativePlayer) {
       p.setProperty('gapless-audio', 'weak').catchError((_) {});
     }
+    // 音訊輸出裝置：還原使用者上次的選擇（mpv 裝置清單非同步就緒，重試套用）。
+    unawaited(_restoreAudioDevice(retries: 8));
     _subscribePlayerEvents();
   // Attach SMTC: media buttons → PlayerController.
     // 無 Flutter 綁定（CLI/引擎無視窗模式）時 SMTC 的 method channel 不可用：
@@ -449,20 +487,32 @@ class PlayerController implements JamPlaybackPort {
   bool _xfading = false;
   Timer? _xfadeTimer;
 
+  /// 智慧過渡：目前曲目的實際音樂結束點（結尾靜音起點，秒）。
+  /// null＝未量到（串流、量測失敗、crossfade 關閉）→ 用全長（舊行為）。
+  double? _musicEndSec;
+
   void _maybeStartCrossfade(Duration p) {
+    final fadeSec = ConfigService.instance.config.crossfadeSec;
+    // 智慧過渡：量到結尾靜音（音樂其實更早就結束）→ 以實際結束點為基準。
+    // 防呆：只信「靜音長度 0.5～20 秒」的結果，異常值退回全長（舊行為）。
+    var trackEnd = _duration;
+    final me = _musicEndSec;
+    if (_duration > Duration.zero && me != null) {
+      final silenceTail = _duration.inMilliseconds / 1000 - me;
+      if (silenceTail > 0.5 && silenceTail <= 20) {
+        trackEnd = Duration(milliseconds: (me * 1000).round());
+      }
+    }
     if (_xfading) {
       // 使用者把進度拉回交叉區之外 → 取消淡入，無縫回到主播放器。
-      final fadeSec =
-          ConfigService.instance.config.crossfadeSec;
       if (fadeSec > 0 &&
           _duration > Duration.zero &&
-          p < _duration - Duration(seconds: fadeSec) - const Duration(seconds: 1)) {
+          p < trackEnd - Duration(seconds: fadeSec) - const Duration(seconds: 1)) {
         _cancelCrossfade();
       }
       return;
     }
     if (kIsWeb || Platform.isAndroid || Platform.isIOS) return;
-    final fadeSec = ConfigService.instance.config.crossfadeSec;
     if (fadeSec <= 0) return;
     if (_currentIsPodcast || _loadFailed || _jamGate != JamGateMode.none) {
       return;
@@ -471,7 +521,7 @@ class PlayerController implements JamPlaybackPort {
         p.inMilliseconds * 2 <= _duration.inMilliseconds) {
       return;
     }
-    if (p < _duration - Duration(seconds: fadeSec)) return;
+    if (p < trackEnd - Duration(seconds: fadeSec)) return;
     if (_q.paths.isEmpty || !_hasMore()) return;
 
     final nextIdx = QueueState.nextIndex(
@@ -621,8 +671,22 @@ class PlayerController implements JamPlaybackPort {
     await _applyLoudnessFor(path);
     final uri = Uri.file(path).toString();
     await _player.open(Media(uri));
+    _loadMusicEndFor(path);
     _pushSmtc();
     _warmLyrics();
+  }
+
+  /// 智慧過渡（Spotube #3295 smart transition）：本機檔載入後背景量
+  /// 「實際音樂結束點」（結尾靜音起點）；crossfade 依它觸發，靜音段不再白等。
+  /// 串流來源不量（臨時檔還在下載，量了不準）→ 維持全長行為。
+  void _loadMusicEndFor(String path) {
+    _musicEndSec = null;
+    if (ConfigService.instance.config.crossfadeSec <= 0) return;
+    final f = File(path);
+    if (!f.existsSync()) return;
+    SilenceTailService.instance.musicEndSec(path).then((v) {
+      if (v != null && v.isFinite && v > 0) _musicEndSec = v;
+    }).catchError((_) {});
   }
 
   /// True streaming: 開 local HTTP 端點讓 mpv 邊下邊播，不再等整首下載完

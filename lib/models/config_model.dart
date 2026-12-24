@@ -50,6 +50,7 @@ class AppConfig {
   bool globalHotkeysEnabled; // 全域快捷鍵：Ctrl+Alt+P 播放/暫停、Ctrl+Alt+←/→ 切歌（預設開）
   String lastSyncHost; // 上次同步成功的電腦基址（完整 URL，手機經電腦轉播用；空=沒連過）
   String syncServerToken; // 遠端同步 token：電腦端驗證 + 手機連線時帶（空=不驗證，僅區網）
+  String audioDeviceName; // mpv 音訊輸出裝置 id（空=auto 系統預設；Spotube #3295）
   List<String> syncLanHosts; // 配對時電腦回的區網基址清單（手機自動區網優先直連用）
   String syncRemoteUrl; // 遠端隧道網址：電腦端隧道服務寫入、手機配對兌換存入（區網不通時備援）
   /// Jam Relay WebSocket URL（可在設定頁修改；空=用內建預設）
@@ -103,6 +104,7 @@ class AppConfig {
     this.syncServerEnabled = false,
     this.trayEnabled = true,
     this.globalHotkeysEnabled = true,
+    this.audioDeviceName = '',
     this.lastSyncHost = '',
     this.syncServerToken = '',
     List<String>? syncLanHosts,
@@ -267,6 +269,7 @@ class AppConfig {
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         trayEnabled: json['tray_enabled'] as bool? ?? true,
         globalHotkeysEnabled: json['global_hotkeys_enabled'] as bool? ?? true,
+        audioDeviceName: json['audio_device_name'] as String? ?? '',
         lastSyncHost: json['last_sync_host'] as String? ?? '',
         syncServerToken: json['sync_server_token'] as String? ?? '',
         syncLanHosts: (json['sync_lan_hosts'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
@@ -321,6 +324,7 @@ class AppConfig {
         'sync_server_enabled': syncServerEnabled,
         'tray_enabled': trayEnabled,
         'global_hotkeys_enabled': globalHotkeysEnabled,
+        'audio_device_name': audioDeviceName,
         'last_sync_host': lastSyncHost,
         'sync_server_token': syncServerToken,
         'sync_lan_hosts': syncLanHosts,
