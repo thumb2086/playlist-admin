@@ -2,6 +2,7 @@ import 'dart:io';
 
 import '../models/playlist_item.dart';
 import '../models/podcast_episode.dart';
+import '../plugins/js_host/js_plugin_host.dart';
 import 'audio_exts.dart';
 import 'config_service.dart';
 import 'fs_paths.dart';
@@ -148,6 +149,19 @@ class PlaybackSources {
         } catch (_) {}
       }
     } catch (_) {}
+    // JS 音源插件備援（YouTube 失敗後、relay 之前；桌面手機都可用）。
+    try {
+      final js = await JsPluginHost.instance.resolveAudio(q);
+      if (js != null) {
+        final url = js['url'] as String;
+        await open(ResolvedPlayback(
+          uri: url,
+          kindLabel: '線上串流（JS 插件 ${js['plugin']}）',
+          sourceDetail: Uri.tryParse(url)?.host ?? '',
+        ));
+        return true;
+      }
+    } catch (_) {}
     if (isMobile) {
       try {
         final host = lastSyncHost.trim();
@@ -188,6 +202,19 @@ class PlaybackSources {
           ));
           return true;
         } catch (_) {}
+      }
+    } catch (_) {}
+    // JS 音源插件備援（一起聽同鏈）。
+    try {
+      final js = await JsPluginHost.instance.resolveAudio(q);
+      if (js != null) {
+        final url = js['url'] as String;
+        await open(ResolvedPlayback(
+          uri: url,
+          kindLabel: '一起聽（JS 插件 ${js['plugin']}）',
+          sourceDetail: Uri.tryParse(url)?.host ?? '',
+        ));
+        return true;
       }
     } catch (_) {}
     try {

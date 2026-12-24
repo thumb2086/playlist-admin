@@ -59,7 +59,10 @@ class JsPluginManifest {
   }
 
   bool get isSupportedApi => api == 1;
-  bool get isSupportedCapability => capability == 'lyrics';
+
+  /// 支援的能力：歌詞來源／音源解析／標籤補充。
+  static const supportedCapabilities = {'lyrics', 'audioSource', 'metadata'};
+  bool get isSupportedCapability => supportedCapabilities.contains(capability);
 
   /// 網域核對：精確相符，或以「.domain」結尾（子網域）。
   bool isDomainAllowed(String host) {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import '../plugins/js_host/js_plugin_host.dart';
 import 'config_service.dart';
 import 'cover_cache.dart';
 import 'metadata_reader.dart';
@@ -545,6 +546,19 @@ class MetadataEnricher {
         } catch (_) {}
       }
     }
+
+    // 1.5 JS metadata 插件備援：Spotify cache 沒補到的欄位交給插件
+    // （只填空欄位，不覆蓋既有值；插件例外出錯就靜默跳過）。
+    try {
+      final js = await JsPluginHost.instance.resolveMetadata(stem, title, artist);
+      if (js != null) {
+        bool good(Object? v) => v is String && v.trim().isNotEmpty;
+        if (good(js['title'])) title ??= js['title'] as String;
+        if (good(js['artist'])) artist ??= js['artist'] as String;
+        if (good(js['album'])) album ??= js['album'] as String;
+        if (good(js['year'])) year ??= js['year'] as String;
+      }
+    } catch (_) {}
 
     // 2. If still no title/artist, try to extract from filename.
     // 檔名慣例是「曲名 - 歌手」（下載時 `${name} - ${artist}`），

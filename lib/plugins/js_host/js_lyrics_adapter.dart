@@ -26,8 +26,13 @@ class JsLyricsAdapter implements LyricsProvider {
 
   @override
   int get priority {
-    final p = sandbox.registered?['priority'];
-    return p is int ? p : (p is num ? p.toInt() : 50);
+    for (final p in sandbox.providers) {
+      if (p['kind'] == 'lyrics') {
+        final v = p['priority'];
+        return v is int ? v : (v is num ? v.toInt() : 50);
+      }
+    }
+    return 50;
   }
 
   @override

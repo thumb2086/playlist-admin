@@ -22,7 +22,7 @@
 | name |  | 顯示名稱 |
 | version |  | 版本字串 |
 | api |  | 插件 API 版本，目前只支援 `1` |
-| capability | ✔ | 目前只支援 `lyrics` |
+| capability | ✔ | `lyrics`（歌詞來源）／`audioSource`（音源解析）／`metadata`（標籤補充） |
 | entry |  | 進入點檔名，預設 `main.js` |
 | allowedDomains | ✔ | 允許 fetch 的網域白名單（精確 host 或其子網域） |
 
@@ -38,12 +38,25 @@
 ```js
 pa.fetch(url, {headers?, timeoutMs?})   // Promise<{status, body}>，限白名單網域
 pa.log(msg)                              // 寫 log
-pa.registerLyricsProvider({              // 註冊歌詞來源（每插件一個）
+pa.registerLyricsProvider({              // 歌詞來源（capability: lyrics）
   id: 'my-source',
   priority: 50,                          // 越小越先試（LRCLib=10、Lyrics.ovh=30）
   fetch(artist, track, album, durationSec)
     // -> Promise<{syncedLyrics?, plainLyrics?, ...} | null>
 })
+pa.registerAudioSourceResolver({         // 音源解析（capability: audioSource）
+  id: 'my-audio',
+  priority: 50,
+  resolve(query)                         // query = 「歌手 - 歌名」查詢字串
+    // -> Promise<{url, headers?, ext?} | null>
+})                                       // 呼叫時機：YouTube 直連失敗後、經電腦轉播之前
+pa.registerMetadataProvider({            // 標籤補充（capability: metadata）
+  id: 'my-meta',
+  priority: 50,
+  fetch(stem, title, artist)             // stem = 檔名（不含副檔名）
+    // -> Promise<{title?, artist?, album?, year?} | null>
+})                                       // 呼叫時機：Spotify cache 未命中後；只填空欄位
 ```
 
-`fetch` 回 `null`（或沒有歌詞欄位）＝找不到，鏈上自動交棒下一個來源。
+回 `null`（或沒有內容欄位／url 非 http(s)）＝找不到，自動交棒下一個來源。
+所有能力都受「來源管理」開關（`sources disable <id>`）控制。

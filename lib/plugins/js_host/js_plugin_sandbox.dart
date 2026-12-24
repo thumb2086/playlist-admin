@@ -18,8 +18,8 @@ import 'pa_bootstrap.dart';
 class JsPluginSandbox {
   final JsPluginManifest manifest;
 
-  /// 註冊成功的 provider 資訊（id、priority）。
-  Map<String, dynamic>? registered;
+  /// 各能力已註冊的 provider 清單（kind、id、priority）。
+  List<Map<String, dynamic>> providers = [];
 
   Isolate? _iso;
   SendPort? _toSandbox;
@@ -70,10 +70,12 @@ class JsPluginSandbox {
             break;
           case 'ready':
             if (!s._ready.isCompleted) {
-              final p = (m['provider'] as Map?)?.cast<String, dynamic>();
-              s.registered = p;
+              s.providers = ((m['providers'] as List?) ?? const [])
+                  .whereType<Map>()
+                  .map((e) => e.cast<String, dynamic>())
+                  .toList();
               // 沒註冊 provider 也是合法載入完成（呼叫時回「未註冊」錯誤）。
-              s._ready.complete(p ?? <String, dynamic>{});
+              s._ready.complete(<String, dynamic>{});
             }
             break;
           case 'callResult':
@@ -132,6 +134,17 @@ class JsPluginSandbox {
   /// 呼叫插件的 lyrics fetch；逾時擊殺整個沙盒。
   Future<Map<String, dynamic>?> callLyricsFetch(
       String artist, String track, String? album, int? durationSec,
+      {Duration? timeout}) {
+    return call('lyrics', <String, dynamic>{
+      'artist': artist,
+      'track': track,
+      'album': album,
+      'durationSec': durationSec,
+    }, timeout: timeout);
+  }
+
+  /// 泛化呼叫：kind ∈ lyrics｜audioSource｜metadata；逾時擊殺整個沙盒。
+  Future<Map<String, dynamic>?> call(String kind, Map<String, dynamic> args,
       {Duration? timeout}) async {
     if (_dead || _iso == null || _toSandbox == null) {
       throw StateError('插件 ${manifest.id} 沙盒已停止');
@@ -141,13 +154,9 @@ class JsPluginSandbox {
     _pendingCalls[callId] = c;
     _toSandbox!.send({
       'type': 'call',
+      'kind': kind,
       'callId': callId,
-      'args': <String, dynamic>{
-        'artist': artist,
-        'track': track,
-        'album': album,
-        'durationSec': durationSec,
-      },
+      'args': args,
     });
     final timer = Timer(timeout ?? _callTimeout, () {
       final pending = _pendingCalls.remove(callId);
@@ -307,8 +316,10 @@ void _sandboxEntryInner(Map msg) {
     final m = msg as Map;
     if (m['type'] == 'call') {
       final callId = (m['callId'] as num).toInt();
+      final kind = m['kind'] as String? ?? 'lyrics';
       final argsJson = jsonEncode(m['args']);
-      final rr = rt.evaluate('__paInvoke($callId, ${jsonEncode(argsJson)})',
+      final rr = rt.evaluate(
+          '__paInvoke($callId, ${jsonEncode(kind)}, ${jsonEncode(argsJson)})',
           sourceUrl: 'pa-invoke');
       if (rr.isError) {
         main.send({
@@ -320,11 +331,22 @@ void _sandboxEntryInner(Map msg) {
     }
   });
   main.send({'type': 'port', 'port': receive.sendPort});
-  // ready＝程式碼評估完成（含 provider 資訊；沒註冊就是 null）。
-  final info = rt.evaluate(
-      '__PA.providerOrder.length ? JSON.stringify({id: __PA.providerOrder[0], priority: Number(__PA.providers[__PA.providerOrder[0]].priority) || 50}) : "null"');
-  final providerInfo = info.stringResult == 'null'
-      ? null
-      : (jsonDecode(info.stringResult) as Map).cast<String, dynamic>();
-  main.send({'type': 'ready', 'provider': providerInfo});
+  // ready＝程式碼評估完成（含各能力已註冊的 provider 清單）。
+  final info = rt.evaluate('JSON.stringify(__PA.providers)');
+  final providers = <Map<String, dynamic>>[];
+  try {
+    final decoded = jsonDecode(info.stringResult) as Map;
+    decoded.forEach((kind, list) {
+      for (final d in (list as List)) {
+        if (d is Map) {
+          providers.add(<String, dynamic>{
+            'kind': kind,
+            'id': d['id'],
+            'priority': (d['priority'] as num?)?.toInt() ?? 50,
+          });
+        }
+      }
+    });
+  } catch (_) {}
+  main.send({'type': 'ready', 'providers': providers});
 }

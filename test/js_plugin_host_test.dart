@@ -232,4 +232,106 @@ pa.registerLyricsProvider({
       host.dispose();
     });
   });
+
+  group('音源解析（audioSource）', () {
+    late HttpServer server;
+    setUp(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        req.response.write(jsonEncode({
+          'url': 'http://127.0.0.1:${server.port}/audio/track.m4a',
+        }));
+        await req.response.close();
+      });
+    });
+    tearDown(() async {
+      await server.close(force: true);
+    });
+
+    test('插件解析出直鏈（經白名單 fetch 查表）', () async {
+      final host = JsPluginHost.instance;
+      final manifest = JsPluginManifest(
+          id: 'test-audio',
+          name: '測試音源',
+          version: '1.0.0',
+          api: 1,
+          capability: 'audioSource',
+          entry: 'main.js',
+          allowedDomains: ['127.0.0.1']);
+      final code = '''
+pa.registerAudioSourceResolver({
+  id: 'test-audio',
+  priority: 10,
+  resolve: function(query) {
+    return pa.fetch('http://127.0.0.1:${server.port}/resolve?q=' + encodeURIComponent(query))
+      .then(function(r) { return JSON.parse(r.body); });
+  }
+});
+''';
+      final err = await host.loadFromMemory(manifest, code);
+      expect(err, isNull);
+      final r = await host.resolveAudio('告五人 愛人錯過');
+      expect(r, isNotNull);
+      expect(r!['url'], contains('/audio/track.m4a'));
+      expect(r['plugin'], 'test-audio');
+      host.dispose();
+    });
+
+    test('非 http url 被 JS 端驗證攔下（回 null）', () async {
+      final host = JsPluginHost.instance;
+      final manifest = JsPluginManifest(
+          id: 'test-audio-bad',
+          name: '測試壞音源',
+          version: '1.0.0',
+          api: 1,
+          capability: 'audioSource',
+          entry: 'main.js',
+          allowedDomains: ['127.0.0.1']);
+      const code = '''
+pa.registerAudioSourceResolver({
+  id: 'test-audio-bad',
+  priority: 10,
+  resolve: function(query) {
+    return Promise.resolve({url: 'file:///C:/Windows/media/ding.wav'});
+  }
+});
+''';
+      final err = await host.loadFromMemory(manifest, code);
+      expect(err, isNull);
+      final r = await host.resolveAudio('anything');
+      expect(r, isNull); // bootstrap 的 url 驗證把非 http(s) 視同找不到
+      host.dispose();
+    });
+  });
+
+  group('標籤補充（metadata）', () {
+    test('插件補上 Spotify cache 沒有的 album/year', () async {
+      final host = JsPluginHost.instance;
+      final manifest = JsPluginManifest(
+          id: 'test-meta',
+          name: '測試標籤',
+          version: '1.0.0',
+          api: 1,
+          capability: 'metadata',
+          entry: 'main.js',
+          allowedDomains: ['127.0.0.1']);
+      const code = '''
+pa.registerMetadataProvider({
+  id: 'test-meta',
+  priority: 10,
+  fetch: function(stem, title, artist) {
+    return Promise.resolve({album: 'JS 補的專輯', year: '2024'});
+  }
+});
+''';
+      final err = await host.loadFromMemory(manifest, code);
+      expect(err, isNull);
+      final r = await host.resolveMetadata('some-stem', null, null);
+      expect(r, isNotNull);
+      expect(r!['album'], 'JS 補的專輯');
+      expect(r['year'], '2024');
+      expect(r['plugin'], 'test-meta');
+      host.dispose();
+    });
+  });
 }
