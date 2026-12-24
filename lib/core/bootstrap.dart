@@ -15,6 +15,7 @@ import '../services/log_manager.dart';
 import '../services/media_session_service.dart';
 import '../services/player_controller.dart';
 import '../services/spotify_session.dart';
+import '../plugins/js_host/js_plugin_host.dart';
 
 /// GUI 啟動順序集中點（Phase 5）：main 只留 CLI 分派與 runApp。
 ///
@@ -43,6 +44,14 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   // 死開關接線：debug 模式控制 LogManager 是否寫 DEBUG 行。
   LogManager.instance.debugEnabled =
       ConfigService.instance.config.debugMode;
+  // JS 插件宿主（插件沙盒 Phase B）：非阻塞載入 <basePath>/plugins/，
+  // 載入失敗只記 log，不影響啟動。
+  if (basePath.isNotEmpty) {
+    unawaited(JsPluginHost.instance
+        .loadAll(basePath)
+        .catchError((Object e) =>
+            LogManager.instance.error('JS 插件宿主載入失敗: $e')));
+  }
   await SpotifySession.instance.load();
   MediaKit.ensureInitialized();
   PlayerController.instance.init();
@@ -79,6 +88,13 @@ Future<void> bootstrapCli() async {
   try {
     MediaKit.ensureInitialized();
   } catch (_) {}
+  // JS 插件宿主：CLI／引擎也要能用到插件來源（歌詞鏈等）。
+  final basePath = ConfigService.instance.config.basePath;
+  if (basePath.isNotEmpty) {
+    await JsPluginHost.instance.loadAll(basePath).catchError((Object e) {
+      LogManager.instance.error('JS 插件宿主載入失敗: $e');
+    });
+  }
 }
 
 /// Groq 金鑰接線（GUI 與 Podcast 管線共用）：env 優先，否則用 config。

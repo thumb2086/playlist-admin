@@ -4,6 +4,8 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
+  audiotags
+  flutter_js
   media_kit_libs_windows_audio
   permission_handler_windows
   share_plus

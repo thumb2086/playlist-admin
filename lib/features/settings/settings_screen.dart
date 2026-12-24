@@ -11,6 +11,7 @@ import '../../services/discord_rpc_service.dart';
 import '../../services/cover_cache.dart';
 import '../../plugins/providers/lyrics_provider_registry.dart';
 import '../../plugins/plugin_registry.dart';
+import '../../plugins/js_host/js_plugin_host.dart';
 import '../../services/i18n.dart';
 import '../../services/log_manager.dart';
 import '../../services/stream_server.dart';
@@ -242,7 +243,7 @@ class _SettingsPageState extends State<SettingsPage> {
               DropdownMenuItem(value: '5', child: Text('5 秒')),
               DropdownMenuItem(value: '8', child: Text('8 秒')),
             ],
-            onChanged: (v) { c.crossfadeSec = int.tryParse(v ?? '0') ?? 0; _saveQuiet(); setState(() {}); },
+            onChanged: (v) { c.crossfadeSec = int.tryParse(v) ?? 0; _saveQuiet(); setState(() {}); },
           ),
           // 音訊輸出裝置（Spotube 同款，桌面）：mpv 初始化後才有裝置清單。
           if (!kIsWeb &&
@@ -323,6 +324,46 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             }).toList();
           }(),
+          // JS 插件宿主：資料夾位置、載入失敗原因、重載（插件沙盒 Phase B）。
+          if (!isMobile) ...[
+            const SizedBox(height: 8),
+            Builder(builder: (ctx) {
+              final basePath = ConfigService.instance.config.basePath;
+              final host = JsPluginHost.instance;
+              final dirText =
+                  basePath.isEmpty ? '' : host.pluginsDirPath(basePath);
+              final loadedCount = host.loadedIds.length;
+              final errText = host.loadErrors.entries
+                  .map((e) => '${e.key}: ${e.value}')
+                  .join('；');
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        'JS 插件：已載入 $loadedCount 個 · 資料夾 $dirText（每個插件一個子資料夾，內含 plugin.json 與 main.js；網路僅限 manifest 允許的網域）',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textMuted)),
+                    if (errText.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text('載入失敗：$errText',
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.orangeAccent)),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          await host.reloadAll();
+                          if (ctx.mounted) setState(() {});
+                        },
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('重新載入插件'),
+                      ),
+                    ),
+                  ]);
+            }),
+          ],
 
         ]),
         const SizedBox(height: 12),

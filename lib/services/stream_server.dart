@@ -248,7 +248,7 @@ class StreamServer {
         await request.response.close();
         return;
       }
-      final total = ur.contentLength ?? -1;
+      final total = ur.contentLength;
       cacheSink = cacheFile.openWrite();
       var received = 0;
       await for (final chunk in ur) {

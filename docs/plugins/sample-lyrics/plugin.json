@@ -1,0 +1,10 @@
+{
+  "id": "sample-lyrics",
+  "name": "範例：LRCLib（JS 插件版）",
+  "version": "1.0.0",
+  "api": 1,
+  "capability": "lyrics",
+  "entry": "main.js",
+  "description": "示範 JS 插件結構：向 lrclib.net 查同步歌詞（功能與內建 LRCLib 來源相同，可當模板改）",
+  "allowedDomains": ["lrclib.net"]
+}

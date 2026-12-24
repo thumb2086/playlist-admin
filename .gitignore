@@ -57,3 +57,6 @@ node_modules/
 
 # 舊安裝包不入版控（曾把 2.15.x 舊檔附上每個 Release）
 installer/*.exe
+
+# flutter_js test runtime DLL (copied by test setUpAll)
+quickjs_c_bridge.dll

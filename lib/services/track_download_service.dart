@@ -48,7 +48,6 @@ class TrackDownloadService extends ChangeNotifier {
 
   static const int segmentCount = 4;
   static const Duration _connectTimeout = Duration(seconds: 30);
-  static const Duration _requestTimeout = Duration(minutes: 5);
 
   final List<TrackDlTask> tasks = [];
   bool _running = false;
