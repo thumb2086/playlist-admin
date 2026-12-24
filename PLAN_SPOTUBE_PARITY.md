@@ -1,13 +1,13 @@
 # playlist-admin ↔ Spotube 功能補足計畫（v2.17+）
 
-> 本計畫以 Spotube v6 beta 的功能矩陣為 đối照，對齊到本 app 的「Sync + Pipeline 工具」定位，
-> 並 distinguishing ** lyrics provider/music source plugin**、**本機 GUI 播放器**、**移動端**、**桌面系統整合** 四大 axis。
+> 本計畫以 Spotube v6 beta 的功能矩陣為對照，對齊到本 app 的「Sync + Pipeline 工具」定位，
+> 並區分**歌詞 provider／音源插件**、**本機 GUI 播放器**、**行動端**、**桌面系統整合**四大軸線。
 >
 > 先前已完成：Lyrics Provider 層（v2.16.0）、Spotify PKCE OAuth（v2.17.0-alpha.1）。
 >
 > ---
 >
-> ## §1 現況 inventory（本 app 已具備）
+> ## §1 現況盤點（本 app 已具備）
 >
 > - GUI (Flutter, Windows primarily)：Home, Search, Jam, Library, Pipeline, Stats, Settings, PlaylistDetail, AudioExtractor, Download, Lyrics, Sync
 > - 音樂來源：YouTube via yt-dlp、Spotify metadata (GQL persisted)、RSS podcast pipeline
@@ -19,7 +19,7 @@
 >
 > ---
 >
-> ## §2 待補功能（Spotube parity）— phân級
+> ## §2 待補功能（Spotube parity）— 分級
 >
 > ### P0 (v2.17–v2.18, 6–8 weeks) — playback core & library sources
 >
@@ -74,9 +74,9 @@
 >
 > ---
 >
-> ## §4 Plugin ecosystem compat strategy
+> ## §4 Plugin ecosystem compat strategy（2026-12-24 更新為現況）
 >
-> Spotube v6 is Kotlin/JS via Zipline — **not portable** to this Flutter app without rewriting host (~M sdk). Decision: **keep Dart interface plugins** (current `Plugin`/`LyricsProvider`), ship curated provider libraries as pub packages consumed at build time, documented API parity but no third-party distributed .smplug. Advantages: simpler delivery, less supply-chain risk; tradeoff: no "install random plugin from hub".
+> Spotube v6 是 Kotlin/JS via Zipline——不直接移植。**實際落地（v2.18.4 起）**：本 app 已實作 **QuickJS 隔離沙盒**（`lib/plugins/js_host/`：`js_plugin_host.dart` 每插件一個 isolate＋逾時看門狗、`js_plugin_sandbox.dart` 白名單 fetch、`js_plugin_manifest.dart`），JS 插件從 `Music\playlist-admin\plugins\` 載入並接進 `LyricsProviderRegistry`；設定頁有來源開關（`settings_screen.dart`）。策略：**不追 Zipline 完全相容**，文件見 `docs/PLUGINS.md`；Dart 端 `Plugin`／`LyricsProvider` 介面仍保留給編譯期 provider。優點：供應鏈風險低、可測試；取捨：沒有「從 hub 安裝任意插件」。
 >
 > ---
 >
@@ -91,7 +91,7 @@
 >
 > ---
 >
-> ## §6 养護/測試
+> ## §6 養護／測試
 >
 > - Mock Spotify Web API in unit tests for `/me/playlists` and token refresh
 > - Desktop GUI smoke (drag&drop install, tray controls), mobile (Android Auto minimal)

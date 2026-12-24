@@ -1,8 +1,11 @@
 # Spotube 邏輯整合報告
 
-## 一、Spotube 架構概覽
+> **2026-12-24 更新**：本報告寫於 2026-10-27、Spotube 的 Flutter 時代。
+> 上游現況（HEAD `8fbb86ea`，v6.2.0，2026-12-07）已改為 **Compose Multiplatform（Kotlin）＋Zipline（Cash App 的 JS 插件引擎）＋Rust（metadata）**，不再是 Flutter＋Hetu Script；下方「關鍵套件」為當年 Flutter 版依賴，僅供歷史對照。目前對標基準請看 `PLAN_SPOTUBE_PARITY.md` 與 `C:\Users\CPXru\Desktop\thumb\03_Reference\upstream\spotube`。
 
-Spotube 是跨平台音樂串流 app（Flutter），核心設計：
+## 一、Spotube 架構概覽（歷史：Flutter 時代）
+
+Spotube 是跨平台音樂串流 app（當年為 Flutter），核心設計：
 
 ```
 插件系統 (Hetu Script) → Spotify metadata（歌名、藝人、封面、歌詞）

@@ -349,12 +349,12 @@ class GroqNativeService {
   ///
   /// 目前統一打 STT 專用端點：認證 header 是 `X-API-Key`（不是 Bearer）。
   /// 模型名、multipart 格式、回應格式、計費皆與原本相同。
-  /// 覆寫方式：環境變數 `PA_STT_BASE_URL`。
-  // 預設直連 api.groq.com（不經自架 STT 伺服器）。
+  /// 覆寫方式：環境變數 `PA_STT_BASE_URL`（優先於 config）。
+  // 預設走自家 CF 中轉（config 的 stt_base_url，預設 groq.zixilive.dpdns.org）；
+  // 清空 stt_base_url（存空字串）＝直連 api.groq.com（gsk_ key）。
   // 背景：自架 STT（stt.twonline.dpdns.org）是繞過 Vercel 4.3MB body 限制
   // 而架設的 byte 代理（lease/report 計費）。全面改 CF 後該限制不存在了，
   // 而且 2026-11-15 該服務整體掛掉（530/1033），整批轉錄失敗。
-  // 需要自架 STT 時才用 PA_STT_BASE_URL 顯式指定（例如內網測試）。
   static String sttBaseUrl() {
     final env = Platform.environment['PA_STT_BASE_URL']?.trim() ?? '';
     if (env.isNotEmpty) return env.replaceAll(RegExp(r'/+$'), '');
@@ -379,7 +379,7 @@ class GroqNativeService {
   static bool sttNeedsDirectFallback() =>
       sttBaseUrl().isNotEmpty && sttToken() == null;
 
-  /// 轉錄端點：有設 PA_STT_BASE_URL → 自架 STT；否則 → 直連 api.groq.com。
+  /// 轉錄端點：端點有值 → 中轉／自架 STT；清空 → 直連 api.groq.com。
 static String transcribeUrl() {
   final b = sttBaseUrl();
   if (b.isEmpty || sttNeedsDirectFallback()) return directSttUrl;

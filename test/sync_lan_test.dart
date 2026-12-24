@@ -39,6 +39,7 @@ void main() {
   tearDown(() async {
     SyncServer.instance.debugMusicRoot = null;
     SyncServer.instance.debugPlaylistsRoot = null;
+    SyncServer.instance.debugUdpPort = null;
     await SyncServer.instance.stop();
   });
 
@@ -108,11 +109,18 @@ void main() {
   });
 
   test('UDP 發現回應', () async {
+    // 本機若已有執行中的 App，UDP 15486 會被它佔用並搶先回應（實測收到
+    // 外部執行個體的 15487）。測試改綁隨機高埠（debugUdpPort），
+    // 確保收到的 herePrefix 回應來自本次測試的 server，斷言維持強等值。
+    final probe = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    final testUdpPort = probe.port;
+    probe.close(); // RawSocket.close() 是同步 void，不可 await。
+    SyncServer.instance.debugUdpPort = testUdpPort;
     await SyncServer.instance.start();
     final sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     try {
       sock.send(utf8.encode(SyncServer.discoverMagic),
-          InternetAddress.loopbackIPv4, SyncServer.udpPort);
+          InternetAddress.loopbackIPv4, testUdpPort);
       final completer = Completer<String>();
       final sub = sock.listen((e) {
         if (e != RawSocketEvent.read) return;

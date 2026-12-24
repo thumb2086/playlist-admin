@@ -56,6 +56,10 @@ class SyncServer {
   /// 測試/特殊用途覆寫：不讀全域 config，直接指定要服的音樂目錄。
   String? debugMusicRoot;
 
+  /// 測試用 UDP 發現埠覆寫（null = 預設 15486）。本機已有執行中的 App
+  /// 佔用 15486 時，測試改綁隨機高埠，避免收到外部執行個體的回應。
+  int? debugUdpPort;
+
   /// 同上：歌單目錄覆寫（回環測試 server/client 同行程，config 切換會互相踩）。
   String? debugPlaylistsRoot;
 
@@ -147,7 +151,8 @@ class SyncServer {
     _http!.listen(_handle);
     // UDP 發現回應。
     try {
-      _udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, udpPort);
+      _udp = await RawDatagramSocket.bind(
+          InternetAddress.anyIPv4, debugUdpPort ?? udpPort);
       _udp!.broadcastEnabled = true;
       _udpSub = _udp!.listen((e) {
         if (e != RawSocketEvent.read) return;
