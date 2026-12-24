@@ -470,7 +470,7 @@ class _PButton extends StatelessWidget {
             ? AppColors.accent
             : (color != null ? Colors.transparent : AppColors.cardHover),
         foregroundColor:
-            isPrimary ? Colors.black : (color ?? AppColors.text),
+            isPrimary ? AppColors.accentInk : (color ?? AppColors.text),
         side: color != null && !isPrimary
             ? BorderSide(color: color!.withValues(alpha: 0.65))
             : (isPrimary

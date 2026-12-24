@@ -230,7 +230,7 @@ class _PlayerBarState extends State<PlayerBar> {
           ),
           child: IconButton(
             icon: Icon(_ctrl.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                size: 24, color: Colors.black),
+                size: 24, color: AppColors.accentInk),
             onPressed: canPlay ? _ctrl.togglePlay : null,
             padding: EdgeInsets.zero,
           ),
@@ -908,7 +908,7 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
             height: 64,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                  colors: [AppColors.accent, Color(0xFF169C46)]),
+                  colors: [AppColors.accent, AppColors.accentPress]),
               shape: BoxShape.circle,
             ),
             child: IconButton(
@@ -917,7 +917,7 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
                       ? Icons.pause_rounded
                       : Icons.play_arrow_rounded,
                   size: 34,
-                  color: Colors.black),
+                  color: AppColors.accentInk),
               onPressed: _ctrl.togglePlay,
               padding: EdgeInsets.zero,
             ),

@@ -111,7 +111,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: AppColors.accentInk,
                 ),
                 child: Text(_page == 3 ? '開始使用' : '下一步'),
               ),
@@ -214,7 +214,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-              size: 16, color: ok ? const Color(0xFF2ECC71) : AppColors.error),
+              size: 16, color: ok ? AppColors.success : AppColors.error),
           const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

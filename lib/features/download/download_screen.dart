@@ -229,7 +229,7 @@ class _PodcastTabState extends State<_PodcastTab> {
             decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.notifications_active, size: 14, color: Color(0xFFCE93D8)),
+                const Icon(Icons.notifications_active, size: 14, color: AppColors.chartFlac),
                 const SizedBox(width: 4),
                 Text('已訂閱 (${_vm.subscriptions.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
@@ -242,7 +242,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                     icon: const Icon(Icons.play_arrow_rounded, size: 12),
                     label: const Text('Podcast 流程', style: TextStyle(fontSize: 10)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFCE93D8), foregroundColor: Colors.black,
+                      backgroundColor: AppColors.chartFlac, foregroundColor: AppColors.accentInk,
                       padding: const EdgeInsets.symmetric(horizontal: 8), visualDensity: VisualDensity.compact),
                   ),
                 ),
@@ -256,7 +256,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                       : Icons.podcasts,
                       size: 14,
                       color: PodcastService.isYtChannelUrl(e.value)
-                          ? const Color(0xFFFF6B6B)
+                          ? AppColors.chartCoral
                           : AppColors.textMuted),
                   const SizedBox(width: 6),
                   Expanded(child: Text(e.key, style: const TextStyle(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -543,7 +543,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
       ],
       const SizedBox(height: 16),
       // MP3 batch section
-      _buildBatchSection('mp3', Icons.music_note_rounded, const Color(0xFF4FC3F7),
+      _buildBatchSection('mp3', Icons.music_note_rounded, AppColors.chartMp3,
         _vm.mp3Missing, _vm.mp3Scanning, _vm.mp3Downloading, _vm.mp3Current, _vm.mp3Total, _vm.mp3CurrentSong),
       const SizedBox(height: 16),
       Text(t('download.log'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
@@ -633,7 +633,7 @@ class _ActionBtn extends StatelessWidget {
       label: Text(label, style: const TextStyle(fontSize: 12)),
       style: ElevatedButton.styleFrom(
         backgroundColor: isPrimary ? AppColors.accent : AppColors.surfaceLight,
-        foregroundColor: isPrimary ? Colors.black : AppColors.text,
+        foregroundColor: isPrimary ? AppColors.accentInk : AppColors.text,
         disabledBackgroundColor: AppColors.surfaceLight.withValues(alpha: 0.5),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),

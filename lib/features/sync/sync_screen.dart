@@ -94,7 +94,7 @@ class _SyncPageState extends State<SyncPage> {
             onPressed: () => Navigator.of(context).pop(true),
             style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.error,
-                foregroundColor: Colors.black),
+                foregroundColor: AppColors.accentInk),
             child: const Text('清除'),
           ),
         ],
@@ -138,7 +138,7 @@ class _SyncPageState extends State<SyncPage> {
                   label: const Text('掃 QR 配對'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.black,
+                    foregroundColor: AppColors.accentInk,
                   ),
                 ),
               ),
@@ -270,7 +270,7 @@ class _SyncPageState extends State<SyncPage> {
                         : '一鍵同步（${_vm.missing.length}）'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: AppColors.accentInk,
                     ),
                   ),
                 ),

@@ -328,8 +328,8 @@ class _SearchPageState extends State<SearchPage> {
                   icon: const Icon(Icons.login_rounded, size: 18),
                   label: const Text('Spotify 登入'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1DB954),
-                    foregroundColor: Colors.black,
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: AppColors.accentInk,
                   ),
                 ),
               ]),

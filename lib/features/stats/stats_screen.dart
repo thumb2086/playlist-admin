@@ -48,29 +48,29 @@ class _StatsPageState extends State<StatsPage> {
         Row(children: [
           Expanded(child: _MetricCard(t('stats.total_files'), '$total', Icons.audio_file_rounded, AppColors.text, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.mp3'), '${_vm.mp3}', Icons.music_note_rounded, const Color(0xFF4FC3F7), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.mp3'), '${_vm.mp3}', Icons.music_note_rounded, AppColors.chartMp3, _vm.loading)),
           if (_vm.flac > 0) ...[
             const SizedBox(width: 10),
-            Expanded(child: _MetricCard(t('stats.flac'), '${_vm.flac}', Icons.library_music_rounded, const Color(0xFFCE93D8), _vm.loading)),
+            Expanded(child: _MetricCard(t('stats.flac'), '${_vm.flac}', Icons.library_music_rounded, AppColors.chartFlac, _vm.loading)),
           ],
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.txt'), '${_vm.txt}', Icons.description_outlined, const Color(0xFFA5D6A7), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.txt'), '${_vm.txt}', Icons.description_outlined, AppColors.chartTxt, _vm.loading)),
         ]),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: _MetricCard(t('stats.storage'), '${_vm.sizeGb.toStringAsFixed(1)} GB', Icons.storage_rounded, AppColors.accent, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.saved'), '${_vm.savedGb.toStringAsFixed(1)} GB', Icons.save_alt_rounded, const Color(0xFF4FC3F7), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.saved'), '${_vm.savedGb.toStringAsFixed(1)} GB', Icons.save_alt_rounded, AppColors.chartMp3, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.duplicates'), '${_vm.duplicates}', Icons.copy_rounded, const Color(0xFFF06292), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.duplicates'), '${_vm.duplicates}', Icons.copy_rounded, AppColors.chartCoral, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.cross_dup'), '${_vm.crossDup}', Icons.filter_none_rounded, const Color(0xFFFFB74D), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.cross_dup'), '${_vm.crossDup}', Icons.filter_none_rounded, AppColors.gold, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.playlists'), '${_vm.playlists}', Icons.playlist_play_rounded, const Color(0xFF81D4FA), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.playlists'), '${_vm.playlists}', Icons.playlist_play_rounded, AppColors.chartMp3, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.entries'), '${_vm.entries}', Icons.list_alt_rounded, const Color(0xFFFFF176), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.entries'), '${_vm.entries}', Icons.list_alt_rounded, AppColors.chartFlac, _vm.loading)),
           const SizedBox(width: 10),
-          Expanded(child: _MetricCard(t('stats.podcast'), '${_vm.podcast}', Icons.podcasts, const Color(0xFFEF5350), _vm.loading)),
+          Expanded(child: _MetricCard(t('stats.podcast'), '${_vm.podcast}', Icons.podcasts, AppColors.chartCoral, _vm.loading)),
         ]),
         const SizedBox(height: 24),
         // History charts
@@ -99,9 +99,9 @@ class _StatsPageState extends State<StatsPage> {
                     height: 180,
                     child: PieChart(PieChartData(
                       sections: [
-                        if (_vm.mp3 > 0) PieChartSectionData(value: _vm.mp3.toDouble(), color: const Color(0xFF4FC3F7), title: '', radius: 50),
-                        if (_vm.flac > 0) PieChartSectionData(value: _vm.flac.toDouble(), color: const Color(0xFFCE93D8), title: '', radius: 50),
-                        if (_vm.txt > 0) PieChartSectionData(value: _vm.txt.toDouble(), color: const Color(0xFFA5D6A7), title: '', radius: 50),
+                        if (_vm.mp3 > 0) PieChartSectionData(value: _vm.mp3.toDouble(), color: AppColors.chartMp3, title: '', radius: 50),
+                        if (_vm.flac > 0) PieChartSectionData(value: _vm.flac.toDouble(), color: AppColors.chartFlac, title: '', radius: 50),
+                        if (_vm.txt > 0) PieChartSectionData(value: _vm.txt.toDouble(), color: AppColors.chartTxt, title: '', radius: 50),
                       ],
                       centerSpaceRadius: 30,
                       sectionsSpace: 3,
@@ -112,13 +112,13 @@ class _StatsPageState extends State<StatsPage> {
                 Expanded(
                   flex: 2,
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _Legend('MP3', '${_vm.mp3}', const Color(0xFF4FC3F7)),
+                    _Legend('MP3', '${_vm.mp3}', AppColors.chartMp3),
                     if (_vm.flac > 0) ...[
                       const SizedBox(height: 6),
-                      _Legend('FLAC', '${_vm.flac}', const Color(0xFFCE93D8)),
+                      _Legend('FLAC', '${_vm.flac}', AppColors.chartFlac),
                     ],
                     const SizedBox(height: 6),
-                    _Legend('TXT', '${_vm.txt}', const Color(0xFFA5D6A7)),
+                    _Legend('TXT', '${_vm.txt}', AppColors.chartTxt),
                   ]),
                 ),
               ]),
@@ -403,9 +403,9 @@ class _StatsPageState extends State<StatsPage> {
 
   Color _colorForFormat(String fmt) {
     switch (fmt) {
-      case 'MP3': return const Color(0xFF4FC3F7);
-      case 'FLAC': return const Color(0xFFCE93D8);
-      case 'TXT': return const Color(0xFFA5D6A7);
+      case 'MP3': return AppColors.chartMp3;
+      case 'FLAC': return AppColors.chartFlac;
+      case 'TXT': return AppColors.chartTxt;
       default: return AppColors.textMuted;
     }
   }
@@ -418,7 +418,7 @@ class _StatsPageState extends State<StatsPage> {
     final maxV = sorted.last;
     final p10 = sorted[(values.length * 0.1).toInt()];
     final p90 = sorted[(values.length * 0.9).clamp(0, values.length - 1).toInt()];
-    final accent = label == 'MP3' ? const Color(0xFF4FC3F7) : const Color(0xFFFFB74D);
+    final accent = label == 'MP3' ? AppColors.chartMp3 : AppColors.gold;
 
     // Narrower buckets centered around -14 for better distribution visibility
     final ranges = [const [-35.0, -16.0], const [-16.0, -15.5], const [-15.5, -15.0],
@@ -510,8 +510,8 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   Widget _buildPlaylistChart() {
-    final colors = [AppColors.accent, const Color(0xFF4FC3F7), const Color(0xFFFFB74D),
-                    const Color(0xFFCE93D8), const Color(0xFF80CBC4), const Color(0xFFF06292)];
+    // 方向 C 圖表色序（第一色是產品主燈音樂綠；只做資料編碼，不參與 UI 主燈）。
+    const colors = AppColors.chartSeries;
     final plNames = <String>{};
     for (final s in _vm.history) {
       plNames.addAll(s.playlistMatched.keys);

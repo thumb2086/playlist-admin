@@ -448,14 +448,14 @@ class _SettingsPageState extends State<SettingsPage> {
         Center(
           child: Container(
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.accent, Color(0xFF169C46)]),
+              gradient: const LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
               borderRadius: BorderRadius.circular(10),
             ),
             child: ElevatedButton(
               onPressed: _save,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.transparent, shadowColor: Colors.transparent,
-                foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 14),
+                foregroundColor: AppColors.accentInk, padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 14),
               ),
               child: Text(t('settings.save'), style: const TextStyle(fontWeight: FontWeight.bold)),
             ),

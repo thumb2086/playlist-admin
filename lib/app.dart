@@ -324,7 +324,7 @@ class _MainShellState extends State<MainShell> {
               onPressed: _tourNext,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
-                foregroundColor: Colors.black,
+                foregroundColor: AppColors.accentInk,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               ),
               child: Text(last ? '完成' : '下一頁', style: const TextStyle(fontSize: 11)),
@@ -559,25 +559,25 @@ class _MobileUpdateBanner extends StatelessWidget {
             color: AppColors.accent,
             padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
             child: Row(children: [
-              const Icon(Icons.check_circle, size: 18, color: Colors.black),
+              const Icon(Icons.check_circle, size: 18, color: AppColors.accentInk),
               const SizedBox(width: 10),
               const Expanded(
                 child: Text('更新已下載完成',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: Colors.black)),
+                        color: AppColors.accentInk)),
               ),
               TextButton(
                 onPressed: svc.launchInstaller,
                 child: const Text('安裝',
                     style: TextStyle(
-                        color: Colors.black, fontWeight: FontWeight.bold)),
+                        color: AppColors.accentInk, fontWeight: FontWeight.bold)),
               ),
               IconButton(
                 tooltip: '關閉',
                 onPressed: svc.reset,
-                icon: const Icon(Icons.close, size: 18, color: Colors.black),
+                icon: const Icon(Icons.close, size: 18, color: AppColors.accentInk),
               ),
             ]),
           );
@@ -720,7 +720,7 @@ class _SidebarState extends State<_Sidebar> {
                     color: AppColors.accent,
                     borderRadius: BorderRadius.all(Radius.circular(10)),
                   ),
-                  child: const Icon(Icons.queue_music_rounded, color: Colors.black, size: 20),
+                  child: const Icon(Icons.queue_music_rounded, color: AppColors.accentInk, size: 20),
                 ),
                 const SizedBox(width: 10),
                 Column(
@@ -962,9 +962,9 @@ class _SidebarState extends State<_Sidebar> {
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                 decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(8)),
                 child: const Row(children: [
-                  Icon(Icons.check_circle, size: 12, color: Color(0xFF000000)),
+                  Icon(Icons.check_circle, size: 12, color: AppColors.accentInk),
                   SizedBox(width: 4),
-                  Text('安裝更新', style: TextStyle(color: Color(0xFF000000), fontSize: 10, fontWeight: FontWeight.w600)),
+                  Text('安裝更新', style: TextStyle(color: AppColors.accentInk, fontSize: 10, fontWeight: FontWeight.w600)),
                 ]),
               ),
             ),
@@ -1013,7 +1013,7 @@ class _Header extends StatelessWidget {
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28),
             ),
-          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.25, letterSpacing: -0.4)),
           const Spacer(),
         ],
       ),

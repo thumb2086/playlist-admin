@@ -129,7 +129,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
                 shadowColor: Colors.transparent,
-                foregroundColor: Colors.black,
+                foregroundColor: AppColors.accentInk,
               ),
               child: const Text('執行安裝',
                   style: TextStyle(fontWeight: FontWeight.bold)),
@@ -147,7 +147,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
                 shadowColor: Colors.transparent,
-                foregroundColor: Colors.black,
+                foregroundColor: AppColors.accentInk,
               ),
               child: const Text('重試下載',
                   style: TextStyle(fontWeight: FontWeight.bold)),
@@ -172,7 +172,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
                 shadowColor: Colors.transparent,
-                foregroundColor: Colors.black,
+                foregroundColor: AppColors.accentInk,
               ),
               child: const Text('前景下載',
                   style: TextStyle(fontWeight: FontWeight.bold)),

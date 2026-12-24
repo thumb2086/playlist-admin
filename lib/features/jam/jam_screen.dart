@@ -91,7 +91,7 @@ class _JamPageState extends State<JamPage> {
                 label: const Text('建立新房間（我是房主）'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: AppColors.accentInk,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
               ),

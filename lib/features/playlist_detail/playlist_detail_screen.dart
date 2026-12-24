@@ -188,7 +188,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     label: const Text('播放全部'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: AppColors.accentInk,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     ),
                   ),

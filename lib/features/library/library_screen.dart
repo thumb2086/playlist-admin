@@ -564,7 +564,7 @@ class _GradientBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.accent, Color(0xFF169C46)]),
+        gradient: const LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
         borderRadius: BorderRadius.circular(8),
       ),
       child: ElevatedButton.icon(
@@ -574,7 +574,7 @@ class _GradientBtn extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.transparent,
           shadowColor: Colors.transparent,
-          foregroundColor: Colors.black,
+          foregroundColor: AppColors.accentInk,
         ),
       ),
     );
