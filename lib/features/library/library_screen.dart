@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../app.dart';
 import '../../services/config_service.dart';
 import '../../services/i18n.dart';
 import '../../services/playlist_parser.dart';
+import '../../services/playlist_share.dart';
 import '../../models/playlist.dart';
 import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../spotify_library/spotify_library_screen.dart';
@@ -65,6 +67,36 @@ class LibraryPageState extends State<LibraryPage> {
     if (msg != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+    }
+  }
+
+  bool _importing = false;
+
+  /// 匯入歌單：挑 m3u8/m3u → 複製進歌單目錄 → 重新整理。
+  Future<void> _importPlaylist() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    try {
+      final r = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['m3u8', 'm3u'],
+        withData: false,
+      );
+      final path = r?.files.single.path;
+      if (path == null || !mounted) return;
+      final (count, name) = await PlaylistShare.importM3u8(path);
+      await _vm.refresh(cleanOrphans: false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('已匯入歌單「$name」：$count 首'),
+          duration: const Duration(seconds: 4)));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('匯入失敗：$e'), duration: const Duration(seconds: 4)));
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
     }
   }
 
@@ -135,6 +167,16 @@ class LibraryPageState extends State<LibraryPage> {
                   onPressed: () => MainShell.showDetail(const SpotifyLibraryPage()),
                   icon: const Icon(Icons.spa_rounded),
                   tooltip: 'Spotify 官方音樂庫（登入 PKCE）',
+                  style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
+                ),
+                const SizedBox(width: 4),
+                // 匯入歌單（m3u8/m3u；Spotube 同款匯入概念）。
+                IconButton(
+                  onPressed: _importing ? null : _importPlaylist,
+                  icon: _importing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.file_open_rounded),
+                  tooltip: '匯入歌單（.m3u8）',
                   style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
                 ),
                 const SizedBox(width: 4),

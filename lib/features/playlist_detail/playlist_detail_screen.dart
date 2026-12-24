@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../models/playlist_item.dart';
 import '../../services/player_controller.dart';
 import '../../services/track_download_service.dart';
@@ -93,6 +94,27 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     if (msg != null && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  /// 匯出歌單：手機走分享面板（分享檔案本身），桌面寫進匯出資料夾顯示路徑。
+  Future<void> _exportPlaylist(String format) async {
+    try {
+      final (path, _) = await _vm.exportPlaylist(format);
+      if (!mounted) return;
+      if (_isMobile) {
+        await Share.shareXFiles(
+            [XFile(path, mimeType: format == 'csv' ? 'text/csv' : 'audio/x-mpegurl')],
+            subject: widget.title);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('已匯出：$path'), duration: const Duration(seconds: 5)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('匯出失敗：$e')));
+      }
     }
   }
 
@@ -219,6 +241,28 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         foregroundColor: AppColors.text,
                         side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                    ),
+                  // 匯出歌單（Spotube 同款 M3U8/CSV；Podcast 不提供）。
+                  if (!widget.isPodcast && widget.title.isNotEmpty)
+                    PopupMenuButton<String>(
+                      tooltip: '匯出歌單',
+                      onSelected: (f) => _exportPlaylist(f),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'm3u8', child: Text('匯出 M3U8')),
+                        PopupMenuItem(value: 'csv', child: Text('匯出 CSV')),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppColors.border),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.ios_share_rounded, size: 16),
+                          SizedBox(width: 6),
+                          Text('匯出', style: TextStyle(fontSize: 13)),
+                        ]),
                       ),
                     ),
                 ]),
