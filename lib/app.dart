@@ -188,8 +188,13 @@ class _MainShellState extends State<MainShell> {
     // Periodic check every 10 minutes while app is running
     //（註解曾寫 10 分鐘但程式是 1 分鐘：每分鐘打 GitHub API 太頻繁，改回 10 分鐘）
     _updateTimer = Timer.periodic(const Duration(minutes: 10), (_) => _checkForUpdates());
+    // R5 啟動探測：開 App 立即背景量一次（不 force——第一啟動必量、
+    // 之後 30 秒快取內不重複）。離線時頂欄 chip 隨 ChangeNotifier 翻轉
+    // 立即出現，補齊 R2「首次偵測靠 on-demand probe」的已知限制。
+    unawaited(ConnectivityService.instance.probe());
     // R2 離線可見性：離線時每 30 秒重探、回線上自動停；頂欄 chip 靠
     // ConnectivityService 的 ChangeNotifier 翻轉接收（桌機＋手機都掛）。
+    // probe 先行、輪詢照舊：輪詢只在「上次量測=離線」時做事，互不干擾。
     ConnectivityService.instance.startOfflinePolling();
   }
 

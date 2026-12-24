@@ -99,10 +99,12 @@ void main() {
       expect(v, 123.45);
     });
 
-    test('keyOf：含大小與 mtime', () {
+    test('keyOf：v1 分析版本前綴＋含大小與 mtime', () {
       final f = File('${tmp.path}${Platform.pathSeparator}b.mp3')
         ..writeAsBytesSync([1, 2, 3]);
       final key = SilenceTailService.keyOf(File(f.path).absolute.path);
+      // 前綴斷言：偵測參數改版時 bump v1→v2，舊快取自然失效重測。
+      expect(key, startsWith('v1|'));
       expect(key, contains('|3|'));
     });
   });

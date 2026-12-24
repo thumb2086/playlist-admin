@@ -47,6 +47,26 @@ void main() {
   });
 
   group('ConnectivityService 離線輪詢（R2）', () {
+    test('R5 啟動探測：初次量測離線 → notifyListeners 一次（chip 即現）',
+        () async {
+      final svc = ConnectivityService.instance;
+      // debugReset 後 _lastKnown=true（樂觀預設）、_hasChecked=false：
+      // 開 App 的背景 probe()（不 force）量到離線 → 翻轉 → 通知一次，
+      // 頂欄離線 chip 立即出現，不用等第一次播歌才發現。
+      var notifications = 0;
+      void listener() => notifications++;
+      svc.addListener(listener);
+      try {
+        svc.probeOverride = () async => false;
+        final online = await svc.probe(); // MainShell initState 同款呼叫
+        expect(online, false);
+        expect(notifications, 1);
+        expect(svc.lastKnownOnline, false);
+      } finally {
+        svc.removeListener(listener);
+      }
+    });
+
     test('同值不 notifyListeners，翻轉才通知', () async {
       final svc = ConnectivityService.instance;
       var notifications = 0;

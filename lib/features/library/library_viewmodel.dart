@@ -5,13 +5,13 @@ import 'package:flutter/foundation.dart';
 import '../../models/playlist.dart';
 import '../../services/chinese_converter.dart';
 import '../../services/config_service.dart';
-import '../../services/cover_cache.dart';
 import '../../services/fs_paths.dart';
 import '../../services/history_recorder.dart';
 import '../../services/library_organizer.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/spotify_gql_client.dart';
 import '../../services/spotify_session.dart';
+import '../../services/track_matching.dart';
 import '../../services/usb_exporter.dart';
 
 /// 單張歌單的統計（Phase 4 自 library_page 搬入，改公開命名）。
@@ -21,18 +21,19 @@ class PlStats {
   PlStats(this.total, this.matched);
 }
 
-/// R2「只顯示離線可播」用的本機音檔三層索引（與 pipeline step3 同款判同：
-/// 精確小寫 stem → 強正規化 → 「標題核心|第一歌手」鍵）。
+/// R2「只顯示離線可播」用的本機音檔三層索引（判同核心 R5 起與 pipeline
+/// 共用 TrackMatching：精確小寫 stem → 強正規化 → 「標題核心|第一歌手」鍵）。
 class OfflineTrackIndex {
   final Set<String> exact = {}; // 小寫完整 stem（pipeline audioIndex）
   final Set<String> norm = {}; // 強正規化（pipeline normIndex）
   final Set<String> keys = {}; // 標題核心|第一歌手（pipeline keyIndex）
 
-  /// 單一條目判同：三層任一命中＝本機有這首（pipeline 同款短路）。
+  /// 單一條目判同：三層任一命中＝本機有這首（與 pipeline step3 共用
+  /// TrackMatching，短路順序同款）。
   bool contains(String track) =>
       exact.contains(track.toLowerCase()) ||
-      norm.contains(LibraryViewModel.normSongForOffline(track)) ||
-      keys.contains(LibraryViewModel.songKeyForOffline(track));
+      norm.contains(TrackMatching.normSong(track)) ||
+      keys.contains(TrackMatching.songKey(track));
 }
 
 /// 音樂庫/歌單庫頁面狀態（Phase 4）：目錄掃描統計、遠端+本機歌單合併、
@@ -87,37 +88,13 @@ class LibraryViewModel extends ChangeNotifier {
   }
 
   // ── R2 離線可播判定（純函式，見 test/library_offline_filter_test.dart）──
-  // 判同邏輯與 PipelineOrchestrator._normSong/_songKey 完全同款
-  // （traffic_estimator 亦是各持一份的既有模式）；兩處必須一起改，
-  // 否則「離線可播」會與 pipeline 判同分叉。
-
-  /// pipeline 同款：去結尾重複後綴 (2)/(3)、Windows 非法字元→_、
-  /// CoverCache.norm 強正規化（小寫、只留英數與主要文字系）。
-  static String normSongForOffline(String s) {
-    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
-    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    return CoverCache.norm(t);
-  }
-
-  /// pipeline 同款：「標題核心|第一歌手」鍵（括號/方括號段與第二位之後
-  /// 的歌手不影響同一首歌認定，寫法變體仍判同）。
-  static String songKeyForOffline(String s) {
-    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
-    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final parts = t.split(' - ');
-    final coreTitle = parts.first
-        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
-        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
-    var firstArtist = '';
-    if (parts.length > 1) {
-      firstArtist =
-          parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
-    }
-    return '${CoverCache.norm(coreTitle)}|${CoverCache.norm(firstArtist)}';
-  }
+  // R5 判同共用化：本檔原自持一份 normSongForOffline/songKeyForOffline
+  // （與 PipelineOrchestrator._normSong/_songKey 各持一份），經逐行比對
+  // 確認完全同款後合併至 TrackMatching——正規化從此只有一份，不會再分叉。
 
   /// 單檔入索引（pipeline 同款副檔名集 mp3/m4a/flac/wav＋三層正規化）。
-  /// refresh 的掃描迴圈與 [scanOfflineTrackIndex] 共用——正規化只有這一份。
+  /// refresh 的掃描迴圈與 [scanOfflineTrackIndex] 共用——正規化在
+  /// TrackMatching 只有一份。
   static void indexOfflineFile(
       OfflineTrackIndex idx, String lowerPath, File f) {
     if (!(lowerPath.endsWith('.mp3') ||
@@ -128,8 +105,8 @@ class LibraryViewModel extends ChangeNotifier {
     }
     final stem = f.uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
     idx.exact.add(stem.toLowerCase());
-    idx.norm.add(normSongForOffline(stem));
-    idx.keys.add(songKeyForOffline(stem));
+    idx.norm.add(TrackMatching.normSong(stem));
+    idx.keys.add(TrackMatching.songKey(stem));
   }
 
   /// 掃 [dirs]（musicPath＋舊結構子目錄）建離線索引（測試用獨立掃描）。

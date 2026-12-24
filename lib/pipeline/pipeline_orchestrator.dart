@@ -17,7 +17,7 @@ import '../services/lufs_service.dart';
 import '../services/lyrics_service.dart';
 import '../plugins/providers/lyrics_provider.dart';
 import '../services/metadata_reader.dart';
-import '../services/cover_cache.dart';
+import '../services/track_matching.dart';
 import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
@@ -376,15 +376,15 @@ class PipelineOrchestrator {
       await for (final f in musicDir.list(recursive: true, followLinks: false)) {
         if (f is File) {
           final stem = File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
-          existing.add(_normSong(stem));
-          existing.add(_songKey(stem));
+          existing.add(TrackMatching.normSong(stem));
+          existing.add(TrackMatching.songKey(stem));
           final lowPath = f.path.toLowerCase();
           if (lowPath.endsWith('.mp3') ||
               lowPath.endsWith('.m4a') ||
               lowPath.endsWith('.flac')) {
             existingFiles++;
           }
-          final (tc0, fa0) = _songKeyParts(stem);
+          final (tc0, fa0) = TrackMatching.songKeyParts(stem);
           if (tc0.isNotEmpty) {
             titleArtists.putIfAbsent(tc0, () => <String>{}).add(fa0);
           }
@@ -397,9 +397,12 @@ class PipelineOrchestrator {
     final missing = <String>[];
     final seenKeys = <String>{};
     for (final s in allSongs) {
-      final key = _songKey(s);
-      if (existing.contains(key) || existing.contains(_normSong(s))) continue;
-      final (tc, _) = _songKeyParts(s);
+      final key = TrackMatching.songKey(s);
+      if (existing.contains(key) ||
+          existing.contains(TrackMatching.normSong(s))) {
+        continue;
+      }
+      final (tc, _) = TrackMatching.songKeyParts(s);
       final artistsForTitle = titleArtists[tc];
       if (tc.length >= 10 &&
           artistsForTitle != null &&
@@ -589,7 +592,7 @@ class PipelineOrchestrator {
     // recursive：含子分類資料夾（整理後仍要能找到）。
     final musicDir = Directory(config.musicPath);
     final audioIndex = <String, String>{}; // lowerCase_stem -> full path
-    // 強正規化索引：與下載步驟（_normSong/_songKey）同一套，NBSP、全形、
+    // 強正規化索引：與下載步驟同一套（TrackMatching），NBSP、全形、
     // 標點、藝人寫法變體都能對上，避免改名後留下解析不到的舊名條目。
     final normIndex = <String, String>{};
     final keyIndex = <String, String>{};
@@ -600,8 +603,8 @@ class PipelineOrchestrator {
           if (low.endsWith('.mp3') || low.endsWith('.m4a') || low.endsWith('.flac') || low.endsWith('.wav')) {
             final stem = File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
             audioIndex[stem.toLowerCase()] = f.path;
-            normIndex.putIfAbsent(_normSong(stem), () => f.path);
-            keyIndex.putIfAbsent(_songKey(stem), () => f.path);
+            normIndex.putIfAbsent(TrackMatching.normSong(stem), () => f.path);
+            keyIndex.putIfAbsent(TrackMatching.songKey(stem), () => f.path);
           }
         }
       }
@@ -641,8 +644,8 @@ class PipelineOrchestrator {
 
       for (final t in tracks) {
         final match = audioIndex[t.toLowerCase()] ??
-            normIndex[_normSong(t)] ??
-            keyIndex[_songKey(t)];
+            normIndex[TrackMatching.normSong(t)] ??
+            keyIndex[TrackMatching.songKey(t)];
         if (match != null) {
           final localName = File(match).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
           buffer.writeln('#EXTINF:-1,$localName');
@@ -1030,42 +1033,8 @@ class PipelineOrchestrator {
     progress(100);
   }
 
-  /// 歌名正規化：把 Windows 檔名非法字元換成底線，與下載時落盤的規則一致。
-  ///
-  /// 下載時 `song.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')`
-  /// 但「已有」比對時只對 `toLowerCase()` 這個替換缺失 →
-  /// `24/7 Shining - AKB48 Team TP` 盤面變 `24_7 Shining - AKB48 Team TP`
-  /// 比對永遠失敗 → 每次 pipeline 重複下載同一批（實測三輪
-  /// 都「6 成功」，音檔庫數量卻一直停在 4971）。
-  /// 「標題核心|第一歌手」鍵：標題內的括號/方括號段（feat./ft./from…）
-  /// 與第一位歌手之後的歌手都不影響同一首歌的認定，避免寫法變體
-  /// 被判缺檔而重複下載（實測 Fly Away / Flower 同輪下了兩份）。
-  static (String, String) _songKeyParts(String s) {
-    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
-    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final parts = t.split(' - ');
-    final coreTitle = parts.first
-        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
-        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
-    var firstArtist = '';
-    if (parts.length > 1) {
-      firstArtist =
-          parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
-    }
-    return (CoverCache.norm(coreTitle), CoverCache.norm(firstArtist));
-  }
-
-  static String _songKey(String s) {
-    final (tc, fa) = _songKeyParts(s);
-    return '$tc|$fa';
-  }
-
-  static String _normSong(String s) {
-    // 先去結尾的重複後綴 (2)(3)，再用 CoverCache.norm 強正規化
-    // （小寫、只留英數與中日韓文字）：NBSP/標點/全半形差異都消掉，
-    // 否則同一首歌因寫法差異被判缺檔、每輪重複下載再靠後綴區隔。
-    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
-    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    return CoverCache.norm(t);
-  }
+  // R5 判同共用化：原 _normSong/_songKey/_songKeyParts 已逐行比對確認
+  // 與音樂庫離線過濾（原 normSongForOffline/songKeyForOffline）完全
+  // 同款，合併至 lib/services/track_matching.dart（唯一真相來源，
+  // 歷史教訓註解一併搬移）。本檔不再自持判同實作。
 }

@@ -30,13 +30,19 @@ class SilenceTailService {
     return _store!;
   }
 
-  /// 快取鍵：絕對路徑＋大小＋mtime（檔案變了自動重測；與 LUFS 快取同規則）。
+  /// 快取鍵：`v1|絕對路徑|大小|mtime`（檔案變了自動重測；與 LUFS 快取
+  /// 同規則）。
+  ///
+  /// `v1` 是分析版本前綴（Spotube TRACK_ANALYSIS_VERSION 同款概念）：
+  /// 未來改偵測參數（-50dB/1s 門檻）時把 v1 bump 成 v2，舊快取自然
+  /// 失效重測，不會吃到舊參數的結果。舊快取檔中的無前綴鍵會 miss→
+  /// 重測（冪等、一次性成本），可接受。
   static String keyOf(String path) {
     try {
       final f = File(path);
-      return '$path|${f.lengthSync()}|${f.lastModifiedSync().millisecondsSinceEpoch}';
+      return 'v1|$path|${f.lengthSync()}|${f.lastModifiedSync().millisecondsSinceEpoch}';
     } catch (_) {
-      return path;
+      return 'v1|$path';
     }
   }
 
