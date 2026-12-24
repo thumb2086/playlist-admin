@@ -21,7 +21,6 @@ class FavoritesService {
     final file = File(path);
     if (!await file.exists()) return {};
     final favs = <String>{};
-    final plAbs = Directory(ConfigService.instance.config.playlistsPath).absolute.path;
     try {
       final lines = await file.readAsLines();
       for (final line in lines) {
@@ -33,10 +32,13 @@ class FavoritesService {
         } catch (_) {
           decoded = raw;
         }
-        final abs = File(decoded).isAbsolute
-            ? File(decoded).absolute.path
-            : File(joinPath(plAbs, decoded)).absolute.path;
-        favs.add(_norm(abs));
+        // 防目錄穿越（條目來自使用者可編輯的 m3u8）：條目相對 playlists
+        // 目錄解析（../music/... 合法），但解析結果必須落在 basePath 之內。
+        final cfg = ConfigService.instance.config;
+        final resolved =
+            safeJoinWithin(cfg.basePath, decoded, anchor: cfg.playlistsPath);
+        if (resolved == null) continue;
+        favs.add(_norm(resolved));
       }
     } catch (_) {}
     return favs;

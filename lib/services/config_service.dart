@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/config_model.dart';
 import 'app_data_dir.dart';
+import 'secret_protector.dart';
 
 class ConfigService extends ChangeNotifier {
   ConfigService._();
@@ -58,6 +59,7 @@ class ConfigService extends ChangeNotifier {
                 mainFile.path == newFile.path ? null : mainFile.path;
             config = AppConfig.fromJson(jsonDecode(await mainFile.readAsString()) as Map<String, dynamic>);
             config.basePath = basePath;
+            unprotectSensitive(config);
             return;
           }
         }
@@ -82,6 +84,8 @@ class ConfigService extends ChangeNotifier {
     final urlList = cfg.urlNames.keys.toList();
     final json = cfg.toJson();
     json['spotify_urls'] = urlList;
+    // 敏感欄位靜態加密（Windows DPAPI；非 Windows 維持明文）。
+    protectSensitive(json);
 
     String savePath;
     if (_configPath != null) {
@@ -134,10 +138,40 @@ class ConfigService extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── 敏感欄位（金鑰類）靜態加密（SECURITY_PERF_REVIEW P1）──
+  // 僅 Windows：DPAPI 綁使用者帳戶＋機器；其他平台維持明文。
+  // 舊明文設定檔讀取照用，下次存檔自動升級成 `dpapi:` 值。
+  static const List<String> _sensitiveKeys = [
+    'groq_api_key',
+    'stt_token',
+    'github_token',
+  ];
+
+  /// toJson 之後呼叫：把敏感欄位換成 dpapi: 值（非 Windows／失敗維持原值）。
+  static Map<String, dynamic> protectSensitive(Map<String, dynamic> json) {
+    for (final k in _sensitiveKeys) {
+      final v = json[k];
+      if (v is String &&
+          v.isNotEmpty &&
+          !v.startsWith(SecretProtector.prefix)) {
+        final p = SecretProtector.protect(v);
+        if (p != null) json[k] = p;
+      }
+    }
+    return json;
+  }
+
+  /// fromJson 之後呼叫：把敏感欄位解密（無 dpapi: 前綴＝舊明文照用；
+  /// 解密失敗＝視同未設定，不把垃圾當金鑰）。
+  static void unprotectSensitive(AppConfig cfg) {
+    cfg.groqApiKey = SecretProtector.unprotect(cfg.groqApiKey);
+    cfg.sttToken = SecretProtector.unprotect(cfg.sttToken);
+    cfg.githubToken = SecretProtector.unprotect(cfg.githubToken);
+  }
+
   /// 統一的 Spotify URL 註冊（桌面/手機通用，去重、自動存檔）
   /// 供桌面端 _registerSpotifyUrl、手機端 _syncPlaylists、Pipeline 共用
-  static Future<void> registerSpotifyUrl(String url, String name) async {
-    final cfg = ConfigService.instance.config;
+  static Future<void> registerSpotifyUrl(String url, String name) async {    final cfg = ConfigService.instance.config;
     final normalized = url.trim();
     if (normalized.isEmpty) return;
     if (cfg.urlNames.containsKey(normalized)) return;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../services/config_service.dart';
+import '../../services/url_opener.dart';
 import '../../services/spotify_session.dart';
 import '../../services/spotify_gql_client.dart';
 import 'package:flutter/foundation.dart';
@@ -431,7 +432,8 @@ class _SearchPageState extends State<SearchPage> {
     if (uri.startsWith('spotify:album:')) type = 'album';
     if (uri.startsWith('spotify:artist:')) type = 'artist';
     final url = 'https://open.spotify.com/$type/$id';
-    try { Process.run('cmd', ['/c', 'start', '', url]); } catch (_) {}
+    // 不走 cmd /c start（cmd 是 shell，URL 內容會被特殊字元解析）。
+    unawaited(UrlOpener.open(url));
   }
 
   Widget _buildSearchResults() {

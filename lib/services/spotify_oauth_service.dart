@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import '../services/config_service.dart';
+import 'url_opener.dart';
 
 class SpotifyOAuthService {
   SpotifyOAuthService._();
@@ -97,7 +98,8 @@ class SpotifyOAuthService {
     });
 
     try {
-      await Process.start('cmd', ['/c', 'start', '', authUri.toString()]);
+      // 不走 cmd /c start（cmd 是 shell，URL 內容會被特殊字元解析）。
+      unawaited(UrlOpener.open(authUri.toString()));
     } catch (_) {}
 
     Map<String, String>? result;
