@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/playlist.dart';
 import '../../services/chinese_converter.dart';
 import '../../services/config_service.dart';
+import '../../services/cover_cache.dart';
 import '../../services/fs_paths.dart';
 import '../../services/history_recorder.dart';
 import '../../services/library_organizer.dart';
@@ -20,6 +21,20 @@ class PlStats {
   PlStats(this.total, this.matched);
 }
 
+/// R2「只顯示離線可播」用的本機音檔三層索引（與 pipeline step3 同款判同：
+/// 精確小寫 stem → 強正規化 → 「標題核心|第一歌手」鍵）。
+class OfflineTrackIndex {
+  final Set<String> exact = {}; // 小寫完整 stem（pipeline audioIndex）
+  final Set<String> norm = {}; // 強正規化（pipeline normIndex）
+  final Set<String> keys = {}; // 標題核心|第一歌手（pipeline keyIndex）
+
+  /// 單一條目判同：三層任一命中＝本機有這首（pipeline 同款短路）。
+  bool contains(String track) =>
+      exact.contains(track.toLowerCase()) ||
+      norm.contains(LibraryViewModel.normSongForOffline(track)) ||
+      keys.contains(LibraryViewModel.songKeyForOffline(track));
+}
+
 /// 音樂庫/歌單庫頁面狀態（Phase 4）：目錄掃描統計、遠端+本機歌單合併、
 /// 封面補齊、整理/匯出。URL 輸入框與 SnackBar 留 Screen
 /// （addUrl 接受原文回傳是否新增；organize/exportPlaylists 回傳訊息）。
@@ -33,7 +48,10 @@ class LibraryViewModel extends ChangeNotifier {
   bool organizing = false;
   final Map<String, PlStats> stats = {};
   List<PlaylistConfig> playlists = [];
-  String sourceFilter = 'all'; // all / spotify / local
+  String sourceFilter = 'all'; // all / spotify / local / offline
+  /// R2 離線可播過濾：歌單名 → m3u8 全部條目都在本機。refresh 算一次，
+  /// build 只查表（禁止逐幀算）；空清單/無 m3u8 一律不算（從嚴）。
+  final Map<String, bool> offlineReady = {};
   bool loading = false;
   int _refreshVersion = 0;
   Timer? _refreshDebounce;
@@ -68,6 +86,78 @@ class LibraryViewModel extends ChangeNotifier {
     _notify();
   }
 
+  // ── R2 離線可播判定（純函式，見 test/library_offline_filter_test.dart）──
+  // 判同邏輯與 PipelineOrchestrator._normSong/_songKey 完全同款
+  // （traffic_estimator 亦是各持一份的既有模式）；兩處必須一起改，
+  // 否則「離線可播」會與 pipeline 判同分叉。
+
+  /// pipeline 同款：去結尾重複後綴 (2)/(3)、Windows 非法字元→_、
+  /// CoverCache.norm 強正規化（小寫、只留英數與主要文字系）。
+  static String normSongForOffline(String s) {
+    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
+    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    return CoverCache.norm(t);
+  }
+
+  /// pipeline 同款：「標題核心|第一歌手」鍵（括號/方括號段與第二位之後
+  /// 的歌手不影響同一首歌認定，寫法變體仍判同）。
+  static String songKeyForOffline(String s) {
+    var t = s.replaceAll(RegExp(r'\s+\(\d+\)\s*$'), '').trim();
+    t = t.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final parts = t.split(' - ');
+    final coreTitle = parts.first
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
+    var firstArtist = '';
+    if (parts.length > 1) {
+      firstArtist =
+          parts.sublist(1).join(' - ').split(RegExp(r'[,，、]')).first;
+    }
+    return '${CoverCache.norm(coreTitle)}|${CoverCache.norm(firstArtist)}';
+  }
+
+  /// 單檔入索引（pipeline 同款副檔名集 mp3/m4a/flac/wav＋三層正規化）。
+  /// refresh 的掃描迴圈與 [scanOfflineTrackIndex] 共用——正規化只有這一份。
+  static void indexOfflineFile(
+      OfflineTrackIndex idx, String lowerPath, File f) {
+    if (!(lowerPath.endsWith('.mp3') ||
+        lowerPath.endsWith('.m4a') ||
+        lowerPath.endsWith('.flac') ||
+        lowerPath.endsWith('.wav'))) {
+      return;
+    }
+    final stem = f.uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
+    idx.exact.add(stem.toLowerCase());
+    idx.norm.add(normSongForOffline(stem));
+    idx.keys.add(songKeyForOffline(stem));
+  }
+
+  /// 掃 [dirs]（musicPath＋舊結構子目錄）建離線索引（測試用獨立掃描）。
+  static Future<OfflineTrackIndex> scanOfflineTrackIndex(
+      Iterable<String> dirs) async {
+    final idx = OfflineTrackIndex();
+    for (final d in dirs) {
+      final dir = Directory(d);
+      if (!await dir.exists()) continue;
+      await for (final f in dir.list(recursive: true, followLinks: false)) {
+        if (f is File) indexOfflineFile(idx, f.path.toLowerCase(), f);
+      }
+    }
+    return idx;
+  }
+
+  /// 歌單是否「離線可播」（R2，純函式）：[entries]（通常來自
+  /// PlaylistParser.parseTrackNames）全在本機索引才算——v1 從嚴，
+  /// 缺一首就不算；空清單 → false（手機常沒 m3u8，不能誤標可播）。
+  static bool playlistFullyOffline(
+      List<String> entries, OfflineTrackIndex local) {
+    if (entries.isEmpty) return false;
+    for (final t in entries) {
+      if (!local.contains(t)) return false;
+    }
+    return true;
+  }
+
   Future<void> refresh({bool cleanOrphans = false}) async {
     final version = ++_refreshVersion;
     loading = true;
@@ -76,6 +166,9 @@ class LibraryViewModel extends ChangeNotifier {
     final plDir = Directory(cfg.playlistsPath);
     final libDir = Directory(cfg.libraryPath);
     final stats = <String, PlStats>{};
+    // R2 離線索引：與 stats 同一批 walk 順手累積（免第二次全庫掃描）。
+    final offline = <String, bool>{};
+    final offlineIdx = OfflineTrackIndex();
 
     // Build a set of all audio file stems from the library (recursive)
     // Only match MP3 & FLAC in playlists; M4A stays as source only
@@ -87,6 +180,7 @@ class LibraryViewModel extends ChangeNotifier {
           if (low.endsWith('.mp3') || low.endsWith('.flac')) {
             libStems.add(File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
           }
+          indexOfflineFile(offlineIdx, low, f);
         }
       }
     }
@@ -103,6 +197,7 @@ class LibraryViewModel extends ChangeNotifier {
               if (low.endsWith('.mp3') || low.endsWith('.flac')) {
                 libStems.add(File(f.path).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '').toLowerCase());
               }
+              indexOfflineFile(offlineIdx, low, f);
             }
           }
         }
@@ -155,6 +250,10 @@ class LibraryViewModel extends ChangeNotifier {
               }
             }
             stats[baseName.replaceAll('.m3u8', '')] = PlStats(total, matched);
+            // R2：m3u8 條目全在本機才算離線可播（refresh 算一次存表，
+            // 空清單→false；過濾只影響顯示，不動資料）。
+            offline[baseName.replaceAll('.m3u8', '')] = playlistFullyOffline(
+                PlaylistParser.parseTrackNames(e.path), offlineIdx);
           } catch (e) {
             debugPrint('[LibraryPage] 處理檔案失敗: $e');
           }
@@ -204,6 +303,9 @@ class LibraryViewModel extends ChangeNotifier {
       this.stats
         ..clear()
         ..addAll(stats);
+      offlineReady
+        ..clear()
+        ..addAll(offline);
       playlists = combined;
       loading = false;
       _notify();

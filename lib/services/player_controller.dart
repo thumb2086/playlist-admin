@@ -1087,6 +1087,15 @@ class PlayerController implements JamPlaybackPort {
         await playItem(res.episode!);
         return;
       case ItemResolutionKind.streamFallback:
+        // R2 離線守衛（與 playStream 同語意）：這首本機沒檔也沒快取，
+        // 斷網時直接給明確訊息收手，不讓串流管線白跑 10~30 秒連線錯誤。
+        // 探測有 30 秒快取，連續切歌不重複量。
+        if (!await ConnectivityService.instance.probe()) {
+          _statusText = PlaybackSources.offlineStreamStatus(item.name);
+          _isPlaying = false;
+          _notify();
+          return;
+        }
         // 4. Stream via YouTube.
         await playStream(item.audioQuery,
             title: item.name,

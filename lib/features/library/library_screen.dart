@@ -131,7 +131,7 @@ class LibraryPageState extends State<LibraryPage> {
       url = cfg.urlNames.entries.firstWhere((e) => e.value == name).key;
     } catch (_) {}
     // 必須走 showDetail（shell 內的詳情層，header 會出現「返回」）。
-    // 若用 Navigator.push 會蓋掉整個 shell（含側欄與 header）→ 進得去出不来。
+    // 若用 Navigator.push 會蓋掉整個 shell（含側欄與 header）→ 進得去出不來。
     // 先 dismiss 舊詳情：同型別 widget 在同位置會被 Flutter 重用同一個 State，
     // _items 只在 initState 讀一次，不清掉會顯示上一張歌單的歌（切換歌單歌不變）。
     MainShell.dismissDetail();
@@ -146,6 +146,8 @@ class LibraryPageState extends State<LibraryPage> {
     final playlists = _vm.playlists.where((p) {
       if (_vm.sourceFilter == 'spotify') return p.url.isNotEmpty;
       if (_vm.sourceFilter == 'local') return p.url.isEmpty;
+      // R2：只顯示離線可播（m3u8 全部條目都在本機；refresh 算好的表）。
+      if (_vm.sourceFilter == 'offline') return _vm.offlineReady[p.name] == true;
       return true;
     }).toList();
     return Padding(
@@ -253,11 +255,16 @@ class LibraryPageState extends State<LibraryPage> {
             ),
           ),
           const SizedBox(height: 16),
-          // 來源篩選：全部 / Spotify / 本機
+          // 來源篩選：全部 / Spotify / 本機 / 離線可播（R2；水平捲動照既有模式）
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
-              for (final f in const [('all', '全部'), ('spotify', 'Spotify'), ('local', '本機')])
+              for (final f in const [
+                ('all', '全部'),
+                ('spotify', 'Spotify'),
+                ('local', '本機'),
+                ('offline', '離線可播'),
+              ])
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(

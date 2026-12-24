@@ -4,6 +4,7 @@ import 'package:playlist_admin/services/playback_sources.dart';
 
 /// 離線防護：
 /// - ConnectivityService 的注入探測、30 秒快取、離線判定
+/// - R2：ChangeNotifier 同值不通知、離線輪詢（離線再 probe／線上不輪詢）
 /// - PlaybackSources.offlineStreamStatus 的訊息格式（純函式）
 /// 真實網路路徑不測（CI 環境網路不可控），只測注入與快取邏輯。
 void main() {
@@ -42,6 +43,67 @@ void main() {
       expect(await ConnectivityService.instance.probe(), true);
       expect(await ConnectivityService.instance.probe(force: true), false);
       expect(calls, 2);
+    });
+  });
+
+  group('ConnectivityService 離線輪詢（R2）', () {
+    test('同值不 notifyListeners，翻轉才通知', () async {
+      final svc = ConnectivityService.instance;
+      var notifications = 0;
+      void listener() => notifications++;
+      svc.addListener(listener);
+      try {
+        svc.probeOverride = () async => true;
+        await svc.probe(); // 初始 _lastKnown=true → 同值：不通知
+        expect(notifications, 0);
+        await svc.probe(force: true); // 還是 true：不通知
+        expect(notifications, 0);
+        svc.probeOverride = () async => false;
+        await svc.probe(force: true); // true→false 翻轉：通知
+        expect(notifications, 1);
+        await svc.probe(force: true); // false→false：不通知
+        expect(notifications, 1);
+      } finally {
+        svc.removeListener(listener);
+      }
+    });
+
+    test('離線時輪詢會再 probe，回線上後停止', () async {
+      final svc = ConnectivityService.instance;
+      var calls = 0;
+      var online = false;
+      svc.probeOverride = () async {
+        calls++;
+        return online;
+      };
+      expect(await svc.probe(), false); // calls=1，_lastKnown=false
+      expect(calls, 1);
+      svc.pollInterval = const Duration(milliseconds: 20);
+      svc.startOfflinePolling();
+      expect(svc.isPolling, true);
+      await Future.delayed(const Duration(milliseconds: 120));
+      // 離線 → 輪詢每 tick 都 force probe（計數持續增加）。
+      expect(calls, greaterThan(1));
+      online = true; // 回線上：輪詢探到後就停
+      await Future.delayed(const Duration(milliseconds: 150));
+      final settled = calls;
+      await Future.delayed(const Duration(milliseconds: 120));
+      expect(calls, settled); // 線上後不再 probe
+    });
+
+    test('線上時不輪詢（省流量）', () async {
+      final svc = ConnectivityService.instance;
+      var calls = 0;
+      svc.probeOverride = () async {
+        calls++;
+        return true;
+      };
+      expect(await svc.probe(), true); // _lastKnown=true
+      expect(calls, 1);
+      svc.pollInterval = const Duration(milliseconds: 20);
+      svc.startOfflinePolling();
+      await Future.delayed(const Duration(milliseconds: 120));
+      expect(calls, 1); // 線上 → 輪詢 tick 完全不 probe
     });
   });
 
