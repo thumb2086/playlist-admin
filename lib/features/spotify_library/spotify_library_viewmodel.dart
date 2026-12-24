@@ -8,6 +8,7 @@ import '../../services/player_controller.dart';
 import '../../services/spotify_library_service.dart';
 import '../../services/spotify_scraper.dart';
 import '../../services/spotify_oauth_service.dart';
+import '../../services/track_download_service.dart';
 
 /// Spotify 官方音樂庫狀態（Phase 4）：登入流程、tab 載入、匯入本機歌單。
 /// SnackBar 等 BuildContext 操作留 Screen（importPlaylist 回傳要顯示的訊息）。
@@ -200,6 +201,43 @@ class SpotifyLibraryViewModel extends ChangeNotifier {
     } catch (e) {
       return '播放失敗: $e';
     }
+  }
+
+  // ── 收藏歌曲（Liked）→ 下載佇列（Spotube 核心迴圈）──
+
+  /// 把收藏分頁全部曲目排入下載佇列（同 query 自動去重）。
+  /// 回 SnackBar 訊息（null＝沒有可下載的）。
+  String? enqueueLikedDownloads() {
+    var n = 0;
+    for (final it in items) {
+      if (_enqueueOne(it)) n++;
+    }
+    return n == 0 ? null : '已加入下載佇列：$n 首（重複自動略過）';
+  }
+
+  /// 單軌加入下載佇列。回 SnackBar 訊息（null＝無名稱不可下載）。
+  String? enqueueTrackDownload(Map<String, dynamic> it) {
+    return _enqueueOne(it) ? '已加入下載佇列：${_trackTitle(it)}' : null;
+  }
+
+  static String _trackTitle(Map<String, dynamic> it) {
+    final tr = it['track'] is Map ? it['track'] as Map : it;
+    return (tr['name'] ?? '').toString();
+  }
+
+  static String _trackArtist(Map<String, dynamic> it) {
+    final tr = it['track'] is Map ? it['track'] as Map : it;
+    final artists = tr['artists'] as List? ?? const [];
+    return artists.isNotEmpty && artists.first is Map
+        ? (artists.first as Map)['name']?.toString() ?? ''
+        : '';
+  }
+
+  bool _enqueueOne(Map<String, dynamic> it) {
+    final title = _trackTitle(it);
+    if (title.isEmpty) return false;
+    TrackDownloadService.instance.enqueue(title, _trackArtist(it));
+    return true;
   }
 
   // helper wrappers

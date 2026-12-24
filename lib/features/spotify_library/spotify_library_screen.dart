@@ -64,7 +64,23 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
           const SizedBox(height: 8),
           if (_vm.loading) const Expanded(child: Center(child: CircularProgressIndicator()))
           else if (_vm.status != null) Expanded(child: Center(child: Text(_vm.status!, style: const TextStyle(color: AppColors.error))))
-          else Expanded(child: ListView.builder(
+          else Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_vm.tab == 'tracks' && _vm.items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final msg = _vm.enqueueLikedDownloads();
+                    if (msg != null) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+                    }
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: Text('全部加入下載（${_vm.items.length} 首）', style: const TextStyle(fontSize: 12)),
+                ),
+              ),
+            Expanded(child: ListView.builder(
             itemCount: _vm.items.length,
             itemBuilder: (ctx, i) {
               final it = _vm.items[i];
@@ -113,10 +129,19 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                                 .showSnackBar(SnackBar(content: Text(msg)));
                           }
                         })
-                        : null,
+                        : _vm.tab == 'tracks'
+                            ? IconButton(icon: const Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '加入下載佇列', onPressed: () {
+                              final msg = _vm.enqueueTrackDownload(it);
+                              if (msg != null) {
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+                              }
+                            })
+                            : null,
               );
             },
-          )),
+            )),
+          ])),
         ],
       ]),
     );
