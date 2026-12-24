@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' show parse;
 import 'config_service.dart';
 import 'artist_names.dart';
+import 'fs_paths.dart';
+import 'playlist_parser.dart';
 
 class SpotifyTrackMeta {
   final String title;
@@ -47,6 +49,12 @@ class SpotifyScraper {
   final String playlistsPath;
   final String libraryPath;
   Map<String, String>? _mp3Index;
+
+  /// 每張歌單去重前的原始曲目數（key = 原始歌單名），供管線輸出檢查摘要使用。
+  final Map<String, int> rawTrackCounts = {};
+
+  /// 每張歌單因重複而移除的筆數（key = 原始歌單名）。
+  final Map<String, int> dedupRemovedCounts = {};
 
   SpotifyScraper({required this.log, required this.playlistsPath, this.libraryPath = ''});
 
@@ -143,12 +151,103 @@ class SpotifyScraper {
     return current;
   }
 
-  /// 歌單名進檔案系統前消毒：Spotify 回傳含 /\: 或 .. 會寫錯目錄。
-  /// 只用在拼路徑，map key 沿用原始名（rename 比對邏輯不變）。
-  static String _safePlName(String name) => name
-      .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  /// 歌單名消毒後的 fallback（全空白／空字串）。
+  static const String fallbackPlaylistName = '未命名歌單';
+
+  /// 歌單名進檔案系統前消毒（可共用於所有寫 m3u8 的地方）：
+  /// - Windows 非法字元 `[<>:"/\\|?*]` → `_`
+  ///   （尤其是 `:`：不換掉會被 NTFS 當成 NTFS Alternate Data Stream，
+  ///   `a: b.m3u8` 會變成 0 bytes 的 `a` 主檔）
+  /// - 控制字元移除、連續空白壓成一格、trim
+  /// - 結果為空時回傳 [fallbackPlaylistName]
+  /// 只用在拼實體檔名，map key／config.urlNames 仍沿用原始名（rename 比對不變）。
+  static String safePlaylistName(String name) {
+    final cleaned = name
+        .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'[\u0000-\u001f\u007f]'), '')
+        .trim();
+    return cleaned.isEmpty ? fallbackPlaylistName : cleaned;
+  }
+
+  /// 一次處理多個歌單名：先各自消毒，若兩個不同原始名消毒後撞名
+  /// （不分大小寫，Windows 檔名不分大小寫），第二個起加 `_2`、`_3`…
+  /// 保證不靜默互相覆蓋。回傳原始名 → 含安全後綴的檔名（不含 `.m3u8`）。
+  static Map<String, String> resolveSafePlaylistNames(
+    Iterable<String> names, {
+    void Function(String)? log,
+  }) {
+    final result = <String, String>{};
+    final used = <String>{};
+    for (final raw in names) {
+      final base = safePlaylistName(raw);
+      var candidate = base;
+      var n = 2;
+      while (!used.add(candidate.toLowerCase())) {
+        candidate = '${base}_$n';
+        n++;
+      }
+      if (candidate != base) {
+        log?.call('  ⚠️ 歌單檔名衝突:「$raw」消毒後與其他歌單同名，改用 $candidate.m3u8');
+      }
+      result[raw] = candidate;
+    }
+    return result;
+  }
+
+  /// 清除已改名／已移除的遠端歌單 m3u8 檔。
+  ///
+  /// 只處理 [prevRemoteNames]（抓取前 config.urlNames 的遠端名單）與
+  /// [extraStaleNames]（例如 SnapshotManager 清掉的 stale entry）中、
+  /// 不在 [currentNames] 的名字；不在名單內的本機歌單一律不動。
+  /// - 內部歌單（`_Unsorted.m3u8`、`_Favorites.m3u8` 等）不刪。
+  /// - [fetchComplete] 為 false 時不刪任何檔案（抓取不完整避免誤刪）。
+  /// - 消毒後若與目前任一歌單同名（撞名），保留不刪，避免刪掉現行歌單的檔。
+  /// 回傳實際刪除的檔名（不含目錄）。
+  static Future<List<String>> cleanupStaleRemotePlaylists({
+    required String playlistsPath,
+    required Set<String> prevRemoteNames,
+    required Set<String> currentNames,
+    Set<String> extraStaleNames = const <String>{},
+    bool fetchComplete = true,
+    void Function(String)? log,
+  }) async {
+    final deleted = <String>[];
+    if (!fetchComplete) {
+      log?.call('  ⏭️ 遠端抓取不完整，跳過舊歌單檔清理');
+      return deleted;
+    }
+    final currentSafeLower = currentNames
+        .map((n) => safePlaylistName(n).toLowerCase())
+        .toSet();
+    final candidates = <String>{...prevRemoteNames, ...extraStaleNames}
+        .where((n) => n.trim().isNotEmpty && !currentNames.contains(n))
+        .toList();
+    for (final name in candidates) {
+      final safe = safePlaylistName(name);
+      final fileName = '$safe.m3u8';
+      if (PlaylistParser.isInternalPlaylist(fileName) ||
+          PlaylistParser.isInternalPlaylist('${name.trim()}.m3u8')) {
+        log?.call('  ⏭️ 保留內部歌單檔: $fileName');
+        continue;
+      }
+      if (currentSafeLower.contains(safe.toLowerCase())) {
+        log?.call('  ⚠️ 舊歌單「$name」消毒後與目前歌單同名（$fileName），保留不刪');
+        continue;
+      }
+      final file = File(joinPath(playlistsPath, fileName));
+      if (await file.exists()) {
+        try {
+          await file.delete();
+          deleted.add(fileName);
+          log?.call('  🧹 已清除舊歌單檔: $fileName');
+        } catch (e) {
+          log?.call('  ⚠️ 清除舊歌單檔失敗: $fileName（$e）');
+        }
+      }
+    }
+    return deleted;
+  }
 
   Future<(String, List<String>)?> _scrapeOne(String url, {bool writeM3u8 = true}) async {
     final spId = url.split('playlist/').last.split('?').first;
@@ -168,6 +267,17 @@ class SpotifyScraper {
     final doc = parse(resp.body);
     String? plName;
     final tracks = <String>[];
+    // 擷取當下就去重（保留 Spotify 原始順序）：任何 writeM3u8:true 路徑都不會
+    // 寫出重複曲目，也讓管線輸出檢查能回報原始首數與移除的重複數。
+    final seenTracks = <String>{};
+    int dupCount = 0;
+    void addTrack(String cnName) {
+      if (!seenTracks.add(cnName)) {
+        dupCount++;
+        return;
+      }
+      tracks.add(cnName);
+    }
 
     // Try __NEXT_DATA__ first (newer Spotify embed format)
     final nextData = doc.querySelector('script#__NEXT_DATA__');
@@ -192,7 +302,7 @@ class SpotifyScraper {
                   (track['subtitle'] as String?);
               final displayName = (artists != null && artists.isNotEmpty) ? '$name - $artists' : name;
               final cnName = _chineseDisplayName(displayName);
-              tracks.add(cnName);
+              addTrack(cnName);
               await _saveTrackCache(cnName, name, _toChinese(artists?.trim() ?? ''), track);
             }
           }
@@ -227,7 +337,7 @@ class SpotifyScraper {
             final displayName = artists.isNotEmpty ? '$title - $artists' : title;
             if (displayName.trim().isEmpty) continue;
             final cnName = _chineseDisplayName(displayName);
-            tracks.add(cnName);
+            addTrack(cnName);
             await _saveTrackCache(cnName, title, _toChinese(artists.trim()), track);
           }
           break;
@@ -238,7 +348,8 @@ class SpotifyScraper {
     if (plName == null || tracks.isEmpty) {
       log('  無法解析歌單');
       if (plName != null) {
-        final emptyFile = File('$playlistsPath\\${_safePlName(plName)}.m3u8');
+        final emptyFile =
+            File(joinPath(playlistsPath, '${safePlaylistName(plName)}.m3u8'));
         if (await emptyFile.exists()) {
           await emptyFile.delete();
         }
@@ -246,22 +357,31 @@ class SpotifyScraper {
       return null;
     }
 
-    log('  歌單: $plName, ${tracks.length} 首');
+    final rawCount = tracks.length + dupCount;
+    rawTrackCounts[plName] = rawCount;
+    dedupRemovedCounts[plName] = dupCount;
+    log('  歌單: $plName, ${tracks.length} 首'
+        '${dupCount > 0 ? '（已去除 $dupCount 首重複，原始 $rawCount 首）' : ''}');
 
     if (writeM3u8) {
       // Build audio index to resolve track names to file paths
       await _buildIndex();
 
-      final m3uPath = '$playlistsPath\\${_safePlName(plName)}.m3u8';
+      final safeName = safePlaylistName(plName);
+      final m3uPath = joinPath(playlistsPath, '$safeName.m3u8');
       await Directory(playlistsPath).create(recursive: true);
 
       // Clean up old M3U8 file if playlist was renamed
       final oldName = ConfigService.instance.config.urlNames[url];
       if (oldName != null && oldName != plName) {
-        final oldFile = File('$playlistsPath\\$oldName.m3u8');
-        if (await oldFile.exists()) {
-          await oldFile.delete();
-          log('  已清理舊歌單檔: $oldName.m3u8');
+        final oldSafe = safePlaylistName(oldName);
+        if (oldSafe != safeName &&
+            !PlaylistParser.isInternalPlaylist('$oldSafe.m3u8')) {
+          final oldFile = File(joinPath(playlistsPath, '$oldSafe.m3u8'));
+          if (await oldFile.exists()) {
+            await oldFile.delete();
+            log('  已清理舊歌單檔: $oldSafe.m3u8');
+          }
         }
       }
 
@@ -292,7 +412,7 @@ class SpotifyScraper {
         }
       }
       await File(m3uPath).writeAsString(buffer.toString(), flush: true);
-      log('  已儲存: $plName.m3u8 (已解析路徑: $resolved/${tracks.length})');
+      log('  已儲存: $safeName.m3u8 (已解析路徑: $resolved/${tracks.length})');
     }
 
     // Update config with the real playlist name

@@ -226,9 +226,11 @@ class PipelineOrchestrator {
     // Snapshot: save ALL track names from scraper (not just resolved ones from m3u8).
     // processAll 一次 load+save（舊寫法每首 2 load + 1 save）
     // 遠端抓取完整時把改名後殘留的舊名 entry 一併清除（本機歌單不在名單內保留）。
+    final fetchComplete = plResults.length == urls.length;
+    final purgedSnapshotNames = <String>[];
     final removedMap = await SnapshotManager.processAll(plResults,
-        prevRemoteNames:
-            plResults.length == urls.length ? prevRemoteNames : null);
+        prevRemoteNames: fetchComplete ? prevRemoteNames : null,
+        purgedNames: purgedSnapshotNames);
     int totalRemoved = 0;
     for (final entry in removedMap.entries) {
       if (entry.key == '__purged__') {
@@ -245,7 +247,69 @@ class PipelineOrchestrator {
     if (totalRemoved > 0) {
       onLog('  📋 共 $totalRemoved 首已移除歌曲被記錄');
     }
+
+    // 清除已改名／已移除的遠端舊 m3u8（只刪 prevRemoteNames／被清掉的 snapshot
+    // entry 對應的消毒檔名；本機匯入歌單、內部歌單 _Unsorted 等一律不動。
+    // 抓取不完整時 fetchComplete=false，不刪任何檔案避免誤刪。）
+    final clearedFiles = await SpotifyScraper.cleanupStaleRemotePlaylists(
+      playlistsPath: config.playlistsPath,
+      prevRemoteNames: prevRemoteNames,
+      currentNames: plResults.keys.toSet(),
+      extraStaleNames: purgedSnapshotNames.toSet(),
+      fetchComplete: fetchComplete,
+      log: onLog,
+    );
+
+    _logScrapeSummary(
+      plResults: plResults,
+      scraper: scraper,
+      urlCount: urls.length,
+      clearedFiles: clearedFiles,
+      fetchComplete: fetchComplete,
+    );
     progress(100);
+  }
+
+  /// Spotify 管線輸出檢查摘要：去重結果、跨歌單共用曲目（只是資訊）、舊 m3u8 清理。
+  void _logScrapeSummary({
+    required Map<String, List<String>> plResults,
+    required SpotifyScraper scraper,
+    required int urlCount,
+    required List<String> clearedFiles,
+    required bool fetchComplete,
+  }) {
+    onLog('📋 Spotify 管線輸出檢查:');
+    if (!fetchComplete) {
+      onLog('  ⚠️ 遠端抓取不完整（${plResults.length}/$urlCount），本次不清理舊歌單檔');
+    }
+    int rawTotal = 0;
+    int uniqueTotal = 0;
+    final dupDetails = <String>[];
+    for (final entry in plResults.entries) {
+      final name = entry.key;
+      final uniqueCount = entry.value.length;
+      final rawCount = scraper.rawTrackCounts[name] ?? uniqueCount;
+      final removed = rawCount - uniqueCount;
+      rawTotal += rawCount;
+      uniqueTotal += uniqueCount;
+      if (removed > 0) {
+        dupDetails.add('      * $name: 原始 $rawCount 首 → 去重後 $uniqueCount 首（移除 $removed 首）');
+      }
+    }
+    final distinctSongs = <String>{};
+    for (final tracks in plResults.values) {
+      distinctSongs.addAll(tracks);
+    }
+    final shared = uniqueTotal - distinctSongs.length;
+    onLog('  - 歌單: ${plResults.length} 張，原始 $rawTotal 首 → 去重後 $uniqueTotal 首'
+        '（移除重複 ${rawTotal - uniqueTotal} 首）');
+    for (final line in dupDetails) {
+      onLog(line);
+    }
+    onLog('  - 不同曲目: ${distinctSongs.length} 首'
+        '${shared > 0 ? '（跨歌單共用 $shared 首，屬正常，不視為錯誤）' : ''}');
+    onLog('  - 清除舊歌單檔: ${clearedFiles.length} 個'
+        '${clearedFiles.isNotEmpty ? '（${clearedFiles.join('、')}）' : ''}');
   }
 
   /// 步驟 2：下載缺少的音軌
@@ -549,6 +613,14 @@ class PipelineOrchestrator {
     int totalResolved = 0;
     int totalTracks = 0;
 
+    // 歌單名消毒（Windows 非法字元 → _，撞名加 _2/_3 並警告），
+    // 與 SpotifyScraper 寫檔用同一套規則，絕不把原始名直接拼進路徑
+    // （含 `:` 會變 NTFS ADS，主檔變 0 bytes）。
+    final safeNames = SpotifyScraper.resolveSafePlaylistNames(
+      playlists.keys,
+      log: quiet ? null : onLog,
+    );
+
     for (final entry in playlists.entries) {
       idx++;
       if (state.isCancelled) break;
@@ -559,6 +631,10 @@ class PipelineOrchestrator {
       final plData = entry.value as Map<String, dynamic>;
       final tracks = (plData['tracks'] as List<dynamic>?)?.cast<String>() ?? [];
       if (tracks.isEmpty) continue;
+
+      final safeName = safeNames[plName] ?? SpotifyScraper.safePlaylistName(plName);
+      final m3uPath = joinPath(config.playlistsPath, '$safeName.m3u8');
+      final absPl = Directory(m3uPath).parent.absolute.path;
 
       final buffer = StringBuffer('#EXTM3U\n');
       int resolved = 0;
@@ -571,7 +647,6 @@ class PipelineOrchestrator {
           final localName = File(match).uri.pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
           buffer.writeln('#EXTINF:-1,$localName');
           final absPath = File(match).absolute.path;
-          final absPl = Directory('${config.playlistsPath}\\$plName.m3u8').parent.absolute.path;
           String relPath;
           try { relPath = _relativePath(absPath, absPl); } catch (_) { relPath = match; }
           buffer.writeln(relPath);
@@ -580,12 +655,14 @@ class PipelineOrchestrator {
         // Skip tracks not on disk (prune effect)
       }
 
-      final m3uPath = '${config.playlistsPath}\\$plName.m3u8';
       await File(m3uPath).writeAsString(buffer.toString(), flush: true);
 
       totalResolved += resolved;
       totalTracks += tracks.length;
-      if (!quiet) onLog('  $plName.m3u8 ($resolved/${tracks.length})');
+      if (!quiet) {
+        onLog('  $safeName.m3u8 ($resolved/${tracks.length})'
+            '${safeName != plName ? '（原歌單名: $plName）' : ''}');
+      }
       progress((idx / totalPl * 100).toDouble());
     }
 

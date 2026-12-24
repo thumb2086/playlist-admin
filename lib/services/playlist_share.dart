@@ -4,6 +4,7 @@ import 'dart:io';
 import 'config_service.dart';
 import 'fs_paths.dart';
 import 'playlist_parser.dart';
+import 'spotify_scraper.dart';
 
 /// 歌單匯入匯出（Spotube 同款 M3U8/CSV）：
 /// - 匯出：把 `<playlistsPath>/<name>.m3u8` 複製成可分享檔（M3U8 原樣、
@@ -19,10 +20,9 @@ class PlaylistShare {
     return joinPath(cfg.exportPath, '歌單');
   }
 
-  static String _safeName(String name) => name
-      .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  /// 與 SpotifyScraper／Pipeline 寫 m3u8 用同一套消毒（含空字串 fallback）。
+  static String _safeName(String name) =>
+      SpotifyScraper.safePlaylistName(name);
 
   /// 匯出 M3U8（原樣複製）；回輸出檔路徑。
   static Future<String> exportM3u8(String playlistName) async {

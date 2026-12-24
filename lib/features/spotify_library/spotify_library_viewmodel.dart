@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../services/config_service.dart';
 import '../../services/spotify_library_service.dart';
+import '../../services/spotify_scraper.dart';
 import '../../services/spotify_oauth_service.dart';
 
 /// Spotify 官方音樂庫狀態（Phase 4）：登入流程、tab 載入、匯入本機歌單。
@@ -139,7 +140,9 @@ class SpotifyLibraryViewModel extends ChangeNotifier {
       }
       final dir = Directory(ConfigService.instance.config.playlistsPath);
       if (!dir.existsSync()) dir.createSync(recursive: true);
-      final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      // 與 SpotifyScraper／Pipeline 寫 m3u8 用同一套檔名消毒（含空字串 fallback、
+      // 空白壓縮、控制字元移除），避免寫入端與讀取端檔名不一致。
+      final safe = SpotifyScraper.safePlaylistName(name);
       final file = File('${dir.path}\\$safe.m3u8');
       file.writeAsStringSync('#EXTM3U\n' + tracks.map((t) => '#EXTINF:-1,$t\n../music/$t.mp3').join('\n') + '\n');
       await refresh();
