@@ -4,6 +4,7 @@ import 'dart:io' as io; // dk: Platform 與 Flutter 的 Platform 衝突，用別
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:win32/win32.dart';
+import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'cli_main.dart' show runCli;
 import 'core/bootstrap.dart';
@@ -81,6 +82,11 @@ void main() async {
   }
 
   await bootstrapGui(ensureSingleInstance: _ensureSingleInstance);
+  // 桌面：window_manager 初始化（托盤「顯示視窗」與全域快捷鍵的視窗控制需要；
+  // CLI 分支在上方已 exit，不會走到這裡）。
+  if (!io.Platform.isAndroid && !io.Platform.isIOS) {
+    await windowManager.ensureInitialized();
+  }
   runApp(const PlaylistAdminApp());
   // 第一幀後請求通知權限（Android 13+ 媒體面板需要，沒授權通知欄不會出現）。
   WidgetsBinding.instance.addPostFrameCallback(

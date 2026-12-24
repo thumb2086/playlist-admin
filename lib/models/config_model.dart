@@ -46,6 +46,8 @@ class AppConfig {
   String eqPreset; // low / standard / high — yt-dlp format selector
   bool receiveBetaUpdates;
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
+  bool trayEnabled; // Windows 系統托盤圖示（預設開；其他平台自動 no-op）
+  bool globalHotkeysEnabled; // 全域快捷鍵：Ctrl+Alt+P 播放/暫停、Ctrl+Alt+←/→ 切歌（預設開）
   String lastSyncHost; // 上次同步成功的電腦基址（完整 URL，手機經電腦轉播用；空=沒連過）
   String syncServerToken; // 遠端同步 token：電腦端驗證 + 手機連線時帶（空=不驗證，僅區網）
   List<String> syncLanHosts; // 配對時電腦回的區網基址清單（手機自動區網優先直連用）
@@ -99,6 +101,8 @@ class AppConfig {
     this.eqPreset = 'Flat',
     this.receiveBetaUpdates = false,
     this.syncServerEnabled = false,
+    this.trayEnabled = true,
+    this.globalHotkeysEnabled = true,
     this.lastSyncHost = '',
     this.syncServerToken = '',
     List<String>? syncLanHosts,
@@ -261,6 +265,8 @@ class AppConfig {
         eqPreset: json['eq_preset'] as String? ?? 'Flat',
         receiveBetaUpdates: json['receive_beta_updates'] as bool? ?? false,
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
+        trayEnabled: json['tray_enabled'] as bool? ?? true,
+        globalHotkeysEnabled: json['global_hotkeys_enabled'] as bool? ?? true,
         lastSyncHost: json['last_sync_host'] as String? ?? '',
         syncServerToken: json['sync_server_token'] as String? ?? '',
         syncLanHosts: (json['sync_lan_hosts'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
@@ -313,6 +319,8 @@ class AppConfig {
       'eq_preset': eqPreset,
         'receive_beta_updates': receiveBetaUpdates,
         'sync_server_enabled': syncServerEnabled,
+        'tray_enabled': trayEnabled,
+        'global_hotkeys_enabled': globalHotkeysEnabled,
         'last_sync_host': lastSyncHost,
         'sync_server_token': syncServerToken,
         'sync_lan_hosts': syncLanHosts,

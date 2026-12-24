@@ -42,6 +42,9 @@ dependencies:
   audiotags: 1.4.5
   flutter_js: ^0.8.7
   yaml: ^3.1.4
+  window_manager: ^0.5.2
+  tray_manager: ^0.5.3
+  hotkey_manager: ^0.2.3
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -52,6 +55,7 @@ flutter:
   assets:
     - assets/zhcdict.json
     - assets/s2t_opencc.json
+    - assets/app_icon.ico
     - assets/tools/
     - assets/tools/rag/
     - assets/skills/podcast-knowledge/SKILL.md

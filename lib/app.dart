@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/dark_theme.dart';
+import 'services/tray_service.dart';
+import 'services/hotkey_service.dart';
 import 'features/home/home_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/jam/jam_screen.dart';
@@ -167,6 +169,10 @@ class _MainShellState extends State<MainShell> {
         TunnelService.instance.start().catchError((_) => false);
       }).catchError((_) {});
     }
+    // Windows 系統托盤＋全域快捷鍵（Spotube 桌面同款）：依 config 開關啟用，
+    // service 內部自行判斷平台，非 Windows 全 no-op。
+    unawaited(TrayService.instance.sync());
+    unawaited(HotkeyService.instance.sync());
     // 首次啟動（setupCompleted=false）→ 新手導引。複用既有死旗標，不加新欄位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !ConfigService.instance.config.setupCompleted) {
@@ -242,6 +248,9 @@ class _MainShellState extends State<MainShell> {
     _updateTimer?.cancel();
     _updateSvc.removeListener(_onUpdate);
     I18N.instance.removeListener(_rebuildNav);
+    // 拆托盤與全域快捷鍵（service 內部已防非 Windows／未啟用 no-op）。
+    unawaited(TrayService.instance.dispose());
+    unawaited(HotkeyService.instance.shutdown());
     super.dispose();
   }
 

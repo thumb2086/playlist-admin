@@ -17,6 +17,8 @@ import '../../services/log_manager.dart';
 import '../../services/stream_server.dart';
 import '../../services/player_controller.dart';
 import '../../services/tunnel_service.dart';
+import '../../services/tray_service.dart';
+import '../../services/hotkey_service.dart';
 import '../../services/version_checker.dart';
 import '../../widgets/dark_theme.dart';
 import '../../widgets/update_dialog.dart';
@@ -278,6 +280,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: const TextStyle(fontSize: 12)),
           ),
         ]),
+        if (!isMobile) ...[
+          const SizedBox(height: 12),
+          _Section('系統整合', [
+            _Toggle('系統托盤圖示（Windows）', c.trayEnabled, (v) {
+              c.trayEnabled = v;
+              _saveQuiet();
+              setState(() {});
+              unawaited(TrayService.instance.sync());
+            }),
+            _Toggle('全域快捷鍵（Ctrl+Alt+P 播放/暫停、Ctrl+Alt+←/→ 切歌）',
+                c.globalHotkeysEnabled, (v) {
+              c.globalHotkeysEnabled = v;
+              _saveQuiet();
+              setState(() {});
+              unawaited(HotkeyService.instance.sync());
+            }),
+          ]),
+        ],
         const SizedBox(height: 12),
         _Section('更新', [
           _Toggle(t('settings.auto_update_check'), c.autoUpdateCheck, (v) { c.autoUpdateCheck = v; _saveQuiet(); setState(() {}); }),
