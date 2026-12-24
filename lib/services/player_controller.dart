@@ -23,6 +23,9 @@ import '../services/jam_playback_port.dart';
 import '../services/playback_sources.dart';
 import '../services/log_manager.dart';
 import '../services/snapshot_manager.dart';
+import '../services/app_data_dir.dart';
+import '../services/json_cache_store.dart';
+import '../services/queue_persistence.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
 /// Used by both PlayerBar (bottom bar) and the queue drawer / PlayerPage.
@@ -116,6 +119,13 @@ class PlayerController implements JamPlaybackPort {
   DateTime _lastPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
   // mpv 開檔失敗旗標：誤導 completed → 自動跳歌的防護（見 completed listener）。
   bool _loadFailed = false;
+
+  // ── R1 佇列持久化＋續播（PLAN P2-4）──
+  // 調度器：形狀變化 debounce 寫、播放中位置 5 秒節流寫（見 queue_persistence.dart）。
+  QueuePersistence? _queuePersist;
+  /// 還原斷點（毫秒）：還原時記下，使用者按播放→開目前曲後 seek 一次即清零
+  /// （只有該次生效；曲目播完自然接 next，任何其他開播路徑都會先清掉它）。
+  int _restoredSeekMs = 0;
 
   // Getters
   Player get player => _player;
@@ -387,6 +397,118 @@ class PlayerController implements JamPlaybackPort {
     }
     // Jam 埠注入（Phase 3-J1）：JamService 之後只經 JamPlaybackPort 驅動本類別。
     JamService.instance.attachPort(this);
+    // ── R1 佇列持久化（PLAN P2-4）：還原上次佇列與斷點（不自動播放）──
+    _initQueuePersistence();
+  }
+
+  // ── R1 佇列持久化＋續播 ──────────────────────────────────────────
+
+  /// 建立持久化調度器、掛 _notify 監聽、背景還原上次佇列。
+  /// basePath 空（還沒選資料夾的新機）→ 檔案落 AppDataDir，行為照常。
+  void _initQueuePersistence() {
+    final base = ConfigService.instance.config.basePath;
+    final dir = base.isEmpty
+        ? AppDataDir.dir
+        : '$base${Platform.pathSeparator}data';
+    _queuePersist = QueuePersistence(
+      store: JsonCacheStore(
+          file: File('$dir${Platform.pathSeparator}queue_state.json')),
+      shapeSignature: _queueShapeSignature,
+      buildState: _buildQueueStateMap,
+    );
+    addListener(_onPersistNotify);
+    unawaited(_restoreQueueFromDisk());
+  }
+
+  /// 形狀簽章（R1 規格）：`paths.length|index|shuffle|title0`。
+  /// position tick 不會改變簽章 → 不觸發寫檔；此函式每個 notify 都會跑，
+  /// 只做字串組裝，不做重活。
+  String _queueShapeSignature() {
+    final t = _q.titles.isNotEmpty
+        ? _q.titles.first
+        : (_q.paths.isNotEmpty ? _q.paths.first : '');
+    return '${_q.paths.length}|${_q.index}|${_q.shuffle}|$t';
+  }
+
+  /// 組完整存檔內容：佇列（paths/titles/items/index/shuffle/shuffleOrder）
+  /// ＋當下位置（savedAt/positionMs/durationMs），佇列寫檔時也帶當下位置。
+  Map<String, dynamic> _buildQueueStateMap() {
+    final m = _q.toJson();
+    m['savedAt'] = DateTime.now().millisecondsSinceEpoch;
+    m['positionMs'] = _position.inMilliseconds;
+    m['durationMs'] = _duration.inMilliseconds;
+    return m;
+  }
+
+  /// _notify 掛點：轉交調度器。空佇列不回報播放中
+  /// （單曲直播無佇列可還原，位置寫檔只是白寫空檔）。
+  void _onPersistNotify() {
+    _queuePersist?.notify(playing: _isPlaying && _q.paths.isNotEmpty);
+  }
+
+  /// 還原：讀 <basePath>/data/queue_state.json；壞檔／空佇列靜默跳過
+  /// （新使用者行為不變）。還原佇列＋目前曲資訊，位置僅顯示；
+  /// 斷點記進 [_restoredSeekMs]，使用者按播放時才開檔＋seek 一次。
+  Future<void> _restoreQueueFromDisk() async {
+    final persist = _queuePersist;
+    if (persist == null) return;
+    final Map<String, dynamic> m;
+    try {
+      m = await persist.loadFromDisk();
+    } catch (_) {
+      return;
+    }
+    final restored = QueueStateData.fromJson(m);
+    if (restored.isEmpty) return;
+    // 極罕見競態：讀檔期間使用者已自行開播 → 不覆蓋現況。
+    if (_q.paths.isNotEmpty || _isPlaying) return;
+    _q.shuffle = restored.shuffle; // 先設旗標：setAll 內部會重洗 shuffleOrder
+    _q.setAll(restored.paths,
+        newTitles: restored.titles,
+        newItems: restored.items,
+        startIndex: restored.index < 0 ? 0 : restored.index);
+    final idx = _q.index;
+    if (idx >= 0 && idx < _q.paths.length) {
+      _title = _q.titles[idx];
+      _artist = PlaybackSources.artistFromPath(_q.paths[idx]);
+      _album = '';
+      _coverPath = null;
+      if (idx < _q.items.length) {
+        _coverPath = _q.items[idx].coverUrl;
+        _album = _q.items[idx].album ?? '';
+      }
+      final posMs =
+          m['positionMs'] is num ? (m['positionMs'] as num).toInt() : 0;
+      final durMs =
+          m['durationMs'] is num ? (m['durationMs'] as num).toInt() : 0;
+      if (posMs > 0) {
+        _position = Duration(milliseconds: posMs); // 僅顯示用
+        _restoredSeekMs = posMs;
+      }
+      if (durMs > 0) _duration = Duration(milliseconds: durMs);
+    }
+    _isPlaying = false; // 不自動播放
+    _notify(); // 佇列面板／player bar 經現有監聽自然顯示，不動 UI 檔
+    _pushSmtc();
+  }
+
+  /// R1 續播：以既有播放路徑開目前曲（本機→曲庫→串流 fallback 照舊），
+  /// open 完成後 seek 到斷點一次。seek 失敗＝從頭播，不視為錯誤。
+  Future<void> _playRestoredCurrent(int seekMs) async {
+    _restoredSeekMs = 0; // 只生效一次：先清，後面 open 路徑都會再清一次
+    final idx = _q.index;
+    if (idx < 0 || idx >= _q.paths.length) return;
+    if (idx < _q.items.length) {
+      await playItem(_q.items[idx]);
+    } else {
+      await play(_q.paths[idx], title: _q.titles[idx]);
+    }
+    if (seekMs <= 0) return;
+    try {
+      await _player.seek(Duration(milliseconds: seekMs));
+      _position = Duration(milliseconds: seekMs);
+      _notify();
+    } catch (_) {} // 還原曲 seek 不可 seek（串流未緩衝等）：從頭播
   }
 
   /// 綁定活動播放器的事件流（init 與 crossfade 換機後都要重跑）。
@@ -649,6 +771,7 @@ class PlayerController implements JamPlaybackPort {
   /// Play a local file.
   Future<void> playFile(String path,
       {String? title, String? artist, String? coverUrl, String? album}) async {
+    _restoredSeekMs = 0; // R1：另開任何曲＝斷點作廢（續播 seek 只吃一次）
     StreamServer.instance.stopActive();
     await _player.stop();
     _currentIsPodcast = false; // 本機檔一定是音樂（防 Podcast 後殘留旗標）
@@ -695,6 +818,7 @@ class PlayerController implements JamPlaybackPort {
   /// 手機版改走 _playStreamDirect（無 yt-dlp，直連 youtube_explode 直鏈）。
   Future<void> playStream(String query,
       {String? title, String? artist, String? isrc, String? coverUrl, String? album}) async {
+    _restoredSeekMs = 0; // R1：另開任何曲＝斷點作廢（續播 seek 只吃一次）
     _currentIsPodcast = false;
     // 離線防護：斷網時直接給明確訊息並停手，不讓 yt-dlp／串流管線白跑
     // 10–30 秒的連線錯誤（本機沒這首＝離線播不了）。探測有 30 秒快取，
@@ -848,6 +972,7 @@ class PlayerController implements JamPlaybackPort {
 
   /// Play podcast show: look up RSS feed, get episodes, play latest.
   Future<void> playPodcastShow(String showName, {String? coverUrl}) async {
+    _restoredSeekMs = 0; // R1：另開任何曲＝斷點作廢（續播 seek 只吃一次）
     StreamServer.instance.stopActive();
     await _player.stop();
     _currentIsPodcast = true; // 整個節目都是單集：播完不接音樂電台
@@ -892,6 +1017,7 @@ class PlayerController implements JamPlaybackPort {
 
   /// Play a PlaylistItem: direct RSS URL if available, else cache-first, else stream.
   Future<void> playItem(PlaylistItem item) async {
+    _restoredSeekMs = 0; // R1：另開任何曲＝斷點作廢（續播 seek 只吃一次）
     StreamServer.instance.stopActive();
     await _player.stop();
     _currentIsPodcast = false; // 預設音樂；單集分支後面會改回 true
@@ -1016,6 +1142,7 @@ class PlayerController implements JamPlaybackPort {
   }
 
   void setQueue(List<String> paths, {List<String>? titles, int startIndex = 0, List<PlaylistItem>? items}) {
+    _restoredSeekMs = 0; // R1：換新佇列＝舊斷點對不上新索引，作廢
     _q.setAll(paths,
         newTitles: titles ?? paths.map(_titleFromPath).toList(),
         newItems: items,
@@ -1042,6 +1169,7 @@ class PlayerController implements JamPlaybackPort {
 
   void clearQueue() {
     _q.clear();
+    _restoredSeekMs = 0; // R1：佇列清空＝無還原曲可續播，斷點作廢
     if (_isPlaying) { _player.stop(); _isPlaying = false; }
     _title = '';
     _artist = '';
@@ -1300,6 +1428,14 @@ class PlayerController implements JamPlaybackPort {
       _player.pause();
       _isPlaying = false;
     } else {
+      // R1 續播：還原後首次按播放 → 開目前曲後 seek 到斷點（只此一次）。
+      final restoredMs = _restoredSeekMs;
+      if (restoredMs > 0) {
+        unawaited(_playRestoredCurrent(restoredMs));
+        _notify();
+        _pushSmtc();
+        return;
+      }
       _player.play();
       _isPlaying = true;
     }
@@ -1311,6 +1447,11 @@ class PlayerController implements JamPlaybackPort {
   Future<void> resume() async {
     if (_jamGate == JamGateMode.follower) {
       _jamHandlers?.toggle();
+      return;
+    }
+    final restoredMs = _restoredSeekMs;
+    if (restoredMs > 0) {
+      await _playRestoredCurrent(restoredMs); // R1 續播：同 togglePlay
       return;
     }
     await _player.play();
@@ -1345,6 +1486,7 @@ class PlayerController implements JamPlaybackPort {
   /// 手機改走自己的解析（直連→轉播→房主 URL 兜底），並把失敗寫進狀態列。
   Future<void> playJamUrl(String url,
       {String? title, String? artist, String? coverUrl}) async {
+    _restoredSeekMs = 0; // R1：另開任何曲＝斷點作廢（續播 seek 只吃一次）
     StreamServer.instance.stopActive();
     await _player.stop();
     _currentIsPodcast = false;
@@ -1579,6 +1721,8 @@ class PlayerController implements JamPlaybackPort {
     _smtcTimer?.cancel();
     _sleepTimer?.cancel();
     _volumeSaveTimer?.cancel();
+    _queuePersist?.dispose(); // R1：清掉待觸發的佇列存檔去抖計時器
+    removeListener(_onPersistNotify);
     if (_volumeSaveTimer != null) ConfigService.instance.save();
     _player.dispose();
   }

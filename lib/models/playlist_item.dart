@@ -26,4 +26,37 @@ class PlaylistItem {
     final s = ((durationMs ~/ 1000) % 60).toString().padLeft(2, '0');
     return '$m:$s';
   }
+
+  // ── R1 佇列持久化：JSON 序列化（純函式，可單測）──
+
+  /// 序列化：null 欄位省略（檔案小、還原端補預設）。
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'artist': artist,
+        'durationMs': durationMs,
+        'audioQuery': audioQuery,
+        if (coverUrl != null) 'coverUrl': coverUrl,
+        if (audioUrl != null) 'audioUrl': audioUrl,
+        if (isrc != null) 'isrc': isrc,
+        if (album != null) 'album': album,
+      };
+
+  /// 還原：必要欄位（name／audioQuery）缺失或型別不對 → 回 null，
+  /// 讓呼叫端「壞筆跳過」而不丟例外。其餘欄位壞值一律退回預設。
+  static PlaylistItem? fromJson(Map<dynamic, dynamic> json) {
+    final name = json['name'];
+    final query = json['audioQuery'];
+    if (name is! String || query is! String) return null;
+    return PlaylistItem(
+      name: name,
+      artist: json['artist'] is String ? json['artist'] as String : '',
+      durationMs:
+          json['durationMs'] is num ? (json['durationMs'] as num).toInt() : 0,
+      coverUrl: json['coverUrl'] is String ? json['coverUrl'] as String : null,
+      audioQuery: query,
+      audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
+      isrc: json['isrc'] is String ? json['isrc'] as String : null,
+      album: json['album'] is String ? json['album'] as String : null,
+    );
+  }
 }
