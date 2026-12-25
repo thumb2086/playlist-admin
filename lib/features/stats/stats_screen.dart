@@ -3,7 +3,6 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../services/groq_service.dart';
 import '../../services/i18n.dart';
 import '../../services/history_recorder.dart';
-import '../../services/playback_history.dart';
 import '../../widgets/dark_theme.dart';
 import 'stats_viewmodel.dart';
 
@@ -195,21 +194,17 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  int _historyWindow = 0; // 0 = all time, 7, 30
-
   static String _shortTime(String iso) {
     if (iso.length < 16) return iso.replaceAll('T', ' ');
     return iso.substring(0, 16).replaceAll('T', ' ');
   }
 
+  /// R16 聽歌統計：只讀 viewmodel 聚合欄位（服務查詢全在 load()／
+  /// setHistoryWindow() 完成，build 逐幀重算禁止）。
   Widget _buildPlaybackStats() {
-    final ph = PlaybackHistory.instance;
-    final window = _historyWindow == 0 ? null : _historyWindow;
-    final top = ph.topTracks(windowDays: window, limit: 10);
-    final unique = ph.uniqueCount(windowDays: window);
-    final mins = ph.totalMinutes(windowDays: window);
-    final recent = ph.recent(limit: 8);
-
+    final totals = _vm.listenTotals;
+    final dailyMax =
+        _vm.dailyPlays.fold<int>(0, (m, d) => d.plays > m ? d.plays : m);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -218,7 +213,7 @@ class _StatsPageState extends State<StatsPage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Text('🎧 播放統計', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const Text('🎵 聽歌統計', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const Spacer(),
           SegmentedButton<int>(
             segments: const [
@@ -226,8 +221,8 @@ class _StatsPageState extends State<StatsPage> {
               ButtonSegment(value: 7, label: Text('7天')),
               ButtonSegment(value: 30, label: Text('30天')),
             ],
-            selected: {_historyWindow},
-            onSelectionChanged: (s) => setState(() => _historyWindow = s.first),
+            selected: {_vm.historyWindowDays},
+            onSelectionChanged: (s) => _vm.setHistoryWindow(s.first),
             style: const ButtonStyle(
               visualDensity: VisualDensity.compact,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -236,56 +231,168 @@ class _StatsPageState extends State<StatsPage> {
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: _miniStat('聆聽分鐘', '$mins', Icons.timer_outlined)),
+          Expanded(child: _miniStat('總播放', '${totals.plays}', Icons.play_circle_outline)),
           const SizedBox(width: 8),
-          Expanded(child: _miniStat('唯一曲目', '${unique.tracks}', Icons.music_note_rounded)),
+          Expanded(child: _miniStat('聆聽分鐘', '${totals.minutes}', Icons.timer_outlined)),
           const SizedBox(width: 8),
-          Expanded(child: _miniStat('唯一藝人', '${unique.artists}', Icons.person_outline_rounded)),
+          Expanded(child: _miniStat('聽過曲目', '${totals.tracks}', Icons.music_note_rounded)),
+          const SizedBox(width: 8),
+          Expanded(child: _miniStat('聽過歌手', '${totals.artists}', Icons.person_outline_rounded)),
         ]),
-        if (top.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          const Text('最常播放 Top 10', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          ...top.asMap().entries.map((e) {
-            final i = e.key + 1;
-            final t = e.value;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(children: [
-                SizedBox(width: 24, child: Text('$i', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontFamily: 'Consolas'))),
-                Expanded(
-                  child: Text('${t.title}${t.artist.isNotEmpty ? ' - ${t.artist}' : ''}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                ),
-                Text('${t.count} 次', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
-              ]),
-            );
-          }),
-        ],
-        if (recent.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          const Text('最近播放', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          ...recent.map((r) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('${r.title}${r.artist.isNotEmpty ? ' - ${r.artist}' : ''}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  ),
-                  Text('${r.playedAt.month}/${r.playedAt.day} ${r.playedAt.hour}:${r.playedAt.minute.toString().padLeft(2, '0')}',
-                      style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                ]),
-              )),
-        ],
-        if (ph.entries.isEmpty)
+        if (!_vm.hasHistory)
           Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('尚無播放紀錄 — 播放歌曲超過一半時會自動記錄',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-          ),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('還沒有播放記錄，聽幾首歌再回來', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 4),
+              Text('播放超過一半（或 4 分鐘）會自動記錄',
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            ]),
+          )
+        else ...[
+          if (_vm.topArtists.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text('選定時間窗內沒有播放記錄', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+            )
+          else ...[
+            const SizedBox(height: 14),
+            const Text('最常聽的歌手', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            _buildRankedBars(
+              _vm.topArtists.map((a) => (label: a.name, count: a.count)).toList(),
+              AppColors.chartCoral,
+            ),
+            const SizedBox(height: 14),
+            const Text('最常聽的歌曲', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            _buildRankedBars(
+              _vm.topTracks.map((t) => (label: t.display, count: t.count)).toList(),
+              AppColors.chartMp3,
+            ),
+          ],
+          const SizedBox(height: 14),
+          const Text('每日收聽（14 天）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
+          SizedBox(height: 140, child: _buildDailyChart(dailyMax)),
+          if (_vm.recentPlays.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text('最近播放', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            ..._vm.recentPlays.map((r) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text('${r.title}${r.artist.isNotEmpty ? ' - ${r.artist}' : ''}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                    ),
+                    Text('${r.playedAt.month}/${r.playedAt.day} ${r.playedAt.hour}:${r.playedAt.minute.toString().padLeft(2, '0')}',
+                        style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                  ]),
+                )),
+          ],
+        ],
       ]),
     );
+  }
+
+  /// 排名榜水平條圖（最常聽的歌手／歌曲）：列名過長 ellipsis、
+  /// 等比水平條＋次數（照格式明細的條列水平條模式）。
+  Widget _buildRankedBars(List<({String label, int count})> rows, Color color) {
+    final max = rows.fold<int>(0, (m, r) => r.count > m ? r.count : m);
+    return Column(children: [
+      for (final (i, r) in rows.indexed)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            SizedBox(
+                width: 22,
+                child: Text('${i + 1}',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontFamily: 'Consolas'))),
+            Expanded(
+              flex: 5,
+              child: Text(r.label,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12)),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 4,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: max > 0 ? r.count / max : 0,
+                  backgroundColor: AppColors.surfaceLight,
+                  valueColor: AlwaysStoppedAnimation(color),
+                  minHeight: 8,
+                ),
+              ),
+            ),
+            SizedBox(
+                width: 44,
+                child: Text('${r.count} 次',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                    textAlign: TextAlign.right)),
+          ]),
+        ),
+    ]);
+  }
+
+  /// 每日收聽 14 天垂直柱狀（照 LUFS 圖建法：BarChart＋峰值高亮＋觸控提示；
+  /// 補零天＝0 高度柱，360px 下底部日期只放偶數位）。
+  Widget _buildDailyChart(int dailyMax) {
+    final data = _vm.dailyPlays;
+    final peakIdx =
+        dailyMax > 0 ? data.indexWhere((d) => d.plays == dailyMax) : -1;
+    return BarChart(BarChartData(
+      alignment: BarChartAlignment.spaceEvenly,
+      maxY: (dailyMax > 0 ? dailyMax * 1.15 : 1).ceilToDouble(),
+      groupsSpace: 2,
+      baselineY: 0,
+      barTouchData: BarTouchData(enabled: true,
+        touchTooltipData: BarTouchTooltipData(
+          tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          getTooltipItem: (group, i, v, d) {
+            final day = data[group.x.toInt()];
+            return BarTooltipItem(
+              '${day.day.month}/${day.day.day} ${day.plays} 次',
+              const TextStyle(color: Colors.white, fontSize: 13, height: 1.5));
+          })),
+      titlesData: FlTitlesData(
+        leftTitles: AxisTitles(sideTitles: SideTitles(
+          showTitles: true, reservedSize: 28,
+          getTitlesWidget: (v, _) {
+            if (v == 0) return const SizedBox.shrink();
+            return Text('${v.toInt()}', style: TextStyle(fontSize: 10, color: AppColors.textMuted));
+          })),
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 16,
+          getTitlesWidget: (v, _) {
+            final i = v.toInt();
+            if (i < 0 || i >= data.length) return const SizedBox.shrink();
+            if (i % 2 != 0) return const SizedBox(width: 0);
+            final day = data[i].day;
+            return Text('${day.month}/${day.day}',
+                style: TextStyle(fontSize: 8, color: AppColors.textMuted));
+          })),
+      ),
+      gridData: FlGridData(show: true, drawVerticalLine: false,
+        getDrawingHorizontalLine: (v) => FlLine(
+          color: v == 0 ? AppColors.border : AppColors.border.withValues(alpha: 0.12),
+          strokeWidth: v == 0 ? 1.0 : 0.5)),
+      borderData: FlBorderData(show: false),
+      barGroups: List.generate(data.length, (i) =>
+        BarChartGroupData(x: i, barRods: [
+          BarChartRodData(toY: data[i].plays.toDouble(),
+            color: i == peakIdx
+                ? AppColors.accent
+                : AppColors.accent.withValues(alpha: 0.55),
+            width: 16,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
+        ]),
+      ),
+    ));
   }
 
   Widget _miniStat(String label, String value, IconData icon) {

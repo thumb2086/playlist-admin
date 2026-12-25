@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../services/config_service.dart';
 import '../../services/history_recorder.dart';
+import '../../services/playback_history.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/fs_paths.dart';
+import 'listening_stats.dart' as ls;
 
 /// 統計頁狀態（Phase 4）：唯讀載入（目錄掃描計數/下載紀錄/LUFS 快取），無事件。
 /// 載入函式自 _StatsPageState 原樣搬入，setState 改為欄位指派 + notifyListeners。
@@ -24,6 +26,17 @@ class StatsViewModel extends ChangeNotifier {
   bool lufsReady = false;
   // 下載統計：原本在 build() 內每次同步讀檔，改為 load() 一次載入。
   List<Map<String, dynamic>> dlRuns = [];
+
+  // R16 聽歌統計：load() 尾段一次聚合存欄位（build 逐幀重算禁止），
+  // 僅時間窗切換（使用者互動）經 setHistoryWindow 重算。
+  bool hasHistory = false;
+  int historyWindowDays = 0; // 0＝全部；7／30＝近 N 天視窗
+  List<ls.ArtistStat> topArtists = const [];
+  List<ls.TrackStat> topTracks = const [];
+  List<ls.DailyPlays> dailyPlays = const [];
+  ls.ListenTotals listenTotals =
+      const (plays: 0, tracks: 0, artists: 0, minutes: 0);
+  List<PlaybackEntry> recentPlays = const [];
 
   bool _disposed = false;
 
@@ -127,6 +140,7 @@ class StatsViewModel extends ChangeNotifier {
     }
     _loadDownloadRuns();
     _loadLufsCache();
+    _loadListening();
   }
 
   Future<void> _loadDownloadRuns() async {
@@ -162,5 +176,33 @@ class StatsViewModel extends ChangeNotifier {
     mp3Lufs = mp3;
     lufsReady = true;
     _notify();
+  }
+
+  /// R16 聽歌統計聚合：經 PlaybackHistory 服務 API 讀歷史 →
+  /// 算榜／每日收聽／總計存欄位。榜與總計隨 [historyWindowDays] 視窗；
+  /// 每日收聽固定 14 天補零（不隨視窗）；最近播放固定取全部最新 8 筆
+  /// （與既有服務 recent() 行為一致）。
+  void _loadListening() {
+    final all = PlaybackHistory.instance.entries;
+    hasHistory = all.isNotEmpty;
+    final cutoff = historyWindowDays == 0
+        ? null
+        : DateTime.now().subtract(Duration(days: historyWindowDays));
+    final scoped = cutoff == null
+        ? all
+        : all.where((e) => !e.playedAt.isBefore(cutoff)).toList();
+    topArtists = ls.topArtists(scoped, n: 10);
+    topTracks = ls.topTracks(scoped, n: 10);
+    listenTotals = ls.listenTotals(scoped);
+    dailyPlays = ls.weeklyActivity(all, days: 14);
+    recentPlays = PlaybackHistory.instance.recent(limit: 8);
+    _notify();
+  }
+
+  /// 聽歌統計時間窗切換（使用者互動；load() 之外唯一重算入口）。
+  void setHistoryWindow(int days) {
+    if (days == historyWindowDays) return;
+    historyWindowDays = days;
+    _loadListening();
   }
 }
