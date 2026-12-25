@@ -8,6 +8,7 @@ import '../../services/config_service.dart';
 import '../../services/i18n.dart';
 import '../../services/playlist_parser.dart';
 import '../../services/playlist_share.dart';
+import '../../services/smart_playlists.dart';
 import '../../models/playlist.dart';
 import '../../features/playlist_detail/playlist_detail_screen.dart';
 import '../spotify_library/spotify_library_screen.dart';
@@ -120,6 +121,226 @@ class LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  /// R7 智慧歌單：規則管理 dialog（現有規則列表＋新增表單）。
+  /// 照既有 360px dialog 模式（audio_extractor 同款 StatefulBuilder）。
+  /// 建立成功後 pop 並由呼叫端 SnackBar 回報生成首數；
+  /// 重新產生／刪除留在 dialog 內以 notice 行回饋。
+  Future<void> _smartPlaylistsDialog() async {
+    final svc = SmartPlaylists.instance;
+    final specs =
+        List<SmartPlaylistSpec>.of(await svc.load(reload: true));
+    if (!mounted) return;
+    final nameCtrl = TextEditingController();
+    final artistCtrl = TextEditingController();
+    final limitCtrl = TextEditingController(text: '$kSmartDefaultLimit');
+    var source = kSmartSourceFrequent;
+    var busy = false;
+    var notice = '';
+    final msg = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('智慧歌單'),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('規則會在建立時與每次啟動 App 時自動生成／更新歌單檔（智慧-開頭的 m3u8）。',
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: AppColors.textMuted)),
+                  if (notice.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(notice,
+                        style:
+                            TextStyle(fontSize: 12, color: AppColors.accent)),
+                  ],
+                  const SizedBox(height: 12),
+                  if (specs.isEmpty)
+                    Text('尚無規則。用下面的表單建立第一個智慧歌單。',
+                        style: Theme.of(ctx).textTheme.bodySmall)
+                  else ...[
+                    for (final spec in specs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('智慧-${spec.name}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13)),
+                                  const SizedBox(height: 2),
+                                  Text(spec.summary,
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textMuted)),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '重新產生',
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      busy = true;
+                                      setDlg(() {});
+                                      try {
+                                        final n = await svc.generate(spec);
+                                        notice = '「智慧-${spec.name}」已重新生成 $n 首';
+                                      } catch (e) {
+                                        notice = '重新生成失敗：$e';
+                                      }
+                                      busy = false;
+                                      if (ctx.mounted) setDlg(() {});
+                                    },
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                            ),
+                            IconButton(
+                              tooltip: '刪除規則（同時刪除生成的歌單檔）',
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      busy = true;
+                                      setDlg(() {});
+                                      try {
+                                        await svc.remove(spec.name);
+                                        specs.removeWhere(
+                                            (s) => s.name == spec.name);
+                                        notice = '已刪除「智慧-${spec.name}」（規則＋歌單檔）';
+                                      } catch (e) {
+                                        notice = '刪除失敗：$e';
+                                      }
+                                      busy = false;
+                                      if (ctx.mounted) setDlg(() {});
+                                    },
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 18),
+                            ),
+                          ]),
+                        ),
+                      ),
+                  ],
+                  const Divider(height: 24),
+                  Text('新增規則', style: Theme.of(ctx).textTheme.labelMedium),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '名稱',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: source,
+                    items: [
+                      for (final s in kSmartSources)
+                        DropdownMenuItem(value: s, child: Text(s)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlg(() => source = v);
+                    },
+                    decoration: const InputDecoration(
+                      labelText: '來源',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: artistCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '歌手包含文字（留空＝全部）',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: limitCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: '上限（首數）',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) {
+                        setDlg(() => notice = '請先輸入名稱');
+                        return;
+                      }
+                      final limitText = limitCtrl.text.trim();
+                      final limit = int.tryParse(limitText);
+                      if (limit == null && limitText.isNotEmpty) {
+                        setDlg(() => notice = '上限需為數字');
+                        return;
+                      }
+                      busy = true;
+                      setDlg(() {});
+                      try {
+                        final spec = SmartPlaylistSpec.create(
+                          name: name,
+                          source: source,
+                          artistFilter: artistCtrl.text,
+                          limit: limit,
+                        );
+                        final n = await svc.upsert(spec);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx, '智慧歌單「智慧-$name」已生成 $n 首');
+                        }
+                      } catch (e) {
+                        busy = false;
+                        if (ctx.mounted) setDlg(() => notice = '生成失敗：$e');
+                      }
+                    },
+              child: const Text('建立'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('關閉'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    artistCtrl.dispose();
+    limitCtrl.dispose();
+    if (!mounted) return;
+    if (msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg), duration: const Duration(seconds: 4)));
+    }
+    // 清單可能有新檔／刪檔 → 重掃（不觸發孤兒清理）。
+    unawaited(_vm.refresh(cleanOrphans: false));
+  }
+
   /// 開本機歌單（與側欄同一套，見 PlaylistParser.loadLocalItems）。
   /// 卡片 onTap 原本是空的死 UI，這裡接上。
   void _openPlaylist(String name) {
@@ -199,6 +420,14 @@ class LibraryPageState extends State<LibraryPage> {
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.file_open_rounded),
                   tooltip: '匯入歌單（.m3u8／.jspf）',
+                  style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
+                ),
+                const SizedBox(width: 4),
+                // R7 智慧歌單：規則式動態 m3u8（常播/最愛/隨機）。
+                IconButton(
+                  onPressed: _smartPlaylistsDialog,
+                  icon: const Icon(Icons.auto_awesome),
+                  tooltip: '智慧歌單（規則自動生成）',
                   style: IconButton.styleFrom(backgroundColor: AppColors.surfaceLight),
                 ),
                 // 批次匯出全部歌單（桌面；Spotube #3288）。

@@ -9,6 +9,7 @@ import '../../services/fs_paths.dart';
 import '../../services/history_recorder.dart';
 import '../../services/library_organizer.dart';
 import '../../services/playlist_parser.dart';
+import '../../services/smart_playlists.dart' show isSmartPlaylistFile;
 import '../../services/spotify_gql_client.dart';
 import '../../services/spotify_session.dart';
 import '../../services/track_matching.dart';
@@ -191,8 +192,14 @@ class LibraryViewModel extends ChangeNotifier {
             if (PlaylistParser.isInternalPlaylist(baseName)) continue;
             final nameNoExt = baseName.replaceAll('.m3u8', '').toLowerCase();
 
-            // Orphan deletion only on explicit manual refresh
-            if (cleanOrphans && !knownNames.contains(nameNoExt)) {
+            // Orphan deletion only on explicit manual refresh.
+            // 孤兒＝「已移除/改名遠端歌單」的殘留 m3u8（不在 urlNames 內）。
+            // R7 智慧歌單（智慧-*.m3u8）由規則生成、規則刪除時自行清檔，
+            // 不屬遠端殘留 → 與內部歌單同款放行，否則手動整理會把剛建好的
+            // 智慧歌單刪掉（規則還在，檔案卻消失，重開 App 才會再生）。
+            if (cleanOrphans &&
+                !knownNames.contains(nameNoExt) &&
+                !isSmartPlaylistFile(baseName)) {
               toDelete.add(e.path);
               continue;
             }

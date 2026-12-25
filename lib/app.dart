@@ -18,6 +18,7 @@ import 'features/playlist_detail/playlist_detail_screen.dart';
 import 'services/i18n.dart';
 import 'services/config_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/smart_playlists.dart';
 import 'services/track_download_service.dart';
 import 'features/downloads/track_downloads_screen.dart';
 import 'services/playlist_parser.dart';
@@ -196,6 +197,9 @@ class _MainShellState extends State<MainShell> {
     // ConnectivityService 的 ChangeNotifier 翻轉接收（桌機＋手機都掛）。
     // probe 先行、輪詢照舊：輪詢只在「上次量測=離線」時做事，互不干擾。
     ConnectivityService.instance.startOfflinePolling();
+    // R7 智慧歌單：啟動背景依規則重生成 m3u8（常播/最愛/隨機）。
+    // regenerateAll 內部逐規則吞例外，失敗靜默——舊清單留著，下次啟動再試。
+    unawaited(SmartPlaylists.instance.regenerateAll());
   }
 
   void _onUpdate() {
