@@ -16,6 +16,7 @@ import '../services/media_session_service.dart';
 import '../services/player_controller.dart';
 import '../services/scrobble_service.dart';
 import '../services/spotify_session.dart';
+import '../services/startup_timing.dart';
 import '../plugins/js_host/js_plugin_host.dart';
 
 /// GUI 啟動順序集中點（Phase 5）：main 只留 CLI 分派與 runApp。
@@ -37,7 +38,8 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   if (!kIsWeb && io.Platform.isWindows) {
     ensureSingleInstance();
   }
-  await ConfigService.instance.load();
+  // R17 啟動計時：config 載入是首幀前同步等待的第一段，量起來。
+  await StartupTiming.runAsync('config 載入', ConfigService.instance.load);
   final basePath = ConfigService.instance.config.basePath;
   if (basePath.isNotEmpty) {
     LogManager.instance.enable(basePath);
@@ -45,6 +47,9 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   // 死開關接線：debug 模式控制 LogManager 是否寫 DEBUG 行。
   LogManager.instance.debugEnabled =
       ConfigService.instance.config.debugMode;
+  // R17 啟動計時：config 載入發生在 LogManager 啟用前（無處可記），
+  // 補一個累計里程碑讓它現形（main 進入 → 此處的差值即 config 載入）。
+  StartupTiming.mark('config 載入完成');
   // JS 插件宿主（插件沙盒 Phase B）：非阻塞載入 <basePath>/plugins/，
   // 載入失敗只記 log，不影響啟動。
   if (basePath.isNotEmpty) {
@@ -53,9 +58,12 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
         .catchError((Object e) =>
             LogManager.instance.error('JS 插件宿主載入失敗: $e')));
   }
-  await SpotifySession.instance.load();
+  // R17 啟動計時：Spotify session 載入（token 過期時內含同步等網路續期，
+  // 是首幀前潛在阻塞點）、播放器初始化（media_kit＋mpv 啟動）各量一行。
+  await StartupTiming.runAsync('Spotify session 載入',
+      () => SpotifySession.instance.load());
   MediaKit.ensureInitialized();
-  PlayerController.instance.init();
+  StartupTiming.run('播放器初始化', PlayerController.instance.init);
   // 等化器（Spotube #3289 同款）：setProperty 內建 waitForInitialization，
   // 在首次播放前先套好設定即可，af 屬性跨檔案持續。
   unawaited(PlayerController.instance.applyEqualizer());
@@ -67,12 +75,13 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
     LogManager.instance.error('PlatformDispatcher: $error\n$stack');
     return true;
   };
-  await syncGroqKey();
+  await StartupTiming.runAsync('Groq 金鑰接線', syncGroqKey);
   I18N.instance.setLanguage(ConfigService.instance.config.language);
-  await MediaSessionService.init();
+  await StartupTiming.runAsync(
+      '媒體工作階段初始化', MediaSessionService.init);
   // R11 Scrobble：掛 PlayerController tick＋連線翻轉接收。總開關關閉或
   // 沒填任何 token 時 tick 內直接返回（零網路請求），開關隨開隨生效。
-  ScrobbleService.instance.attach();
+  StartupTiming.run('Scrobble 掛線', ScrobbleService.instance.attach);
   // Discord Rich Presence（桌面）：依設定值接線；連線逾時由 service 內處理，
   // attach 失敗不影響啟動。
   if (io.Platform.isWindows || io.Platform.isLinux || io.Platform.isMacOS) {

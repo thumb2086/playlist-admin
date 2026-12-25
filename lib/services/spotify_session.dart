@@ -61,7 +61,12 @@ class SpotifySession extends ChangeNotifier {
       // 已過期或快過期（<10 分鐘）就立刻續；否則排定時續期。
       if (_tokenExpiryMs - DateTime.now().millisecondsSinceEpoch <
           const Duration(minutes: 10).inMilliseconds) {
-        await refreshToken();
+        // R17 啟動效能：啟動續期改 fire-and-forget。實測同步等這趟網路
+        // （nuances＋server time＋token）要 ~874ms，全部落在第一幀前；
+        // 改成不 await 後，與「執行期間定時器觸發的續期」完全同一套語意
+        // （完成時 notifyListeners，首頁 _onSession 收到就自動重載），
+        // cookie／登入狀態載入仍同步完成，行為只差在啟動那 ~0.9 秒。
+        unawaited(refreshToken());
       } else {
         _scheduleRefresh();
       }

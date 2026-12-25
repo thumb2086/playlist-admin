@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'config_service.dart';
 import 'playlist_parser.dart';
 import 'app_data_dir.dart';
@@ -40,7 +41,13 @@ class Snapshot {
 }
 
 class HistoryRecorder {
-  static String get _path => joinPath(AppDataDir.dir, 'history.json');
+  /// R17 測試縫隙：注入路徑（perf 基準測試用，避免把合成快照寫進真實
+  /// AppData 的 history.json）。null＝預設 AppDataDir（行為不變）。
+  @visibleForTesting
+  static String? testPath;
+
+  static String get _path =>
+      testPath ?? joinPath(AppDataDir.dir, 'history.json');
 
   static List<Snapshot> load() {
     try {

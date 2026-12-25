@@ -35,6 +35,7 @@ import 'services/sync_server.dart';
 import 'services/tunnel_service.dart';
 import 'services/spotify_gql_client.dart';
 import 'services/spotify_session.dart';
+import 'services/startup_timing.dart';
 
 /// MaterialApp 的 navigator key：更新說明對話框需要一個「已掛載」的
 /// context 才能 showDialog，main.dart 的 postFrameCallback 靠它觸發。
@@ -151,6 +152,8 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    // R17 啟動計時：runApp → 殼層 initState 的里程碑。
+    StartupTiming.mark('MainShell initState');
     MainShell._showDetail = (page) {
       if (mounted) setState(() { _detailWidget = page; });
     };
@@ -170,14 +173,17 @@ class _MainShellState extends State<MainShell> {
     if (!kIsWeb &&
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS) &&
         ConfigService.instance.config.syncServerEnabled) {
-      SyncServer.instance.start().then((_) {
+      // R17 啟動計時：同步伺服器（埠綁定＝init 後段標記）與托盤／熱鍵。
+      StartupTiming.track('同步伺服器啟動', SyncServer.instance.start())
+          .then((_) {
         TunnelService.instance.start().catchError((_) => false);
       }).catchError((_) {});
     }
     // Windows 系統托盤＋全域快捷鍵（Spotube 桌面同款）：依 config 開關啟用，
     // service 內部自行判斷平台，非 Windows 全 no-op。
-    unawaited(TrayService.instance.sync());
-    unawaited(HotkeyService.instance.sync());
+    unawaited(StartupTiming.track('托盤同步', TrayService.instance.sync()));
+    unawaited(
+        StartupTiming.track('全域熱鍵註冊', HotkeyService.instance.sync()));
     // 首次啟動（setupCompleted=false）→ 新手導引。複用既有死旗標，不加新欄位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !ConfigService.instance.config.setupCompleted) {
@@ -193,7 +199,8 @@ class _MainShellState extends State<MainShell> {
     // R5 啟動探測：開 App 立即背景量一次（不 force——第一啟動必量、
     // 之後 30 秒快取內不重複）。離線時頂欄 chip 隨 ChangeNotifier 翻轉
     // 立即出現，補齊 R2「首次偵測靠 on-demand probe」的已知限制。
-    unawaited(ConnectivityService.instance.probe());
+    unawaited(StartupTiming.track(
+        '連線探測', ConnectivityService.instance.probe()));
     // R2 離線可見性：離線時每 30 秒重探、回線上自動停；頂欄 chip 靠
     // ConnectivityService 的 ChangeNotifier 翻轉接收（桌機＋手機都掛）。
     // probe 先行、輪詢照舊：輪詢只在「上次量測=離線」時做事，互不干擾。
@@ -201,8 +208,12 @@ class _MainShellState extends State<MainShell> {
     // R13 播放歷史一次修復：先修「歌手先」舊段序髒筆（冪等、先備份、
     // `_repaired` 版號防重跑），完成後再生智慧歌單——常播統計直接吃
     // 修正後的歷史。兩步都背景吞例外，失敗靜默，下次啟動再試。
-    unawaited(PlaybackHistory.instance.repairOnce().then((_) {
-      SmartPlaylists.instance.regenerateAll();
+    // R17 啟動計時：兩步各量一行（鏈結構與吞錯語意不變）。
+    unawaited(StartupTiming.track(
+            '播放歷史修復', PlaybackHistory.instance.repairOnce())
+        .then((_) {
+      StartupTiming.track(
+          '智慧歌單重生成', SmartPlaylists.instance.regenerateAll());
     }).catchError((_) {}));
   }
 

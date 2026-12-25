@@ -11,6 +11,7 @@ import 'core/bootstrap.dart';
 import 'services/shutdown_flush.dart';
 import 'services/whats_new.dart';
 import 'services/media_session_service.dart';
+import 'services/startup_timing.dart';
 
 int _foundHwnd = 0;
 
@@ -66,6 +67,9 @@ List<String> _cliArgs() {
 }
 
 void main() async {
+  // R17 啟動計時錨點：第一次碰 StartupTiming 即開錶，之後的 mark 都是
+  // 「距 main() 進入」的累計毫秒（DEBUG 級，release 且 debug 模式關時靜默）。
+  StartupTiming.mark('main 進入');
   // Single binary, three surfaces:
   // 1. GUI (default, no args)
   // 2. CLI (PA_CLI_ARGS with commands like pipeline, status, podcast...)
@@ -83,6 +87,7 @@ void main() async {
   }
 
   await bootstrapGui(ensureSingleInstance: _ensureSingleInstance);
+  StartupTiming.mark('bootstrap 完成');
   // 桌面：window_manager 初始化（托盤「顯示視窗」與全域快捷鍵的視窗控制需要；
   // CLI 分支在上方已 exit，不會走到這裡）。
   if (!io.Platform.isAndroid && !io.Platform.isIOS) {
@@ -92,7 +97,12 @@ void main() async {
     // 之後、runApp 之前：視窗一出現就受保護，不等第一幀。
     await ShutdownService.instance.init();
   }
+  StartupTiming.mark('runApp 前');
   runApp(const PlaylistAdminApp());
+  StartupTiming.mark('runApp 已返回');
+  // R17 啟動計時：第一幀渲染完成的里程碑（排在最前，不影響後兩個回呼）。
+  WidgetsBinding.instance.addPostFrameCallback(
+      (_) => StartupTiming.mark('第一幀'));
   // 第一幀後請求通知權限（Android 13+ 媒體面板需要，沒授權通知欄不會出現）。
   WidgetsBinding.instance.addPostFrameCallback(
       (_) => MediaSessionService.requestNotificationPermission());

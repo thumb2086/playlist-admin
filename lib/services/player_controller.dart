@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:media_kit/media_kit.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import '../models/playlist_item.dart';
 import '../services/config_service.dart';
 import '../services/connectivity_service.dart';
@@ -28,6 +29,7 @@ import '../services/audio_device_restore.dart';
 import '../services/json_cache_store.dart';
 import '../services/queue_persistence.dart';
 import '../services/sleep_timer.dart';
+import '../services/startup_timing.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
 /// Used by both PlayerBar (bottom bar) and the queue drawer / PlayerPage.
@@ -406,7 +408,18 @@ class PlayerController implements JamPlaybackPort {
     // 不 ×100 的話 UI 顯示100%實際只有1%，再乘系統主音量 = 人耳聽不見的無聲播放。
     _player.setVolume(_volume * 100);
     unawaited(_core.raiseVolumeMax());
-    unawaited(LufsService.instance.preloadAnalysis());
+    // R17 啟動效能：LUFS 預載的 JSON 解析在 UI isolate 跑，實測 ~136ms，
+    // 會與第一幀搶時間。GUI 挪到第一幀後再載；CLI／引擎沒有 Flutter
+    // 綁定（WidgetsBinding.instance 會丟例外）→ catch 走舊路立即載。
+    // 行為不變：預載仍在任何播放開始前完成（第一首歌遠晚於第一幀）。
+    void scheduleLufsPreload() => unawaited(StartupTiming.track(
+        'LUFS 預載', LufsService.instance.preloadAnalysis()));
+    try {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => scheduleLufsPreload());
+    } catch (_) {
+      scheduleLufsPreload();
+    }
     // 無縫換曲（Spotube Rust 引擎波次的使用者可感知收益）：mpv gapless-audio=weak
     // 讓連續播放不吃掉結尾、曲目之間無縫隙。
     final p = _player.platform;
@@ -414,7 +427,9 @@ class PlayerController implements JamPlaybackPort {
       p.setProperty('gapless-audio', 'weak').catchError((_) {});
     }
     // 音訊輸出裝置：還原使用者上次的選擇（mpv 裝置清單非同步就緒，重試套用）。
-    unawaited(_restoreAudioDevice(retries: 8));
+    // R17 啟動計時：含 500ms×8 重試的完整還原鏈。
+    unawaited(StartupTiming.track(
+        '音訊裝置還原', _restoreAudioDevice(retries: 8)));
     _subscribePlayerEvents();
   // Attach SMTC: media buttons → PlayerController.
     // 無 Flutter 綁定（CLI/引擎無視窗模式）時 SMTC 的 method channel 不可用：
@@ -459,7 +474,8 @@ class PlayerController implements JamPlaybackPort {
       buildState: _buildQueueStateMap,
     );
     addListener(_onPersistNotify);
-    unawaited(_restoreQueueFromDisk());
+    // R17 啟動計時：佇列還原（讀 queue_state.json＋setAll，不自動播放）。
+    unawaited(StartupTiming.track('佇列還原', _restoreQueueFromDisk()));
   }
 
   /// 形狀簽章（R1 規格＋R12 排序版號＋R15 重複模式）：
