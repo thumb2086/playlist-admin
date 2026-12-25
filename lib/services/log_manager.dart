@@ -49,6 +49,14 @@ class LogManager {
   void info(String msg) => _write('INFO', msg);
   void error(String msg) => _write('ERROR', msg);
 
+  /// 立即落盤常駐 sink（R11 測試斷言用；關閉收尾場景亦可呼叫）。
+  /// 5 秒批次 flush 之外的手動 flush；無 sink＝no-op。
+  Future<void> flushNow() async {
+    try {
+      await _sink?.flush();
+    } catch (_) {}
+  }
+
   /// 最新日誌檔路徑（診斷匯出用；手機私有目錄用檔案總管拿不到，只能用分享）。
   String? get latestLogPath {
     try {

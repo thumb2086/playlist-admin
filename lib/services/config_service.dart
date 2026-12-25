@@ -145,6 +145,11 @@ class ConfigService extends ChangeNotifier {
     'groq_api_key',
     'stt_token',
     'github_token',
+    // R11 Scrobble：兩個服務的憑證（Last.fm 三件套缺一不可上報）。
+    'scrobble_lb_token',
+    'scrobble_lfm_api_key',
+    'scrobble_lfm_secret',
+    'scrobble_lfm_sk',
   ];
 
   /// toJson 之後呼叫：把敏感欄位換成 dpapi: 值（非 Windows／失敗維持原值）。
@@ -167,6 +172,10 @@ class ConfigService extends ChangeNotifier {
     cfg.groqApiKey = SecretProtector.unprotect(cfg.groqApiKey);
     cfg.sttToken = SecretProtector.unprotect(cfg.sttToken);
     cfg.githubToken = SecretProtector.unprotect(cfg.githubToken);
+    cfg.scrobbleLbToken = SecretProtector.unprotect(cfg.scrobbleLbToken);
+    cfg.scrobbleLfmApiKey = SecretProtector.unprotect(cfg.scrobbleLfmApiKey);
+    cfg.scrobbleLfmSecret = SecretProtector.unprotect(cfg.scrobbleLfmSecret);
+    cfg.scrobbleLfmSk = SecretProtector.unprotect(cfg.scrobbleLfmSk);
   }
 
   /// 統一的 Spotify URL 註冊（桌面/手機通用，去重、自動存檔）

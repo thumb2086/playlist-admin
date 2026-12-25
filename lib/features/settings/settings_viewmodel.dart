@@ -26,6 +26,10 @@ class SettingsViewModel {
     required String sttToken,
     required String githubToken,
     required String streamCacheMbText,
+    required String scrobbleLbToken,
+    required String scrobbleLfmApiKey,
+    required String scrobbleLfmSecret,
+    required String scrobbleLfmSk,
   }) {
     final c = ConfigService.instance.config;
     c.basePath = basePath;
@@ -42,6 +46,11 @@ class SettingsViewModel {
     c.sttToken = sttToken.trim();
     c.githubToken = githubToken.trim();
     c.streamCacheMaxMb = int.tryParse(streamCacheMbText) ?? 2048;
+    // R11 Scrobble：憑證 trim 入 config（存檔時走 DPAPI 加密清單）。
+    c.scrobbleLbToken = scrobbleLbToken.trim();
+    c.scrobbleLfmApiKey = scrobbleLfmApiKey.trim();
+    c.scrobbleLfmSecret = scrobbleLfmSecret.trim();
+    c.scrobbleLfmSk = scrobbleLfmSk.trim();
     ConfigService.instance.save();
   }
 

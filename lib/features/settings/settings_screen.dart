@@ -34,7 +34,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late TextEditingController _basePathCtrl, _workersCtrl, _ffmpegCtrl,
       _lyricsFolderCtrl, _discordAppIdCtrl, _groqApiKeyCtrl, _groqBaseUrlCtrl, _jamRelayUrlCtrl,
-      _groqConcurrencyCtrl, _sttBaseUrlCtrl, _sttTokenCtrl, _githubTokenCtrl, _streamCacheMbCtrl;
+      _groqConcurrencyCtrl, _sttBaseUrlCtrl, _sttTokenCtrl, _githubTokenCtrl, _streamCacheMbCtrl,
+      _scrobbleLbTokenCtrl, _scrobbleLfmApiKeyCtrl, _scrobbleLfmSecretCtrl, _scrobbleLfmSkCtrl;
   final SettingsViewModel _vm = SettingsViewModel();
 
   void _onConfigChanged() { if (mounted) setState(() {}); }
@@ -57,6 +58,11 @@ class _SettingsPageState extends State<SettingsPage> {
     _sttTokenCtrl = TextEditingController(text: c.sttToken);
     _githubTokenCtrl = TextEditingController(text: c.githubToken);
     _streamCacheMbCtrl = TextEditingController(text: c.streamCacheMaxMb.toString());
+    // R11 Scrobble 憑證欄（ obscured，值走 DPAPI 加密清單）。
+    _scrobbleLbTokenCtrl = TextEditingController(text: c.scrobbleLbToken);
+    _scrobbleLfmApiKeyCtrl = TextEditingController(text: c.scrobbleLfmApiKey);
+    _scrobbleLfmSecretCtrl = TextEditingController(text: c.scrobbleLfmSecret);
+    _scrobbleLfmSkCtrl = TextEditingController(text: c.scrobbleLfmSk);
     I18N.instance.addListener(_onConfigChanged);
     ConfigService.instance.addListener(_onConfigChanged);
   }
@@ -70,6 +76,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _groqBaseUrlCtrl.dispose(); _jamRelayUrlCtrl.dispose();
     _groqConcurrencyCtrl.dispose(); _sttBaseUrlCtrl.dispose(); _sttTokenCtrl.dispose();
     _githubTokenCtrl.dispose(); _streamCacheMbCtrl.dispose();
+    _scrobbleLbTokenCtrl.dispose(); _scrobbleLfmApiKeyCtrl.dispose();
+    _scrobbleLfmSecretCtrl.dispose(); _scrobbleLfmSkCtrl.dispose();
     super.dispose();
   }
 
@@ -88,6 +96,10 @@ class _SettingsPageState extends State<SettingsPage> {
       sttToken: _sttTokenCtrl.text,
       githubToken: _githubTokenCtrl.text,
       streamCacheMbText: _streamCacheMbCtrl.text,
+      scrobbleLbToken: _scrobbleLbTokenCtrl.text,
+      scrobbleLfmApiKey: _scrobbleLfmApiKeyCtrl.text,
+      scrobbleLfmSecret: _scrobbleLfmSecretCtrl.text,
+      scrobbleLfmSk: _scrobbleLfmSkCtrl.text,
     );
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved')), duration: const Duration(seconds: 1)));
   }
@@ -455,6 +467,29 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 12),
         _Section('同步與 Jam', [
           _Field('Jam Relay URL（留空用內建預設）', _jamRelayUrlCtrl, 'wss://...'),
+        ]),
+        const SizedBox(height: 12),
+        // R11 Scrobble（聽歌統計）：填哪個服務的憑證就報哪個（兩個都填就
+        // 都報）；都不填或總開關關閉＝零上報。播滿一半或 4 分鐘（先到者）
+        // 才計一次；離線自動進緩衝、回線上補送。
+        _Section('Scrobble 聽歌統計', [
+          _Toggle('啟用聽歌統計上報（ListenBrainz／Last.fm）', c.scrobbleEnabled,
+              (v) { c.scrobbleEnabled = v; _saveQuiet(); setState(() {}); }),
+          _SecretField('ListenBrainz User Token', _scrobbleLbTokenCtrl,
+              '到 listenbrainz.org/settings 的 User Token 頁取得'),
+          _SecretField('Last.fm API Key', _scrobbleLfmApiKeyCtrl,
+              '到 last.fm/api 申請 API 帳號取得'),
+          _SecretField('Last.fm Shared Secret', _scrobbleLfmSecretCtrl,
+              'API 帳號頁的 shared secret'),
+          _SecretField('Last.fm Session Key', _scrobbleLfmSkCtrl,
+              '走 auth 流程（auth.getSession）取得的 sk'),
+          Text(
+            '填哪個服務就報哪個（兩個都填就都報）；都不填＝不上報。'
+            'ListenBrainz token 到 listenbrainz.org/settings 取得；'
+            'Last.fm 要先到 last.fm/api 申請 API 帳號，再用 API key＋secret '
+            '走 auth 取得 session key 貼上。離線時自動進緩衝，回線上補送。',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+          ),
         ]),
         const SizedBox(height: 12),
         _Section('GitHub', [

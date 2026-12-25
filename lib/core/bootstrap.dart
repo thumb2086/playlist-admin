@@ -14,6 +14,7 @@ import '../services/i18n.dart';
 import '../services/log_manager.dart';
 import '../services/media_session_service.dart';
 import '../services/player_controller.dart';
+import '../services/scrobble_service.dart';
 import '../services/spotify_session.dart';
 import '../plugins/js_host/js_plugin_host.dart';
 
@@ -69,6 +70,9 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   await syncGroqKey();
   I18N.instance.setLanguage(ConfigService.instance.config.language);
   await MediaSessionService.init();
+  // R11 Scrobble：掛 PlayerController tick＋連線翻轉接收。總開關關閉或
+  // 沒填任何 token 時 tick 內直接返回（零網路請求），開關隨開隨生效。
+  ScrobbleService.instance.attach();
   // Discord Rich Presence（桌面）：依設定值接線；連線逾時由 service 內處理，
   // attach 失敗不影響啟動。
   if (io.Platform.isWindows || io.Platform.isLinux || io.Platform.isMacOS) {

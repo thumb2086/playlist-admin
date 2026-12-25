@@ -45,6 +45,13 @@ class AppConfig {
   double eqPreamp; // 前級 dB
   String eqPreset; // low / standard / high — yt-dlp format selector
   bool receiveBetaUpdates;
+  /// R11 Scrobble（聽歌統計上報）：總開關（預設關）。填了哪個服務的
+  /// 憑證就報哪個（兩個都填就都報）；不填任何 token＝零上報。
+  bool scrobbleEnabled;
+  String scrobbleLbToken; // ListenBrainz 使用者 token（listenbrainz.org/settings）
+  String scrobbleLfmApiKey; // Last.fm API key（last.fm/api 申請）
+  String scrobbleLfmSecret; // Last.fm shared secret（API 帳號頁）
+  String scrobbleLfmSk; // Last.fm auth session key（使用者手動貼）
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
   bool trayEnabled; // Windows 系統托盤圖示（預設開；其他平台自動 no-op）
   bool globalHotkeysEnabled; // 全域快捷鍵：Ctrl+Alt+P 播放/暫停、Ctrl+Alt+←/→ 切歌（預設開）
@@ -101,6 +108,11 @@ class AppConfig {
     List<double>? eqBands,
     this.eqPreset = 'Flat',
     this.receiveBetaUpdates = false,
+    this.scrobbleEnabled = false,
+    this.scrobbleLbToken = '',
+    this.scrobbleLfmApiKey = '',
+    this.scrobbleLfmSecret = '',
+    this.scrobbleLfmSk = '',
     this.syncServerEnabled = false,
     this.trayEnabled = true,
     this.globalHotkeysEnabled = true,
@@ -266,6 +278,11 @@ class AppConfig {
         eqPreamp: (json['eq_preamp'] as num?)?.toDouble() ?? 0.0,
         eqPreset: json['eq_preset'] as String? ?? 'Flat',
         receiveBetaUpdates: json['receive_beta_updates'] as bool? ?? false,
+        scrobbleEnabled: json['scrobble_enabled'] as bool? ?? false,
+        scrobbleLbToken: json['scrobble_lb_token'] as String? ?? '',
+        scrobbleLfmApiKey: json['scrobble_lfm_api_key'] as String? ?? '',
+        scrobbleLfmSecret: json['scrobble_lfm_secret'] as String? ?? '',
+        scrobbleLfmSk: json['scrobble_lfm_sk'] as String? ?? '',
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         trayEnabled: json['tray_enabled'] as bool? ?? true,
         globalHotkeysEnabled: json['global_hotkeys_enabled'] as bool? ?? true,
@@ -321,6 +338,11 @@ class AppConfig {
       'eq_bands': eqBands,
       'eq_preset': eqPreset,
         'receive_beta_updates': receiveBetaUpdates,
+        'scrobble_enabled': scrobbleEnabled,
+        'scrobble_lb_token': scrobbleLbToken,
+        'scrobble_lfm_api_key': scrobbleLfmApiKey,
+        'scrobble_lfm_secret': scrobbleLfmSecret,
+        'scrobble_lfm_sk': scrobbleLfmSk,
         'sync_server_enabled': syncServerEnabled,
         'tray_enabled': trayEnabled,
         'global_hotkeys_enabled': globalHotkeysEnabled,
