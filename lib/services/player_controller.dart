@@ -479,8 +479,16 @@ class PlayerController implements JamPlaybackPort {
     // 極罕見競態：讀檔期間使用者已自行開播 → 不覆蓋現況。
     if (_q.paths.isNotEmpty || _isPlaying) return;
     _q.shuffle = restored.shuffle; // 先設旗標：setAll 內部會重洗 shuffleOrder
+    // R13：純路徑佇列的 titles 由 titleFromPath 生成——舊版存檔是
+    // 「歌手 - 曲名」舊段序的產物，會經 play()/交接流進播放歷史；
+    // items 段的名稱是語意資料照舊，純路徑段一律用修正後慣例重導。
+    final correctedTitles = List<String>.generate(
+        restored.paths.length,
+        (i) => i < restored.items.length
+            ? restored.titles[i]
+            : PlaybackSources.titleFromPath(restored.paths[i]));
     _q.setAll(restored.paths,
-        newTitles: restored.titles,
+        newTitles: correctedTitles,
         newItems: restored.items,
         startIndex: restored.index < 0 ? 0 : restored.index);
     final idx = _q.index;

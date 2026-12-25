@@ -42,19 +42,25 @@ class PlaybackSources {
   static String _stemOf(String path) =>
       Uri.file(path).pathSegments.last.replaceAll(RegExp(r'\.\w+$'), '');
 
-  /// 檔名慣例「Artist - Title」：標題取第一段之後。
+  /// 檔名慣例「曲名 - 歌手」（R13 修正）：下載命名 `'$title - $artist'`
+  /// （spotify_scraper／file_renamer／metadata_enricher 三處一致），
+  /// 曲名取第一段。與 PlaylistParser.loadLocalItems 同切法。
   static String titleFromPath(String path) {
     final stem = _stemOf(path);
     if (stem.contains(' - ')) {
-      return stem.split(' - ').sublist(1).join(' - ').trim();
+      return stem.split(' - ').first.trim();
     }
     return stem;
   }
 
-  /// 檔名慣例「Artist - Title」：歌手取第一段。
+  /// 檔名慣例「曲名 - 歌手」（R13 修正）：歌手取第一個「 - 」之後
+  /// （其後所有段併回歌手欄，與 loadLocalItems 一致）。
+  /// 舊版註解誤稱「Artist - Title」段序，屬歷史共業（見 R7/R13）。
   static String artistFromPath(String path) {
     final stem = _stemOf(path);
-    if (stem.contains(' - ')) return stem.split(' - ').first.trim();
+    if (stem.contains(' - ')) {
+      return stem.split(' - ').sublist(1).join(' - ').trim();
+    }
     return '';
   }
 

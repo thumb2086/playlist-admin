@@ -10,14 +10,16 @@ void main() {
     expect(PlaybackSources.cleanStreamQuery(' - '), '');
   });
 
-  test('title/artist from Artist - Title filename', () {
-    const p = r'C:\Users\CPXru\Music\tracks\Artist Name - Song Title.mp3';
-    expect(PlaybackSources.titleFromPath(p), 'Song Title');
-    expect(PlaybackSources.artistFromPath(p), 'Artist Name');
+  test('title/artist from 曲名 - 歌手 filename（R13：與磁碟下載命名一致）', () {
+    const p = r'C:\Users\CPXru\Music\tracks\晴天 - 周杰倫.mp3';
+    expect(PlaybackSources.titleFromPath(p), '晴天');
+    expect(PlaybackSources.artistFromPath(p), '周杰倫');
     const q = r'C:\Music\NoSeparator.flac';
     expect(PlaybackSources.titleFromPath(q), 'NoSeparator');
     expect(PlaybackSources.artistFromPath(q), '');
-    expect(PlaybackSources.titleFromPath(r'C:\M\A - B - C.mp3'), 'B - C');
+    // 多重分隔：第一段=曲名、其後併回歌手（與 loadLocalItems 同切法）。
+    expect(PlaybackSources.titleFromPath(r'C:\M\A - B - C.mp3'), 'A');
+    expect(PlaybackSources.artistFromPath(r'C:\M\A - B - C.mp3'), 'B - C');
   });
 
   test('parseRssEpisodes keeps audio items and CDATA titles', () {
