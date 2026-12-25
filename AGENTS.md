@@ -157,3 +157,69 @@ python tools\wait_process.py $p.Id
 
 **驗證**：2 秒靜音檔直連兩把 gsk_ 金鑰皆 HTTP 200；Cookie 預檢確認 13/13 登入 cookie 有效（2026-11-15 當時量測）。
 
+## CLI 進階用法（v2.18.23 起）
+
+- `--help`／`-h`／無參數 → 22 命令全樹說明（`lib/cli_usage.dart`，四組分類＋每命令用途／用法／參數／範例）；`help <命令>` 直達該命令說明。
+- 每個命令分支「開頭第一行」先攔 `--help`／`-h`：pipeline 不會開跑、engine 不會啟動、organize 不會動檔案——副作用之前全部攔截。命令內**不**攔 `help`（`play help` 仍是歌名關鍵字，既有行為不變）。
+- `--json` 唯讀六命令：`status`／`check`／`estimate`／`playlists`／`misses`／`budget`（`lib/cli_json.dart`，單行 JSON、snake_case、取不到＝null；`check --json`＝`check all --json`）。`misses clear`／`budget reset` 是寫入操作，**不**吃 `--json`。
+- 純輸出組合（`--json`／`--help`／`-h`／`help` 開頭）下，runner 層（`windows/runner/main.cpp`）會過濾 media_kit 註冊時的 banner 行並跳過 media_kit 初始化；其他命令與 GUI 完全不受影響。
+- `doctor` 健檢報告後會印「執行檔版本」（與 `version` 命令同款前綴正規化）。
+
+## 桌面系統整合：托盤與全域熱鍵（v2.18.10 起；v2.18.18 收尾）
+
+- `lib/services/tray_service.dart`（托盤圖示＋選單：顯示視窗／播放暫停／上下首／離開＋目前曲名）與 `lib/services/hotkey_service.dart`。
+- 熱鍵：`Ctrl+Alt+P` 播放／暫停、`Ctrl+Alt+←` 上一首、`Ctrl+Alt+→` 下一首（視窗無焦點也生效，與 SMTC 系統媒體鍵不衝突）。
+- config 欄位 `trayEnabled`／`globalHotkeysEnabled`（皆預設開，舊設定檔缺欄位吃預設）；設定頁「系統整合」區可即時開關（僅桌面顯示）。
+- 熱鍵註冊失敗可見化（v2.18.18）：`HotkeyService.lastRegisterError` 逐鍵記錄哪個組合鍵被佔用，LogManager 記一條、設定頁小字顯示——「熱鍵沒反應」先看這裡與 log，不要先懷疑播放核心。
+- 托盤「離開」與視窗 X 走同一條關閉收尾路徑（見下段）。
+
+## 佇列持久化與斷點續播（v2.18.16 起）
+
+- 檔案＝App 資料目錄 `data\queue_state.json`；調度在 `lib/services/queue_persistence.dart`，落檔走 JsonCacheStore（FileLock＋tmp 原子改名）。
+- 形狀簽章 `paths.length|index|shuffle|title0|revision`（組裝在 `player_controller.dart`）變化才 debounce 2 秒寫；播放中位置每 5 秒節流寫。position tick 不觸發存檔（簽章不含位置）。
+- `revision`＝排序版號（v2.18.27，`queue_state.dart`，move 時 `++`）：純排序時 length／index／shuffle／title0 全不變，**只有 revision 能觸發存檔**——改到佇列排序相關邏輯時，確認 revision 有跟著動，否則重開 App 順序會回跳。
+- 還原語意：啟動 `setAll`＋目前曲資訊（位置僅顯示，**不**自動播放）；按播放從 `_restoredSeekMs` 斷點 seek 一次即清零；任何其他開播路徑（playFile／playItem／playStream／setQueue／clearQueue 等）先清斷點。壞檔吸收：index 越界 clamp、壞筆跳過；空佇列 no-op 不寫空檔。
+
+## 關閉收尾（v2.18.24 起）——「App 關不掉／關了丟資料」先看這裡
+
+- `lib/services/shutdown_flush.dart`：`ShutdownService`（WindowListener）。視窗 X（`setPreventClose(true)`＋`onWindowClose`）與托盤「離開」**同一條** `flushAndDestroy()` 路徑。
+- 收尾做兩件事，並行＋個別 try/catch（一個失敗不影響另一個）：
+  1. `ConfigService.save()`——音量／EQ 不再賭 500ms debounce 存檔視窗。
+  2. `QueuePersistence.flushNow()`——取消 2 秒 debounce 計時器，當下佇列簽章＋位置立即落檔。
+- 逾時保護：`Future.any([flush, Future.delayed(2秒)])`——慢鎖／滿碟不許把關閉卡死（逾時照樣 destroy；背景落檔稍後完成仍會寫完）。
+- 再入防護：收尾進行中的第二次關閉請求（雙擊 X、X＋托盤離開）直接忽略；destroy 失敗會解開再入鎖，不會變成關不掉的殭屍視窗。
+- 事故教訓：R1 時代「關閉瞬間最後 ≤5 秒位置會丟」是簽章制的已知妥協、托盤離開曾只 flush 設定不 flush 佇列——兩者都已在 v2.18.24 收斂到同一入口。之後收到「關了丟資料」類回報，先確認走的是這條收尾路徑、再查個別 flush 的例外日誌。
+
+## 智慧歌單（v2.18.22 起）
+
+- 規則存 `data\smart_playlists.json`（`SmartPlaylistSpec`：名稱／來源＝常播｜最愛｜隨機／歌手包含文字／上限預設 50）；服務在 `lib/services/smart_playlists.dart`。
+- 生成「智慧-」前綴的動態 m3u8（一律用磁碟真實 stem，條目保證可解析）：建立規則時立即生成、App 啟動自動重算、刪規則一併刪對應檔（只刪「智慧-」前綴）。
+- ⚠️ 孤兒清理豁免（R7 實測踩過）：`LibraryViewModel.refresh(cleanOrphans: true)`（手動刷新／下拉）會刪掉所有不在 `urlNames` 的非內部 m3u8——**「智慧-」前綴有被放行才保得住**。動到孤兒清理邏輯時，這是第一個要回歸測試的點，否則剛建好的智慧歌單會連檔被刪。
+- 特性：`library_organizer` 的 keep 集合含所有非 `_unsorted` m3u8 的 stem，智慧歌單成員音檔不會被搬進未分類；「智慧-」非內部名，會出現在圖書館與同步（預期）。
+
+## 搜尋歷史（v2.18.19 起）
+
+- `data\search_history.json`（形狀 `{"queries": [...]}`，最新在前、上限 20）；服務在 `lib/services/search_history_service.dart`（純函式 `mergeHistory`／`suggestions`／`removeOne`）。
+- 搜尋框有焦點且文字空 → 最近搜尋 chips（點擊＝填入＋搜尋、小 X 移除單筆、全部清除）；有文字 → 本地建議列（最多 8 列，歷史優先於 `config.searchNames` 別名）。
+- 手機本機搜尋是逐鍵同步過濾，線上查詢另補純本地 350ms 暫停即記錄的 debounce；v2.18.21 才接通 `onQueryChanged→searchOnline`（此前手機線上區恆空——接線斷掉不會炸，只會「沒有線上結果」）。
+
+## config 敏感欄位與 DPAPI（v2.18.14 起）
+
+- `lib/services/secret_protector.dart`＋`config_service.dart` 的 `_sensitiveKeys` 清單：`groq_api_key`／`stt_token`／`github_token`＋Scrobble 四欄（`scrobble_lb_token`／`scrobble_lfm_api_key`／`scrobble_lfm_secret`／`scrobble_lfm_sk`）。Windows 上以 DPAPI（綁使用者帳戶＋機器）加密，格式 `dpapi:<base64>`。
+- 舊明文設定檔讀取照用，下次存檔自動升級；解密失敗（換機／帳戶／毀損）視同未設定，不把垃圾當金鑰送 API。
+- ⚠️ **新增任何會存進 config 的金鑰／token 欄位，記得加進 `_sensitiveKeys`**，否則以明文落盤——這是清單制，不會自動偵測新欄位。
+
+## Scrobble 聽歌統計（v2.18.26 起）
+
+- 觸發標準＝Last.fm 官方：播滿一半或 4 分鐘（先到者）計一次。總開關 `scrobbleEnabled` 關閉或不填任何憑證＝**零網路請求**（tick 與發送層雙重保證）。
+- token 偵測制：填哪個服務的憑證就報哪個（ListenBrainz `submit-listens`；Last.fm `track.scrobble`＋`api_sig`），兩個都填就都報。
+- 離線自動進緩衝（500 筆 FIFO），回線上事件一次補完；單發失敗不炸播放。憑證走 DPAPI（見上段）。
+- 服務在 `lib/services/scrobble_service.dart`；只讀 PlayerController 狀態，不動播放核心。
+
+## 播放歷史格式（v2.18.28 起）
+
+- `data\playback_history.json` 新格式：`{"_repaired": <版號>, "entries": [...]}`；舊版純陣列照讀（`_repaired` 視為 0）。服務在 `lib/services/playback_history.dart`。
+- `kHistoryRepairVersion = 2`：App 啟動 `repairOnce()` 一次修復（冪等，檔內版號防重跑）。以音樂庫實際檔案 stem 為權威，只互換欄位顛倒的記錄（「曲名 - 歌手」優先、「歌手 - 曲名」才對得上的筆互換），兩向皆無＝串流記錄不動；改寫前自動備份 `playback_history.json.bak-<日期>`（一次）。
+- 段序權威＝「曲名 - 歌手」：與磁碟下載命名 `$title - $artist` 一致；`titleFromPath`／`artistFromPath`（playback_sources）與 `loadLocalItems`（playlist_parser）同切法。還原舊版 `queue_state.json` 的純路徑 titles 會以新段序重導。
+- 啟動順序：**先修復歷史、再生成智慧歌單**（常播統計吃修正後的歷史）——動啟動流程時不要對調這兩步。
+
