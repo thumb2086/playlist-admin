@@ -19,13 +19,13 @@ import 'services/i18n.dart';
 import 'services/config_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/smart_playlists.dart';
-import 'services/track_download_service.dart';
-import 'features/downloads/track_downloads_screen.dart';
 import 'services/playlist_parser.dart';
 import 'services/update_service.dart';
 import 'services/version_checker.dart';
 import 'widgets/update_dialog.dart';
 import 'widgets/onboarding_dialog.dart';
+import 'widgets/offline_chip.dart';
+import 'widgets/downloads_badge.dart';
 
 import 'features/queue/queue_screen.dart';
 import 'widgets/player_bar.dart';
@@ -1049,113 +1049,10 @@ class _Header extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
           ),
-          const _OfflineChip(),
-          const _DownloadsBadge(),
+          const OfflineChip(),
+          const DownloadsBadge(),
         ],
       ),
-    );
-  }
-}
-
-/// R2 頂欄離線膠囊：ConnectivityService 量到離線（lastKnown=false）才顯示。
-/// 離線屬警告：用金（AppColors.warning），紅留給錯誤；寬度受限時縮字。
-class _OfflineChip extends StatelessWidget {
-  const _OfflineChip();
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: ConnectivityService.instance,
-      builder: (_, __) {
-        if (ConnectivityService.instance.lastKnownOnline) {
-          return const SizedBox.shrink();
-        }
-        return Container(
-          margin: const EdgeInsets.only(left: 10),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          constraints: const BoxConstraints(maxWidth: 210),
-          decoration: BoxDecoration(
-            color: AppColors.warning.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(999),
-            border:
-                Border.all(color: AppColors.warning.withValues(alpha: 0.55)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.wifi_off_rounded,
-                  size: 13, color: AppColors.warning),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  '離線中 · 佇列照播本機檔',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.warning),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// R2 頂欄下載微標：有下載中/排隊任務才顯示 icon＋數字，點擊開下載頁。
-class _DownloadsBadge extends StatelessWidget {
-  const _DownloadsBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: TrackDownloadService.instance,
-      builder: (_, __) {
-        final active = TrackDownloadService.instance.tasks
-            .where((t) =>
-                t.state == TrackDlState.running ||
-                t.state == TrackDlState.waiting)
-            .length;
-        if (active == 0) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Tooltip(
-            message: '下載佇列：$active 首',
-            waitDuration: const Duration(milliseconds: 300),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const TrackDownloadsScreen())),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border:
-                      Border.all(color: AppColors.accent.withValues(alpha: 0.55)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.download_rounded,
-                        size: 13, color: AppColors.accent),
-                    const SizedBox(width: 4),
-                    Text('$active',
-                        style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.accent)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -1188,8 +1085,8 @@ class _MobileHeader extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
         ),
-        const _OfflineChip(),
-        const _DownloadsBadge(),
+        const OfflineChip(),
+        const DownloadsBadge(),
       ]),
     );
   }
