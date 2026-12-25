@@ -93,7 +93,7 @@ class _SearchPageState extends State<SearchPage> {
 
   void _onQueryChanged() {
     if (_isMobile) {
-      // 手機本機搜尋是同步過濾（見 _buildMobileLocalSearch），不用防抖打網路。
+      // 手機本機搜尋是同步過濾（見 _buildMobileLocalSearch），逐鍵即時重繪。
       // 歷史：暫停 350ms 才記一筆（與桌機 debounce 同語意，純本地）。
       _histDebounce?.cancel();
       final q = _searchCtrl.text.trim();
@@ -102,6 +102,10 @@ class _SearchPageState extends State<SearchPage> {
           unawaited(SearchHistoryService.instance.add(q));
         });
       }
+      // 線上搜尋：接 VM 的 debounce 入口（350ms＋世代守衛，與桌機 GQL
+      // 同模式），350ms 後由 VM 依既有條件觸發 searchOnline（手機限定、
+      // ≥2 字元）。R4 起線上結果區與歷史鉤隨 _vm 通知自然生效。
+      _vm.onQueryChanged(_searchCtrl.text);
       if (mounted) setState(() {});
       return;
     }

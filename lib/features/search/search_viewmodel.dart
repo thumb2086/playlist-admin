@@ -13,13 +13,26 @@ import '../../services/youtube_service.dart';
 /// 手機本機搜尋（共用同一 VM，isMobile 建構時注入定值）雙模。
 /// 登入對話框、開歌單/播放等 BuildContext 操作留 Screen。
 class SearchViewModel extends ChangeNotifier {
-  SearchViewModel({required bool isMobile}) : _isMobile = isMobile {
+  /// [youtubeSearch]／[searchHistory] 僅測試注入用：預設即全域單例
+  /// （YoutubeService.instance.search／SearchHistoryService.instance），
+  /// 生產端建構不帶參數，行為與注入前完全相同。
+  SearchViewModel(
+      {required bool isMobile,
+      Future<List<YoutubeSearchResult>> Function(String, {int limit})?
+          youtubeSearch,
+      SearchHistoryService? searchHistory})
+      : _isMobile = isMobile,
+        _youtubeSearch = youtubeSearch ?? YoutubeService.instance.search,
+        _searchHistory = searchHistory ?? SearchHistoryService.instance {
     SpotifySession.instance.addListener(_onSession);
     rebuildLocalIndex();
     _loadLocalPlaylists();
   }
 
   final bool _isMobile;
+  final Future<List<YoutubeSearchResult>> Function(String, {int limit})
+      _youtubeSearch;
+  final SearchHistoryService _searchHistory;
   final _gql = SpotifyGqlClient();
   Timer? _debounce;
   int _searchGen = 0;
@@ -84,19 +97,21 @@ class SearchViewModel extends ChangeNotifier {
     }
     _debounce = Timer(const Duration(milliseconds: 350), () {
       search(q);
-      if (_isMobile) searchOnline(q); // 手機：本機過濾 + YouTube 線上搜尋
+      // 過短查詢（單字元）不打 YouTube：噪音大又幾乎搜不準；
+      // 本機過濾是逐鍵同步（Screen 端），不受此門檻影響。
+      if (_isMobile && q.length >= 2) searchOnline(q);
     });
   }
 
   /// 手機線上搜尋：youtube_explode（零 yt-dlp），世代守衛防慢回應覆蓋。
   Future<void> searchOnline(String query) async {
     // 實際送出 YouTube 搜尋＝記入歷史（與 search() 的記錄重複時由 mergeHistory 去重）。
-    unawaited(SearchHistoryService.instance.add(query));
+    unawaited(_searchHistory.add(query));
     final gen = ++_searchGen;
     onlineSearching = true;
     _notify();
     try {
-      final r = await YoutubeService.instance.search(query, limit: 12);
+      final r = await _youtubeSearch(query, limit: 12);
       if (_disposed || gen != _searchGen) return;
       onlineResults = r;
       onlineSearching = false;
