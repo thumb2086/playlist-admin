@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
 import '../app.dart';
 import '../features/lyrics/lyrics_screen.dart';
 import '../services/player_controller.dart';
+import '../services/queue_state.dart' show RepeatMode;
+import '../services/sleep_timer.dart' show SleepTimerKind;
 import '../services/track_download_service.dart';
 import '../features/downloads/track_downloads_screen.dart';
 import '../services/favorites_service.dart';
@@ -253,11 +255,22 @@ class _PlayerBarState extends State<PlayerBar> {
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 24),
         ),
+        // --- Repeat（R15 三態：關 → 全部 → 單曲 → 關） ---
         IconButton(
-          icon: Icon(_ctrl.loop ? Icons.repeat_rounded : Icons.repeat_one_rounded, size: 16,
-              color: _ctrl.loop ? AppColors.accent : AppColors.textMuted),
-          onPressed: canPlay ? _ctrl.toggleLoop : null,
-          tooltip: _ctrl.loop ? '循環播放' : '單曲循環',
+          icon: Icon(
+              _ctrl.repeatMode == RepeatMode.one
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+              size: 16,
+              color: _ctrl.repeatMode == RepeatMode.off
+                  ? AppColors.textMuted.withValues(alpha: 0.5)
+                  : AppColors.accent),
+          onPressed: canPlay ? _ctrl.toggleRepeat : null,
+          tooltip: switch (_ctrl.repeatMode) {
+            RepeatMode.off => '重複播放 (關)：播完佇列就停',
+            RepeatMode.all => '重複播放 (全部)',
+            RepeatMode.one => '重複播放 (單曲)',
+          },
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 24),
         ),
@@ -351,12 +364,12 @@ class _PlayerBarState extends State<PlayerBar> {
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 28),
         ),
-        // --- Sleep timer ---
+        // --- Sleep timer（R15：分鐘制＋曲末／本輪播完） ---
         IconButton(
           icon: Icon(Icons.bedtime_outlined, size: 18,
-              color: _ctrl.sleepEndsAt != null ? Colors.orange : AppColors.textMuted),
+              color: _ctrl.sleepKind != SleepTimerKind.off ? Colors.orange : AppColors.textMuted),
           onPressed: canPlay ? () => _showSleepMenu(context) : null,
-          tooltip: _ctrl.sleepEndsAt != null ? '睡眠定時器 (${_ctrl.sleepRemainingText})' : '睡眠定時器',
+          tooltip: _ctrl.sleepKind != SleepTimerKind.off ? '睡眠定時器 (${_ctrl.sleepRemainingText})' : '睡眠定時器',
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 28),
         ),
@@ -387,6 +400,25 @@ class _PlayerBarState extends State<PlayerBar> {
           title: Text('$m 分鐘', style: const TextStyle(fontSize: 13)),
           onTap: () { Navigator.pop(ctx); _ctrl.setSleepTimer(Duration(minutes: m)); },
         )),
+        // R15：曲末／本輪播完停止（與重複模式共用播放端權威點）。
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.music_off_rounded, color: Colors.orange, size: 18),
+          title: const Text('曲末停止', style: TextStyle(fontSize: 13)),
+          subtitle: Text('這首播完就停', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          onTap: () { Navigator.pop(ctx); _ctrl.setSleepTimerEndOfTrack(); },
+        ),
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.playlist_remove_rounded, color: Colors.orange, size: 18),
+          title: const Text('本輪播完停止', style: TextStyle(fontSize: 13)),
+          subtitle: Text(
+              _ctrl.repeatMode == RepeatMode.off
+                  ? '佇列播到盡頭就停'
+                  : '佇列播到盡頭就停（重複播放會自動切為「關」）',
+              style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          onTap: () { Navigator.pop(ctx); _ctrl.setSleepTimerEndOfQueue(); },
+        ),
         ListTile(
           dense: true,
           leading: const Icon(Icons.stop_circle_outlined, color: Colors.redAccent, size: 18),
@@ -928,14 +960,18 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
           ),
           IconButton(
             icon: Icon(
-                _ctrl.loop
-                    ? Icons.repeat_rounded
-                    : Icons.repeat_one_rounded,
-                color: _ctrl.loop
-                    ? AppColors.accent
-                    : AppColors.textMuted),
-            tooltip: _ctrl.loop ? '循環播放' : '單曲循環',
-            onPressed: _ctrl.toggleLoop,
+                _ctrl.repeatMode == RepeatMode.one
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+                color: _ctrl.repeatMode == RepeatMode.off
+                    ? AppColors.textMuted.withValues(alpha: 0.5)
+                    : AppColors.accent),
+            tooltip: switch (_ctrl.repeatMode) {
+              RepeatMode.off => '重複播放 (關)：播完佇列就停',
+              RepeatMode.all => '重複播放 (全部)',
+              RepeatMode.one => '重複播放 (單曲)',
+            },
+            onPressed: _ctrl.toggleRepeat,
           ),
         ],
       ),

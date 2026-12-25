@@ -27,6 +27,7 @@ import '../services/app_data_dir.dart';
 import '../services/audio_device_restore.dart';
 import '../services/json_cache_store.dart';
 import '../services/queue_persistence.dart';
+import '../services/sleep_timer.dart';
 
 /// Central playback controller: owns the MediaKit Player, queue, and all state.
 /// Used by both PlayerBar (bottom bar) and the queue drawer / PlayerPage.
@@ -39,7 +40,8 @@ class PlayerController implements JamPlaybackPort {
   Player get _player => _core.player;
   final QueueStateData _q = QueueStateData();
   bool _isPlaying = false;
-  bool _loop = true;
+  /// R15 睡眠定時種類（取代純 _sleepEndsAt 判斷；分鐘制行為零改動）。
+  SleepTimerKind _sleepKind = SleepTimerKind.off;
 
   /// 自動接歌（Spotube 式電台）：播到隊尾/單曲播完時，自動排相似歌曲繼續。
   /// 預設開（關掉 = 回到播完即停）。Podcast 單集播完不接歌。
@@ -132,7 +134,10 @@ class PlayerController implements JamPlaybackPort {
   Player get player => _player;
   bool get isPlaying => _isPlaying;
   bool get shuffle => _q.shuffle;
-  bool get loop => _loop;
+  /// R15 重複播放模式（取代舊 loop 旗標；all＝舊行為）。
+  RepeatMode get repeatMode => _q.repeatMode;
+  /// R15 睡眠定時種類（UI 圖示/提示用）。
+  SleepTimerKind get sleepKind => _sleepKind;
   double get volume => _volume;
   Duration get position => _position;
   Duration get duration => _duration;
@@ -160,6 +165,9 @@ class PlayerController implements JamPlaybackPort {
     return _q.paths[_q.index];
   }
   String get sleepRemainingText {
+    // R15：曲末／本輪播完＝固定文字（純函式 sleepKindLabel，可單測）。
+    final label = sleepKindLabel(_sleepKind);
+    if (label.isNotEmpty) return label;
     final end = _sleepEndsAt;
     if (end == null) return '';
     final left = end.difference(DateTime.now());
@@ -173,13 +181,40 @@ class PlayerController implements JamPlaybackPort {
     _sleepTimer?.cancel();
     _sleepTimer = null;
     _sleepEndsAt = null;
+    // R15：null＝取消（含取消曲末/本輪播完）；帶值＝固定分鐘制。
+    _sleepKind = duration == null ? SleepTimerKind.off : SleepTimerKind.minutes;
     if (duration == null) { _notify(); return; }
     _sleepTimer = Timer(duration, () {
       if (_isPlaying) { _player.pause(); _isPlaying = false; _pushSmtc(); }
       _sleepEndsAt = null;
+      _sleepKind = SleepTimerKind.off;
       _notify();
     });
     _sleepEndsAt = DateTime.now().add(duration);
+    _notify();
+  }
+
+  /// R15「曲末停止」：這首自然播完就停（completed 與重複推進共用同一
+  /// 權威點觸發；載入失敗不算播完、不消耗）。一次性：觸發後自動回 off。
+  void setSleepTimerEndOfTrack() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndsAt = null;
+    _sleepKind = SleepTimerKind.endOfTrack;
+    _notify();
+  }
+
+  /// R15「本輪播完停止」：佇列播到盡頭（repeat=off 的尾曲/序尾停止點）就停。
+  /// 從嚴 v1：只在 repeat=off 有意義——設定時若重複模式非 off，自動切 off
+  /// （UI 端會提示「自動切為關」）。
+  void setSleepTimerEndOfQueue() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndsAt = null;
+    _sleepKind = SleepTimerKind.endOfQueue;
+    if (_q.repeatMode != RepeatMode.off) {
+      _q.repeatMode = RepeatMode.off; // 本輪播完只在重複關閉下有意義
+    }
     _notify();
   }
 
@@ -427,16 +462,18 @@ class PlayerController implements JamPlaybackPort {
     unawaited(_restoreQueueFromDisk());
   }
 
-  /// 形狀簽章（R1 規格＋R12 排序版號）：`paths.length|index|shuffle|title0|rev`。
+  /// 形狀簽章（R1 規格＋R12 排序版號＋R15 重複模式）：
+  /// `paths.length|index|shuffle|title0|rev|repeat`。
   /// position tick 不會改變簽章 → 不觸發寫檔；此函式每個 notify 都會跑，
   /// 只做字串組裝，不做重活。R12：rev＝[QueueStateData.revision]——
   /// 互換「非目前曲」兩列時 length/index/shuffle/title0 都不變，
-  /// 靠版號才觸發 debounce 存檔。
+  /// 靠版號才觸發 debounce 存檔。R15：repeat＝repeatMode——切換重複
+  /// 模式不改佇列形狀，靠它才觸發存檔（重開才記得住）。
   String _queueShapeSignature() {
     final t = _q.titles.isNotEmpty
         ? _q.titles.first
         : (_q.paths.isNotEmpty ? _q.paths.first : '');
-    return '${_q.paths.length}|${_q.index}|${_q.shuffle}|$t|${_q.revision}';
+    return '${_q.paths.length}|${_q.index}|${_q.shuffle}|$t|${_q.revision}|${_q.repeatMode.name}';
   }
 
   /// 組完整存檔內容：佇列（paths/titles/items/index/shuffle/shuffleOrder）
@@ -479,6 +516,7 @@ class PlayerController implements JamPlaybackPort {
     // 極罕見競態：讀檔期間使用者已自行開播 → 不覆蓋現況。
     if (_q.paths.isNotEmpty || _isPlaying) return;
     _q.shuffle = restored.shuffle; // 先設旗標：setAll 內部會重洗 shuffleOrder
+    _q.repeatMode = restored.repeatMode; // R15：重複播放模式跟著還原
     // R13：純路徑佇列的 titles 由 titleFromPath 生成——舊版存檔是
     // 「歌手 - 曲名」舊段序的產物，會經 play()/交接流進播放歷史；
     // items 段的名稱是語意資料照舊，純路徑段一律用修正後慣例重導。
@@ -559,20 +597,37 @@ class PlayerController implements JamPlaybackPort {
         _pushSmtc();
         return;
       }
-      if (_q.paths.isNotEmpty && _hasMore()) {
-        next();
+      // R15 睡眠「曲末停止」：這首自然播完（載入失敗不算播完、不消耗）
+      // 就停——與重複模式的推進共用這個播放端權威點。
+      if (_sleepKind == SleepTimerKind.endOfTrack) {
+        _sleepKind = SleepTimerKind.off;
+        _stopAtQueueEnd();
         return;
       }
-      if (_loop) {
-        if (_q.paths.isEmpty) {
-          _replayCurrent();
-        } else {
-          next();
+      if (_q.paths.isNotEmpty) {
+        // R15：推進判斷全走實例版 nextIndex（吃 repeatMode）——
+        // all 繞圈、one 重播同曲、off 在序中/中曲前進；
+        // off 播到盡頭（-1）→「本輪播完」睡眠壓制自動接歌後停，
+        // 否則沿用自動接歌優先序（off 對映舊「關循環」行為）。
+        final n = _q.nextIndex();
+        if (n >= 0) {
+          next(auto: true);
+          return;
         }
+        if (_sleepKind != SleepTimerKind.endOfQueue &&
+            _autoplay &&
+            _title.isNotEmpty &&
+            !_currentIsPodcast &&
+            _jamGate == JamGateMode.none) {
+          await _playRadio();
+          return;
+        }
+        _stopAtQueueEnd();
         return;
       }
-      if (_q.shuffle && _q.paths.isNotEmpty) {
-        next();
+      // 空佇列（單曲直撥）：repeat=all/one 重播同曲（＝舊 _loop=true 行為）。
+      if (_q.repeatMode != RepeatMode.off) {
+        _replayCurrent();
         return;
       }
       if (_autoplay &&
@@ -668,13 +723,17 @@ class PlayerController implements JamPlaybackPort {
       return;
     }
     if (p < trackEnd - Duration(seconds: fadeSec)) return;
-    if (_q.paths.isEmpty || !_hasMore()) return;
+    if (_q.paths.isEmpty) return;
+    // R15：曲末／本輪播完睡眠生效中不淡入——淡入會在 completed 前搶播
+    // 下一首，曲末停止就攔不住了（分鐘制照舊淡入：定時到的 pause 自然停）。
+    if (_sleepKind == SleepTimerKind.endOfTrack ||
+        _sleepKind == SleepTimerKind.endOfQueue) {
+      return;
+    }
+    // R15：off 播到盡頭不淡入（沿用 _hasMore 語意）；one 恆可淡入（同曲）。
+    if (_q.repeatMode != RepeatMode.one && !_hasMore()) return;
 
-    final nextIdx = QueueState.nextIndex(
-        current: _q.index,
-        length: _q.paths.length,
-        shuffle: _q.shuffle,
-        shuffleOrder: _q.shuffle ? _q.shuffleOrder : const []);
+    final nextIdx = _q.nextIndex();
     if (nextIdx < 0 || nextIdx >= _q.paths.length) return;
     final target = _q.paths[nextIdx];
     // 可即播來源：本機檔案 或 預取好的串流快取（resolveToFile 產物）。
@@ -735,26 +794,25 @@ class PlayerController implements JamPlaybackPort {
     _playerSubs.clear();
     _subscribePlayerEvents();
     // 推進佇列（與 next() 同邏輯，但已由淡入播放器開好檔，不重複 resolve）。
+    // R15：實例版 nextIndex 吃 repeatMode——one 交接同曲（n==from）、
+    // all 照舊繞圈（shuffle 序尾重洗）、off 播到盡頭 -1 → 停（理論上
+    // 淡入前已 gate，這是防護）。
     if (_q.paths.isEmpty) return;
-    if (_q.shuffle) {
-      if (_q.shuffleOrder.isEmpty) _buildShuffleOrder();
-      final pos = _q.shuffleOrder.indexOf(_q.index);
-      _q.index = QueueState.nextIndex(
-          current: _q.index,
-          length: _q.paths.length,
-          shuffle: true,
-          shuffleOrder: _q.shuffleOrder);
-      if (pos < 0 || pos + 1 >= _q.shuffleOrder.length) {
-        _buildShuffleOrder();
-      }
-    } else {
-      _q.index = QueueState.nextIndex(
-          current: _q.index,
-          length: _q.paths.length,
-          shuffle: false,
-          shuffleOrder: const []);
+    if (_q.shuffle && _q.shuffleOrder.isEmpty) _buildShuffleOrder();
+    final from = _q.index;
+    final pos = _q.shuffle ? _q.shuffleOrder.indexOf(_q.index) : -1;
+    final n = _q.nextIndex();
+    if (n < 0) {
+      _stopAtQueueEnd();
+      return;
     }
-    if (_q.index < 0) return;
+    _q.index = n;
+    if (_q.shuffle &&
+        n != from &&
+        (pos < 0 || pos == _q.shuffleOrder.length - 1) &&
+        _q.repeatMode == RepeatMode.all) {
+      _buildShuffleOrder(); // 繞回開頭 → 重新洗牌（舊行為）
+    }
     _title = _q.titles[_q.index];
     _artist = PlaybackSources.artistFromPath(_q.paths[_q.index]);
     if (_q.index < _q.items.length) {
@@ -1369,6 +1427,23 @@ class PlayerController implements JamPlaybackPort {
       RegExp(r'[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7a3\u1100-\u11ff\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0590-\u05ff]'),
       '');
 
+  /// R15 權威停止點：佇列播完（repeat=off 的尾曲/序尾，或手動 next 抵達
+  /// 盡頭）與睡眠「曲末/本輪播完」觸發共用——_isPlaying=false、position
+  /// 留尾（不 seek）、不 pop 佇列、SMTC 更新；睡眠 endOfQueue 在此清旗標。
+  void _stopAtQueueEnd() {
+    _cancelCrossfade();
+    if (_isPlaying) {
+      try { _player.pause(); } catch (_) {}
+      _isPlaying = false;
+    }
+    if (_sleepKind == SleepTimerKind.endOfQueue) {
+      _sleepKind = SleepTimerKind.off;
+      _sleepEndsAt = null;
+    }
+    _notify();
+    _pushSmtc();
+  }
+
   /// 單曲（無隊列）重播：completed/next/previous 共用，避免各處散落。
   /// ponytail: 未快取 pipe 串流回捲依賴 mpv 緩衝（串流快取預設開、可 seek）。
   void _replayCurrent() {
@@ -1380,7 +1455,10 @@ class PlayerController implements JamPlaybackPort {
     _pushSmtc();
   }
 
-  void next() {
+  /// R15：[auto]=true 表「自然播完的推進」（completed/crossfade 交接呼叫，
+  /// one 模式＝重播同曲）；手動（按鈕／SMTC／熱鍵，auto=false）在 one
+  /// 模式視為跳到下一首（Spotify 同款語意）。off 播到盡頭 → 停止。
+  void next({bool auto = false}) {
     if (_jamGate != JamGateMode.none) {
       _jamHandlers?.next();
       return;
@@ -1395,28 +1473,39 @@ class PlayerController implements JamPlaybackPort {
       }
       return;
     }
-    if (_q.shuffle) {
-      if (_q.shuffleOrder.isEmpty) _buildShuffleOrder();
-      final pos = _q.shuffleOrder.indexOf(_q.index);
-      _q.index = QueueState.nextIndex(
-          current: _q.index,
-          length: _q.paths.length,
-          shuffle: true,
-          shuffleOrder: _q.shuffleOrder);
-      if (pos < 0 || pos + 1 >= _q.shuffleOrder.length) {
-        _buildShuffleOrder(); // 繞回開頭 → 重新洗牌
-      }
-    } else {
-      _q.index = QueueState.nextIndex(
-          current: _q.index,
-          length: _q.paths.length,
-          shuffle: false,
-          shuffleOrder: const []);
+    if (_q.shuffle && _q.shuffleOrder.isEmpty) _buildShuffleOrder();
+    final from = _q.index;
+    final pos = _q.shuffle ? _q.shuffleOrder.indexOf(_q.index) : -1;
+    // 手動 next 在 one 模式 → 用 all 語意前進（自然播完才重播同曲）。
+    final n = _q.nextIndex(
+        overrideMode:
+            !auto && _q.repeatMode == RepeatMode.one ? RepeatMode.all : null);
+    if (n < 0) {
+      _stopAtQueueEnd(); // repeat=off 播到盡頭（含手動 next 抵達）
+      return;
     }
-    if (_q.index < _q.items.length) {
-      playItem(_q.items[_q.index]);
+    _q.index = n;
+    // one 自然播完＝同曲重播（同款開播路徑，position 歸零）。
+    if (auto && _q.repeatMode == RepeatMode.one && n == from) {
+      _playQueueAt(n);
+      return;
+    }
+    if (_q.shuffle &&
+        n != from &&
+        (pos < 0 || pos == _q.shuffleOrder.length - 1) &&
+        _q.repeatMode == RepeatMode.all) {
+      _buildShuffleOrder(); // 繞回開頭 → 重新洗牌（舊行為）
+    }
+    _playQueueAt(n);
+  }
+
+  /// 開播佇列第 [idx] 首（next/previous 共用：有 item 走 playItem，
+  /// 沒有走 play，行為與舊碼一致）。
+  void _playQueueAt(int idx) {
+    if (idx < _q.items.length) {
+      playItem(_q.items[idx]);
     } else {
-      play(_q.paths[_q.index], title: _q.titles[_q.index]);
+      play(_q.paths[idx], title: _q.titles[idx]);
     }
   }
 
@@ -1436,11 +1525,7 @@ class PlayerController implements JamPlaybackPort {
         length: _q.paths.length,
         shuffle: _q.shuffle,
         shuffleOrder: _q.shuffleOrder);
-    if (_q.index < _q.items.length) {
-      playItem(_q.items[_q.index]);
-    } else {
-      play(_q.paths[_q.index], title: _q.titles[_q.index]);
-    }
+    _playQueueAt(_q.index);
   }
 
   void togglePlay() {
@@ -1586,7 +1671,16 @@ class PlayerController implements JamPlaybackPort {
 
   /// Fisher-Yates shuffle: 產生完整的隨機播放順序，確保每首歌只播一次才重洗。
   void _buildShuffleOrder() => _q.rebuildShuffleOrder();
-  void toggleLoop() { _loop = !_loop; _notify(); }
+
+  /// R15 重複播放三態循環：off → all → one → off。
+  void toggleRepeat() {
+    _q.repeatMode = switch (_q.repeatMode) {
+      RepeatMode.off => RepeatMode.all,
+      RepeatMode.all => RepeatMode.one,
+      RepeatMode.one => RepeatMode.off,
+    };
+    _notify();
+  }
 
   bool get autoplay => _autoplay;
   void toggleAutoplay() { _autoplay = !_autoplay; _notify(); }
@@ -1627,11 +1721,8 @@ class PlayerController implements JamPlaybackPort {
 
   String? _nextQueuePath() {
     if (_q.paths.isEmpty) return null;
-    final n = QueueState.nextIndex(
-        current: _q.index,
-        length: _q.paths.length,
-        shuffle: _q.shuffle,
-        shuffleOrder: _q.shuffleOrder);
+    // R15：實例版吃 repeatMode——off 盡頭不預取（省流量）、one 回同曲。
+    final n = _q.nextIndex();
     return n >= 0 ? _q.paths[n] : null;
   }
 

@@ -2,6 +2,10 @@ import 'dart:math';
 
 import '../models/playlist_item.dart';
 
+/// R15 重複播放模式：off＝播完佇列就停、all＝重複全部（預設＝舊行為，
+/// 向後相容）、one＝單曲重複。
+enum RepeatMode { off, all, one }
+
 /// 佇列索引純邏輯（對應 Spotube AudioPlayerQueue 的索引策略）。
 /// 只算「下一/上一首是第幾首」，不持有狀態、不產生副作用（重洗由呼叫端決定）。
 class QueueState {
@@ -43,6 +47,8 @@ class QueueStateData {
   int index = -1;
   bool shuffle = false;
   List<int> shuffleOrder = [];
+  /// R15 重複播放模式（預設 all＝舊行為：永遠繞圈）。
+  RepeatMode repeatMode = RepeatMode.all;
 
   bool get isEmpty => paths.isEmpty;
   int get length => paths.length;
@@ -92,8 +98,35 @@ class QueueStateData {
     }
   }
 
-  int nextIndex() => QueueState.nextIndex(
-      current: index, length: paths.length, shuffle: shuffle, shuffleOrder: shuffleOrder);
+  /// R15：實例版吃 [repeatMode]（與舊行為的差異只在 off／one 兩態）。
+  /// - one：重播同曲（回 [index]；index<0 回 0，與靜態版 current=-1→0 對齊）
+  /// - all：沿用 [QueueState.nextIndex] 繞圈（＝舊行為）
+  /// - off：播到盡頭回 **-1**＝沒有下一首（呼叫端停止）——非 shuffle 的
+  ///   尾曲、或 shuffle 序（shuffleOrder）的最後一首；shuffle 空 order
+  ///   退回順序語意；index 不在序中視為序開頭（回 first）。
+  /// [overrideMode]：手動「下一首」在 one 模式想前進時傳 all
+  /// （自然播完不帶＝重播同曲）。
+  int nextIndex({RepeatMode? overrideMode}) {
+    final mode = overrideMode ?? repeatMode;
+    if (paths.isEmpty) return -1;
+    switch (mode) {
+      case RepeatMode.one:
+        return index >= 0 ? index : 0;
+      case RepeatMode.off:
+        if (shuffle && shuffleOrder.isNotEmpty) {
+          final pos = shuffleOrder.indexOf(index);
+          if (pos < 0) return shuffleOrder.first;
+          return pos + 1 < shuffleOrder.length ? shuffleOrder[pos + 1] : -1;
+        }
+        return index + 1 < paths.length ? index + 1 : -1;
+      case RepeatMode.all:
+        return QueueState.nextIndex(
+            current: index,
+            length: paths.length,
+            shuffle: shuffle,
+            shuffleOrder: shuffle ? shuffleOrder : const []);
+    }
+  }
 
   int previousIndex() => QueueState.previousIndex(
       current: index, length: paths.length, shuffle: shuffle, shuffleOrder: shuffleOrder);
@@ -177,6 +210,7 @@ class QueueStateData {
       'index': index,
       'shuffle': shuffle,
       'shuffleOrder': List<int>.of(shuffleOrder),
+      'repeatMode': repeatMode.name, // R15
     };
   }
 
@@ -220,6 +254,16 @@ class QueueStateData {
         ? -1
         : (idx >= q.paths.length ? q.paths.length - 1 : idx);
     q.shuffle = json['shuffle'] == true;
+    // R15 repeatMode：缺欄（舊存檔）／壞值一律回 all（＝舊行為，向後相容）。
+    final rawRepeat = json['repeatMode'];
+    if (rawRepeat is String) {
+      for (final m in RepeatMode.values) {
+        if (m.name == rawRepeat) {
+          q.repeatMode = m;
+          break;
+        }
+      }
+    }
     // shuffleOrder 僅收合法索引；洗牌邏輯由 setAll／rebuildShuffleOrder 重建。
     final rawOrder = json['shuffleOrder'];
     if (rawOrder is List) {
