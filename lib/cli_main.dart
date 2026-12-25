@@ -6,6 +6,8 @@ import 'dart:ffi';
 import 'package:media_kit/media_kit.dart';
 import 'package:win32/win32.dart';
 import 'package:ffi/ffi.dart';
+import 'cli_usage.dart';
+import 'cli_json.dart';
 import 'models/config_model.dart';
 import 'version.dart';
 import 'services/config_service.dart';
@@ -131,24 +133,30 @@ Future<void> _forwardPipeline(int port, String target) async {
 // dispatches CLI args here) and by `playlist-admin` (npm wrapper spawning
 // the built exe). One engine, two surfaces.
 Future<void> runCli(List<String> args) async {
-  await bootstrapCli();
+  // 純輸出路徑（usage／唯讀 --json）不初始化 media_kit：它的註冊訊息
+  // （package:...registered.）會污染 usage 與單行 JSON 輸出。
+  // 六個唯讀命令都不碰播放器；其他命令（pipeline／podcast／play...）
+  // 照舊初始化，行為不變（podcast 管線的 LUFS 檢查依賴 PlayerController）。
+  const jsonReadOnlyCmds = {
+    'status', 'check', 'estimate', 'playlists', 'misses', 'budget',
+  };
+  final skipMediaKit = args.isEmpty ||
+      wantsHelp([args.first]) ||
+      wantsCommandHelp(args) ||
+      (args.contains('--json') && jsonReadOnlyCmds.contains(args.first));
+  await bootstrapCli(mediaKit: !skipMediaKit);
   final cfg = ConfigService.instance.config;
 
-  if (args.isEmpty) {
-    print('''playlist-admin CLI
-Usage:
-  dart cli_main.dart engine                    常駐引擎（GUI 關閉時 CLI/TUI/MCP 共用同一狀態）
-  dart cli_main.dart pipeline                   Run full pipeline（有引擎/GUI 在跑會轉發給它；--local 強制本機）
-  dart cli_main.dart pipeline --local           強制在本行程跑（不轉發）
-  dart cli_main.dart podcast                    Run podcast pipeline
-  dart cli_main.dart status                     Show status
-  dart cli_main.dart play <歌曲名>               播放（本機庫優先，找不到走串流）
-  dart cli_main.dart organize                    歌單外歌曲移入「未分類」資料夾（歌單原位）
-  dart cli_main.dart artwork backfill           全庫 mp3 內嵌封面（有圖跳過，可重跑）
-  dart cli_main.dart doctor                     音訊庫健康檢查（覆蓋率/損毀/品質/語言/STT額度）
-  dart cli_main.dart favorite list              List favorite songs
-  dart cli_main.dart favorite toggle <song>     Toggle favorite (我的最愛) by filename or path
-''');
+  // 無參數／--help／-h／help → top-level usage（分組命令清單，exit 0）。
+  if (args.isEmpty || wantsHelp([args.first])) {
+    if (args.isNotEmpty &&
+        args.first == 'help' &&
+        args.length > 1 &&
+        commandUsages.containsKey(args[1])) {
+      printUsage(args[1]); // help <命令> → 直接跳該命令的說明
+    } else {
+      printTopUsage();
+    }
     return;
   }
 
@@ -156,12 +164,20 @@ Usage:
 
   // 版本／環境資訊：讓 wrapper（cli/index.js）與使用者都能查。
   if (cmd == 'version' || cmd == '--version' || cmd == '-v') {
+    if (wantsCommandHelp(args)) {
+      printUsage('version');
+      return;
+    }
     final v = appVersion.startsWith('v') ? appVersion : 'v$appVersion';
     print('Engine  $v');
     print('Path    ${cfg.basePath}');
     return;
   }
   if (cmd == 'where') {
+    if (wantsCommandHelp(args)) {
+      printUsage('where');
+      return;
+    }
     print('BasePath ${cfg.basePath}');
     print('Music    ${cfg.musicPath}');
     print('Podcasts ${cfg.basePath}${Platform.pathSeparator}podcasts');
@@ -170,6 +186,11 @@ Usage:
 
   switch (cmd) {
     case 'engine': {
+      // --help 攔截在任何副作用之前（不啟動伺服器）。
+      if (wantsCommandHelp(args)) {
+        printUsage('engine');
+        return;
+      }
       // 常駐引擎：持有控制面 API 與播放器，CLI/TUI/GUI/MCP 都當客戶端連它。
       // SMTC 在無視窗模式會被跳過（player_controller 已防護），播放照常。
       MediaKit.ensureInitialized();
@@ -183,6 +204,11 @@ Usage:
     }
 
     case 'pipeline':
+      // --help 攔截在任何副作用之前（不 probe 引擎、不開管線）。
+      if (wantsCommandHelp(args)) {
+        printUsage('pipeline');
+        return;
+      }
       // 單步執行（--step）已停用：步驟之間有相依性（例如先抓取才能下載、
       // 先下載才能建清單），單跑一步容易留下不一致的半成品狀態。
       // 各步驟本身都是增量/可重跑，直接執行完整 pipeline 即可。
@@ -211,6 +237,11 @@ Usage:
       break;
 
     case 'podcast':
+      // --help 攔截在任何副作用之前（不 probe 引擎、不開管線）。
+      if (wantsCommandHelp(args)) {
+        printUsage('podcast');
+        return;
+      }
       if (!args.contains('--local')) {
         final port = await ControlClient.probe();
         if (port != null) {
@@ -228,13 +259,31 @@ Usage:
       break;
 
     case 'check': {
-      // 只檢查、不下載：音樂缺幾首 / Podcast 缺幾集 / 磁碟够不夠
-      final what = args.length > 1 ? args[1] : 'all';
+      // --help 攔截在任何副作用之前（不掃庫）。
+      if (wantsCommandHelp(args)) {
+        printUsage('check');
+        return;
+      }
+      // 只檢查、不下載：音樂缺幾首 / Podcast 缺幾集 / 磁碟夠不夠
+      var what = args.length > 1 ? args[1] : 'all';
+      if (what == '--json') what = 'all'; // check --json = check all --json
       final music = (what == 'all' || what == 'music')
           ? await TrafficEstimator.estimateMusic() : (missing: 0, bytes: 0);
       final pod = (what == 'all' || what == 'podcast')
           ? await TrafficEstimator.estimatePodcasts() : (episodes: 0, bytes: 0);
       final free = await TrafficEstimator.freeDiskBytes(cfg.basePath);
+      if (wantsJson(args)) {
+        print(jsonEncode(checkJson(
+          what: what,
+          musicMissing: music.missing,
+          musicBytes: music.bytes,
+          podcastEpisodes: pod.episodes,
+          podcastBytes: pod.bytes,
+          freeBytes: free,
+          pyError: TrafficEstimator.pyError,
+        )));
+        break;
+      }
       print('=== 檢查（不下載）===');
       if (what == 'all' || what == 'music') {
         print('音樂：缺 ${music.missing} 首，約 ${TrafficEstimator.fmt(music.bytes)}');
@@ -260,10 +309,25 @@ Usage:
     }
 
     case 'estimate': {
+      // --help 攔截在任何副作用之前（不掃庫）。
+      if (wantsCommandHelp(args)) {
+        printUsage('estimate');
+        return;
+      }
       // 下載前先看要花多少網路量 / 磁碟
       final music = await TrafficEstimator.estimateMusic();
       final pod = await TrafficEstimator.estimatePodcasts();
       final free = await TrafficEstimator.freeDiskBytes(cfg.basePath.isNotEmpty ? cfg.basePath : '.');
+      if (wantsJson(args)) {
+        print(jsonEncode(estimateJson(
+          musicMissing: music.missing,
+          musicBytes: music.bytes,
+          podcastEpisodes: pod.episodes,
+          podcastBytes: pod.bytes,
+          freeBytes: free,
+        )));
+        break;
+      }
       int total = music.bytes + pod.bytes;
       print('=== 下載用量預估 ===');
       print('音樂：缺 ${music.missing} 首，約 ${TrafficEstimator.fmt(music.bytes)}'
@@ -281,6 +345,34 @@ Usage:
     }
 
     case 'status':
+      // --help 攔截在任何副作用之前（不 probe 引擎）。
+      if (wantsCommandHelp(args)) {
+        printUsage('status');
+        return;
+      }
+      if (wantsJson(args)) {
+        Map<String, dynamic>? engine;
+        try {
+          final port = await ControlClient.probe();
+          if (port != null) {
+            final st = await ControlClient.call(port, 'GET', '/control/state');
+            final ps =
+                await ControlClient.call(port, 'GET', '/control/pipeline/status');
+            engine = engineStateJson(
+              port: port,
+              state: st.body ?? const {},
+              pipeline: ps.body ?? const {},
+            );
+          }
+        } catch (_) {}
+        print(jsonEncode(statusJson(
+          library: cfg.libraryPath,
+          playlists: cfg.urlNames.length,
+          downloaded: cfg.lastUpdated.length,
+          engine: engine,
+        )));
+        break;
+      }
       print('''Library: ${cfg.libraryPath}
 Playlists: ${cfg.urlNames.length}
 Downloaded: ${cfg.lastUpdated.length}''');
@@ -308,6 +400,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'play':
+      // --help 攔截在任何副作用之前（不 probe 引擎、不播音）。
+      if (wantsCommandHelp(args)) {
+        printUsage('play');
+        return;
+      }
       if (args.length < 2) {
         print('Usage: playlist-admin play <歌曲名或關鍵字>');
         return;
@@ -329,13 +426,23 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'playlists': {
+      // --help 攔截在任何副作用之前（不掃歌單目錄）。
+      if (wantsCommandHelp(args)) {
+        printUsage('playlists');
+        return;
+      }
       // 歌單清單（TUI 的「歌單」檢視用）：名稱＋曲目數。
       final dir = Directory(cfg.playlistsPath);
       if (!await dir.exists()) {
+        if (wantsJson(args)) {
+          print(jsonEncode(playlistsJson(rows: const [])));
+          break;
+        }
         print('沒有歌單目錄：${cfg.playlistsPath}');
         break;
       }
       final rows = <String>[];
+      final jsonRows = <Map<String, dynamic>>[];
       await for (final e in dir.list(followLinks: false)) {
         if (e is! File) continue;
         final name = e.uri.pathSegments.last;
@@ -345,6 +452,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
             name.replaceAll(RegExp(r'\.m3u8$', caseSensitive: false), '');
         final items = PlaylistParser.loadLocalItems(cfg.playlistsPath, base);
         rows.add('$base  (${items.length})');
+        jsonRows.add({'name': base, 'tracks': items.length});
+      }
+      if (wantsJson(args)) {
+        print(jsonEncode(playlistsJson(rows: jsonRows)));
+        break;
       }
       rows.sort();
       print('歌單 ${rows.length} 份：');
@@ -353,6 +465,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
     }
 
     case 'search': {
+      // --help 攔截在任何副作用之前（不掃庫）。
+      if (wantsCommandHelp(args)) {
+        printUsage('search');
+        return;
+      }
       // 搜尋音樂庫曲目與歌單名（TUI 搜尋用，輸出純文字）。
       final q = args.sublist(1).join(' ').trim().toLowerCase();
       if (q.isEmpty) {
@@ -391,6 +508,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
     }
 
     case 'alias': {
+      // --help 攔截在任何副作用之前。
+      if (wantsCommandHelp(args)) {
+        printUsage('alias');
+        return;
+      }
       // 搜尋別名（跨語言/異體標題）：list / set <歌名> <搜尋詞> / remove <歌名>
       final sub = args.length > 1 ? args[1] : 'list';
       if (sub == 'list') {
@@ -415,10 +537,20 @@ Downloaded: ${cfg.lastUpdated.length}''');
     }
 
     case 'misses': {
+      // --help 攔截在任何副作用之前。
+      if (wantsCommandHelp(args)) {
+        printUsage('misses');
+        return;
+      }
       // 搜尋失敗記錄：list / clear（清除後下次 pipeline 會重新嘗試）
-      final sub = args.length > 1 ? args[1] : 'list';
+      var sub = args.length > 1 ? args[1] : 'list';
+      if (sub == '--json') sub = 'list'; // misses --json = misses list --json
       if (sub == 'list') {
         final l = await YoutubeService.missesList();
+        if (wantsJson(args)) {
+          print(jsonEncode(missesJson(misses: l)));
+          break;
+        }
         if (l.isEmpty) {
           print('（沒有記錄）');
         }
@@ -435,6 +567,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
     }
 
     case 'sources': {
+      // --help 攔截在任何副作用之前。
+      if (wantsCommandHelp(args)) {
+        printUsage('sources');
+        return;
+      }
       // 來源管理（provider 鏈）：list / enable <id> / disable <id>
       final reg = LyricsProviderRegistry.instance..ensureDefaults();
       final sub = args.length > 1 ? args[1] : 'list';
@@ -463,11 +600,21 @@ Downloaded: ${cfg.lastUpdated.length}''');
     }
 
     case 'organize':
+      // --help 攔截在任何副作用之前（不動檔案）。
+      if (wantsCommandHelp(args)) {
+        printUsage('organize');
+        return;
+      }
       print('整理中：歌單外歌曲 → ${LibraryOrganizer.unsortedDirName}\\（歌單內原位）...');
       await LibraryOrganizer.organize(log: print);
       break;
 
     case 'artwork':
+      // --help 攔截在任何副作用之前（不嵌封面）。
+      if (wantsCommandHelp(args)) {
+        printUsage('artwork');
+        return;
+      }
       if (args.length < 2 || args[1] != 'backfill') {
         print('Usage: dart cli_main.dart artwork backfill');
         return;
@@ -491,6 +638,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'cookie':
+      // --help 攔截在任何副作用之前（不開瀏覽器）。
+      if (wantsCommandHelp(args)) {
+        printUsage('cookie');
+        return;
+      }
       // YouTube 登入 cookie 的檢查與匯出。
       // Chrome 127+ 的 App-Bound Encryption 讓 yt-dlp --cookies-from-browser
       // 讀不到 cookie（實測 DPAPI 解密失敗），所以走 DevTools Protocol。
@@ -557,6 +709,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'doctor':
+      // --help 攔截在任何副作用之前（不掃庫）。
+      if (wantsCommandHelp(args)) {
+        printUsage('doctor');
+        return;
+      }
       // 全庫健康檢查：覆蓋率 / 音訊完整性 / 逐字稿品質 / 語言一致性 / STT 額度。
       // 這五項都是「pipeline 回報成功但資料其實是壞的」案例的獨立驗證標準。
       final verbose = args.contains('--verbose') || args.contains('-v');
@@ -570,6 +727,9 @@ Downloaded: ${cfg.lastUpdated.length}''');
       );
       print('');
       print(LibraryDoctor.format(report, verbose: verbose));
+      // 與 version 命令同款前綴正規化：APP_VERSION 可能帶 v（本地 define）
+      // 或不帶（CI 從 tag 解析），統一顯示成 v 開頭。
+      print('執行檔版本 = ${appVersion.startsWith('v') ? appVersion : 'v$appVersion'}');
       print('耗時 ${(DateTime.now().difference(t0).inSeconds)} 秒');
       if (!args.contains('--no-stt')) {
         print('');
@@ -578,14 +738,36 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'budget':
+      // --help 攔截在任何副作用之前。
+      if (wantsCommandHelp(args)) {
+        printUsage('budget');
+        return;
+      }
       if (args.length >= 2 && args[1] == 'reset') {
         // 每天（或重開機後）設一次「今日基準」，之後的判定都以此為準
+        // （寫入操作：不吃 --json，行為照舊）
         UploadBudget.markTodayBaseline();
         print('今日流量基準已設定（從現在起算）');
         print('  ${UploadBudget.todayText()}');
       } else if (args.length >= 2 && args[1] == 'today') {
+        if (wantsJson(args)) {
+          print(jsonEncode(budgetTodayJson(todayBytes: UploadBudget.todayBytes)));
+          break;
+        }
         print(UploadBudget.todayText());
       } else {
+        if (wantsJson(args)) {
+          final lim = UploadBudget.limitBytes;
+          final net = UploadBudget.netUsedBytes;
+          print(jsonEncode(budgetJson(
+            dailyLimitBytes: UploadBudget.dailyLimitBytes,
+            todayBytes: UploadBudget.todayBytes,
+            limitBytes: lim,
+            usedBytes: (lim != null && net >= 0) ? net : UploadBudget.usedBytes,
+            usedIsEstimated: !(lim != null && net >= 0),
+          )));
+          break;
+        }
         print(UploadBudget.describe());
         print('  ${UploadBudget.todayText()}');
         if (!UploadBudget.hasLimit) {
@@ -595,6 +777,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'lyrics':
+      // --help 攔截在任何副作用之前（不建目錄、不下載）。
+      if (wantsCommandHelp(args)) {
+        printUsage('lyrics');
+        return;
+      }
       if (args.length < 2 || args[1] != 'download') {
         print('Usage: dart cli_main.dart lyrics download [--limit N]');
         return;
@@ -677,6 +864,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'metadata':
+      // --help 攔截在任何副作用之前（不重寫 ID3）。
+      if (wantsCommandHelp(args)) {
+        printUsage('metadata');
+        return;
+      }
       if (args.length < 2) {
         print('Usage: dart cli_main.dart metadata '
             '<enrich|artists|years|spotify>');
@@ -763,6 +955,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       break;
 
     case 'favorite':
+      // --help 攔截在任何副作用之前。
+      if (wantsCommandHelp(args)) {
+        printUsage('favorite');
+        return;
+      }
       await _favoriteCmd(args.sublist(1), cfg);
       break;
 

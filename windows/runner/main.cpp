@@ -4,8 +4,87 @@
 #include <shobjidl.h>  // SetCurrentProcessExplicitAppUserModelID
 #pragma comment(lib, "shell32.lib")
 
+#include <iostream>
+#include <string>
+#include <vector>
+
 #include "flutter_window.h"
 #include "utils.h"
+
+// 壓掉 native plugin 的註冊 banner（package:media_kit... registered.）：
+// media_kit 系 C++ plugin 在 engine 註冊階段（Dart main 之前）以 std::cout
+// 印一行訊息，會污染 --help 的 usage 與 --json 的單行輸出。這裡只逐行
+// 過濾「package: 開頭且含 registered.」的行，其餘輸出一律透傳，
+// 因此 Dart 端 print 的通道不受影響。
+class PluginBannerFilterBuf : public std::streambuf {
+ public:
+  explicit PluginBannerFilterBuf(std::streambuf* inner) : inner_(inner) {}
+
+ protected:
+  std::streamsize xsputn(const char* s, std::streamsize count) override {
+    pending_.append(s, static_cast<size_t>(count));
+    DrainCompletedLines();
+    return count;
+  }
+
+  int overflow(int ch) override {
+    if (ch != EOF) {
+      pending_.push_back(static_cast<char>(ch));
+      if (static_cast<char>(ch) == '\n') {
+        DrainCompletedLines();
+      }
+    }
+    return ch;
+  }
+
+  int sync() override {
+    DrainCompletedLines();
+    if (!pending_.empty()) {
+      // 沒有換行尾巴的內容一定不是 banner，直接放行。
+      inner_->sputn(pending_.data(), pending_.size());
+      pending_.clear();
+    }
+    return inner_->pubsync();
+  }
+
+ private:
+  void DrainCompletedLines() {
+    size_t start = 0;
+    while (true) {
+      const size_t nl = pending_.find('\n', start);
+      if (nl == std::string::npos) break;  // 未完成行留著等下一次
+      const std::string line = pending_.substr(start, nl - start);
+      const bool banner = line.rfind("package:", 0) == 0 &&
+                          line.find(" registered.") != std::string::npos;
+      if (!banner) {
+        inner_->sputn(line.data(), line.size());
+      }
+      inner_->sputc('\n');
+      start = nl + 1;
+    }
+    pending_.erase(0, start);
+  }
+
+  std::streambuf* inner_;
+  std::string pending_;
+};
+
+// 純輸出 CLI（usage／唯讀 --json）才壓 banner：其餘參數組合（含 GUI 與
+// `play help` 這類把 help 當一般關鍵字的呼叫）一律不動——既有行為逐字不變。
+static bool ShouldSuppressPluginBanner() {
+  static const char kEnvName[] = "PA_CLI_ARGS";
+  const DWORD len = ::GetEnvironmentVariableA(kEnvName, nullptr, 0);
+  if (len == 0) {
+    return false;  // 無 PA_CLI_ARGS = GUI 模式
+  }
+  std::string s(len, '\0');
+  ::GetEnvironmentVariableA(kEnvName, s.data(), len);
+  s.resize(len - 1);  // 去掉結尾 null
+  return s.find("--json") != std::string::npos ||
+         s.find("\"--help\"") != std::string::npos ||
+         s.find("\"-h\"") != std::string::npos ||
+         s.rfind("[\"help\"", 0) == 0;
+}
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -33,6 +112,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
+  // 純輸出 CLI 模式：在 engine 啟動（plugin 註冊）之前裝好 banner 過濾。
+  std::streambuf* originalCout = nullptr;
+  PluginBannerFilterBuf* bannerFilter = nullptr;
+  if (ShouldSuppressPluginBanner()) {
+    originalCout = std::cout.rdbuf();
+    bannerFilter = new PluginBannerFilterBuf(originalCout);
+    std::cout.rdbuf(bannerFilter);
+  }
+
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
@@ -47,6 +135,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  if (bannerFilter != nullptr) {
+    std::cout.rdbuf(originalCout);
+    delete bannerFilter;
+  }
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

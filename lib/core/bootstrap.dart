@@ -83,11 +83,16 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
 /// LUFS 步驟會透過 PlayerController 檢查「正在播放的檔案」，未初始化會丟
 /// "MediaKit.ensureInitialized must be called before using any API"
 /// → 4000+ 首全部跳過（GUI 在 bootstrapGui 有呼叫，CLI 之前漏了）。
-Future<void> bootstrapCli() async {
+Future<void> bootstrapCli({bool mediaKit = true}) async {
   await ConfigService.instance.load();
-  try {
-    MediaKit.ensureInitialized();
-  } catch (_) {}
+  // mediaKit=false 給純輸出路徑（--help／唯讀 --json）：media_kit 的註冊訊息
+  // （package:media_kit_libs_windows_audio registered.）會污染 usage 與單行
+  // JSON 輸出，而這些路徑不會碰播放器。
+  if (mediaKit) {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
   // JS 插件宿主：CLI／引擎也要能用到插件來源（歌詞鏈等）。
   final basePath = ConfigService.instance.config.basePath;
   if (basePath.isNotEmpty) {
