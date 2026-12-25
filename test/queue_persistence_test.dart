@@ -138,34 +138,34 @@ void main() {
     });
   });
 
+  // 模擬 PlayerController 的可變狀態與兩個供應器（調度與 flushNow 兩組共用）。
+  Map<String, dynamic> buildState(_FakeState s) => {
+        'savedAt': 12345,
+        'paths': List<String>.of(s.paths),
+        'titles': List<String>.of(s.titles),
+        'items': const [],
+        'index': s.index,
+        'shuffle': s.shuffle,
+        'shuffleOrder': const [],
+        'positionMs': s.positionMs,
+        'durationMs': s.durationMs,
+      };
+
+  String sig(_FakeState s) =>
+      '${s.paths.length}|${s.index}|${s.shuffle}|${s.titles.isNotEmpty ? s.titles.first : ''}';
+
+  QueuePersistence make(JsonCacheStore store, _FakeState s,
+      {Duration? debounce, Duration? interval}) {
+    return QueuePersistence(
+      store: store,
+      shapeSignature: () => sig(s),
+      buildState: () => buildState(s),
+      shapeDebounce: debounce ?? Duration.zero,
+      positionInterval: interval ?? const Duration(hours: 1),
+    );
+  }
+
   group('QueuePersistence 調度', () {
-    // 模擬 PlayerController 的可變狀態與兩個供應器。
-    Map<String, dynamic> buildState(_FakeState s) => {
-          'savedAt': 12345,
-          'paths': List<String>.of(s.paths),
-          'titles': List<String>.of(s.titles),
-          'items': const [],
-          'index': s.index,
-          'shuffle': s.shuffle,
-          'shuffleOrder': const [],
-          'positionMs': s.positionMs,
-          'durationMs': s.durationMs,
-        };
-
-    String sig(_FakeState s) =>
-        '${s.paths.length}|${s.index}|${s.shuffle}|${s.titles.isNotEmpty ? s.titles.first : ''}';
-
-    QueuePersistence make(JsonCacheStore store, _FakeState s,
-        {Duration? debounce, Duration? interval}) {
-      return QueuePersistence(
-        store: store,
-        shapeSignature: () => sig(s),
-        buildState: () => buildState(s),
-        shapeDebounce: debounce ?? Duration.zero,
-        positionInterval: interval ?? const Duration(hours: 1),
-      );
-    }
-
     test('形狀變化（length/index/shuffle/title0）各觸發一次寫檔；position 變化不觸發', () async {
       final f = File('${tmp.path}/queue_state.json');
       final store = JsonCacheStore(file: f);
@@ -302,6 +302,68 @@ void main() {
       expect(QueueStateData.fromJson(await p.loadFromDisk()).isEmpty, isTrue);
     });
   });
+
+  group('R9 flushNow（關閉收尾：視窗 X／托盤離開的最終落檔）', () {
+    test('去抖未到期：flushNow 立即落檔＝最新內容；計時器取消不重複寫', () async {
+      final store = JsonCacheStore(file: File('${tmp.path}/r9a.json'));
+      final s = _FakeState();
+      final p = make(store, s,
+          debounce: const Duration(milliseconds: 400),
+          interval: const Duration(hours: 1));
+      s.paths = ['a.mp3'];
+      s.titles = ['A'];
+      s.index = 0;
+      s.positionMs = 42000;
+      p.notify(playing: false); // 形狀變 → 去抖計時器起跑（400ms 後才會寫）
+      await p.flushNow(); // 去抖未到期就關閉：立即寫「當下」快照
+      expect(p.writeCount, 1);
+      final m = await store.load(reload: true);
+      expect(m['titles'], ['A']);
+      expect(m['positionMs'], 42000, reason: '內容＝關閉瞬間，不是節流/去抖前的舊值');
+      // 等過原去抖窗口：被取消的計時器不補寫（不重複寫）
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await p.idle;
+      expect(p.writeCount, 1, reason: '去抖計時器已取消，不重複寫');
+      expect((await store.load(reload: true))['positionMs'], 42000);
+    });
+
+    test('鏈上寫入中：flushNow 快照排隊不互踩，最終檔案＝flushNow 當下快照', () async {
+      final slow = _SlowStore(File('${tmp.path}/r9b.json'));
+      final s = _FakeState(); // 先以空佇列為基準（同實際啟動順序）
+      final p = QueuePersistence(
+        store: slow,
+        shapeSignature: () => sig(s),
+        buildState: () => buildState(s),
+        shapeDebounce: Duration.zero, // 測試路徑：立即排程
+        positionInterval: const Duration(hours: 1),
+      );
+      s.paths = ['a.mp3'];
+      s.titles = ['A'];
+      s.index = 0;
+      s.positionMs = 1000;
+      p.notify(playing: false); // 形狀變 → 寫#1 進 slow store（卡 200ms）
+      final fut = p.flushNow(); // 寫#1 尚未完成：flushNow 快照（1000ms）排隊
+      s.positionMs = 99000; // flushNow 之後狀態又變（模擬關閉前最後一拍）
+      await fut;
+      expect(p.writeCount, 2, reason: '兩次寫都完整落盤，不互踩不撕裂');
+      expect(slow.saveCalls, 2);
+      final m = await slow.load(reload: true);
+      expect(m['positionMs'], 1000,
+          reason: '最終檔案＝flushNow 當下快照（寫#1 的 drain-time 內容蓋不掉它）');
+      expect(m['paths'], ['a.mp3']);
+    });
+
+    test('空佇列 no-op：不寫檔不計數', () async {
+      final f = File('${tmp.path}/r9c.json');
+      final store = JsonCacheStore(file: f);
+      final s = _FakeState(); // 空佇列（還原失敗／從未播放）
+      final p = make(store, s);
+      await p.flushNow();
+      await p.idle;
+      expect(p.writeCount, 0);
+      expect(await f.exists(), isFalse, reason: '不寫空檔（新使用者行為不變）');
+    });
+  });
 }
 
 /// 測試用的可變播放狀態（模擬 PlayerController 提供給調度器的兩個供應器）。
@@ -312,4 +374,21 @@ class _FakeState {
   bool shuffle = false;
   int positionMs = 0;
   int durationMs = 0;
+}
+
+/// 第一次 save 刻意慢 200ms：模擬關閉瞬間剛好有寫入在途，
+/// 驗 flushNow append 進 _idle 鏈尾的順序不亂、不互踩。
+class _SlowStore extends JsonCacheStore {
+  _SlowStore(File f) : super(file: f);
+
+  int saveCalls = 0;
+
+  @override
+  Future<void> save(Map<String, dynamic> map) async {
+    saveCalls++;
+    if (saveCalls == 1) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    await super.save(map);
+  }
 }

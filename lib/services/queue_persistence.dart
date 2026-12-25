@@ -78,6 +78,29 @@ class QueuePersistence {
     _debounceTimer = null;
   }
 
+  /// R9 關閉收尾：取消待觸發的去抖計時器，把「當下」佇列＋位置立即落檔。
+  ///
+  /// - 快照在**呼叫當下**取（＝關閉瞬間），照 [_write] 同一模式 append
+  ///   進 [_idle] 鏈尾：鏈上有寫入中的存檔也不互踩、順序不亂；
+  ///   回傳的 Future 完成＝本次寫入（含鏈上先前寫入）全部落盤。
+  /// - 空佇列 no-op：未播放過／還原失敗不寫空檔（新使用者行為不變）。
+  /// - 位置節流基準（[_lastPosWrite]）不動：flushNow 是關閉專用的
+  ///   一次性立即寫，不是節流的一環，後續 notify 照既有規則走。
+  Future<void> flushNow() async {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    final state = buildState();
+    final paths = state['paths'];
+    if (paths is List && paths.isEmpty) return; // 空佇列：不寫空檔
+    final pending = _idle = _idle.then((_) async {
+      try {
+        await store.save(state);
+        writeCount++;
+      } catch (_) {} // 沿用快取慣例：持久化失誤不擋關閉
+    });
+    await pending;
+  }
+
   void _scheduleShapeWrite() {
     if (shapeDebounce == Duration.zero) {
       _write(); // 測試路徑：跳過計時器，立即排程。

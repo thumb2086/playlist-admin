@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'cli_main.dart' show runCli;
 import 'core/bootstrap.dart';
+import 'services/shutdown_flush.dart';
 import 'services/whats_new.dart';
 import 'services/media_session_service.dart';
 
@@ -86,6 +87,10 @@ void main() async {
   // CLI 分支在上方已 exit，不會走到這裡）。
   if (!io.Platform.isAndroid && !io.Platform.isIOS) {
     await windowManager.ensureInitialized();
+    // R9 關閉收尾：視窗 X 不直接關——setPreventClose 攔下，先落檔
+    // （設定＋佇列斷點，逾時保護）再 destroy。掛在 ensureInitialized
+    // 之後、runApp 之前：視窗一出現就受保護，不等第一幀。
+    await ShutdownService.instance.init();
   }
   runApp(const PlaylistAdminApp());
   // 第一幀後請求通知權限（Android 13+ 媒體面板需要，沒授權通知欄不會出現）。

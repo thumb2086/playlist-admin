@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:playlist_admin/models/config_model.dart';
 import 'package:playlist_admin/services/config_service.dart';
 import 'package:playlist_admin/services/hotkey_service.dart';
+import 'package:playlist_admin/services/shutdown_flush.dart';
 import 'package:playlist_admin/services/tray_service.dart';
 
 /// Windows 系統托盤＋全域快捷鍵：
@@ -70,11 +71,23 @@ void main() {
       await HotkeyService.instance.sync();
     });
 
-    test('托盤離開 exitApp：先 flush 設定再關窗，全程不炸（R3）', () async {
-      // basePath 空 → save() 靜默不寫；windowManager.destroy 丟
-      // MissingPluginException → 被吞。重點是 exitApp 這條路徑可走完。
+    test('托盤離開 exitApp：委派 R9 關閉收尾，設定與佇列 flush 都被呼叫', () async {
+      // 注入假依賴：正式 flushQueue 會拉起 PlayerController（含 media_kit
+      // 引擎），測試環境不可碰。收尾調度本身的行為在 shutdown_flush_test
+      // 驗過；這裡驗「托盤離開確實走同一條收尾路徑」。
+      final svc = ShutdownService.instance;
+      svc.resetForTest();
+      var saved = 0;
+      var flushed = 0;
+      svc.saveConfig = () async => saved++;
+      svc.flushQueue = () async => flushed++;
       ConfigService.instance.config = AppConfig(basePath: '', language: 'zh-TW');
+      // 測試環境沒有真視窗：destroy 丟 MissingPluginException → 被吞，
+      // 重點是 exitApp 這條路徑可走完且兩個落檔都被叫到。
       await TrayService.instance.exitApp();
+      expect(saved, 1, reason: '設定 flush 由收尾函式負責（R3 路徑併入）');
+      expect(flushed, 1, reason: '佇列斷點落檔走同一條收尾路徑（R9）');
+      svc.resetForTest(); // 還原正式依賴，避免影響後續測試
     });
   });
 

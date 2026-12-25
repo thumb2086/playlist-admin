@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'config_service.dart';
 import 'player_controller.dart';
+import 'shutdown_flush.dart';
 
 /// Windows 系統托盤（Spotube 桌面同款）：常駐圖示＋快速播放控制。
 ///
@@ -65,17 +66,13 @@ class TrayService with TrayListener {
     } catch (_) {}
   }
 
-  /// 從托盤離開 App：先拆托盤再關視窗（鎖檔由 OS 在行程結束時釋放）。
+  /// 從托盤離開 App：先拆托盤，再走 R9 關閉收尾——與視窗 X 同一條
+  /// 路徑（設定＋佇列斷點落檔，逾時保護後 destroy；原 R3 的 save
+  /// flush 由收尾函式負責，兩個關閉入口行為一致）。鎖檔由 OS 在
+  /// 行程結束時釋放。
   Future<void> exitApp() async {
     await dispose();
-    // 離開前 flush 設定（R3）：托盤離開直接 destroy 視窗，任何「已改欄位
-    // 但尚未 save()」的最後一次變更會丟失。save() 冪等、成本低，失敗也不擋關窗。
-    try {
-      await ConfigService.instance.save();
-    } catch (_) {}
-    try {
-      await windowManager.destroy();
-    } catch (_) {}
+    await ShutdownService.instance.flushAndDestroy();
   }
 
   static const _kShow = 'tray_show';

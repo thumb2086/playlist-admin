@@ -453,6 +453,13 @@ class PlayerController implements JamPlaybackPort {
     _queuePersist?.notify(playing: _isPlaying && _q.paths.isNotEmpty);
   }
 
+  /// R9 關閉收尾：佇列＋斷點立即落檔（視窗 X／托盤離開的收尾路徑用）。
+  /// 持久化未建立（引擎模式、建構初期）→ no-op；空佇列 no-op 由
+  /// QueuePersistence.flushNow 內部處理。
+  Future<void> flushQueueState() async {
+    await _queuePersist?.flushNow();
+  }
+
   /// 還原：讀 <basePath>/data/queue_state.json；壞檔／空佇列靜默跳過
   /// （新使用者行為不變）。還原佇列＋目前曲資訊，位置僅顯示；
   /// 斷點記進 [_restoredSeekMs]，使用者按播放時才開檔＋seek 一次。
