@@ -152,7 +152,7 @@ void main() {
       };
 
   String sig(_FakeState s) =>
-      '${s.paths.length}|${s.index}|${s.shuffle}|${s.titles.isNotEmpty ? s.titles.first : ''}';
+      '${s.paths.length}|${s.index}|${s.shuffle}|${s.titles.isNotEmpty ? s.titles.first : ''}|${s.rev}';
 
   QueuePersistence make(JsonCacheStore store, _FakeState s,
       {Duration? debounce, Duration? interval}) {
@@ -364,6 +364,56 @@ void main() {
       expect(await f.exists(), isFalse, reason: '不寫空檔（新使用者行為不變）');
     });
   });
+
+  // ── R12 排序持久化：排序版號進形狀簽章 ──
+  group('R12 排序持久化', () {
+    test('純排序（length/index/shuffle/title0 全不變）也觸發 debounce 存檔', () async {
+      final store = JsonCacheStore(file: File('${tmp.path}/r12.json'));
+      final q = QueueStateData()
+        ..setAll(['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'],
+            newTitles: ['A', 'B', 'C', 'D'], startIndex: 0);
+      // 與 PlayerController._queueShapeSignature 同式（R12 起含 revision）
+      String sig() =>
+          '${q.paths.length}|${q.index}|${q.shuffle}|${q.titles.first}|${q.revision}';
+      final p = QueuePersistence(
+        store: store,
+        shapeSignature: sig,
+        buildState: () => {
+          ...q.toJson(),
+          'savedAt': 1,
+          'positionMs': 0,
+          'durationMs': 0,
+        },
+        shapeDebounce: Duration.zero,
+        positionInterval: const Duration(hours: 1),
+      );
+      // 互換 C/D（都在目前曲 A 之後）——舊簽章四欄全不變的案例
+      expect(q.move(3, 2), isTrue);
+      expect('${q.paths.length}|${q.index}|${q.shuffle}|${q.titles.first}',
+          '4|0|false|A',
+          reason: '證明此案例只能靠 revision 抓到排序變化');
+      p.notify(playing: false);
+      await p.idle;
+      expect(p.writeCount, 1, reason: '排序變化要觸發一次寫檔');
+      expect((await store.load(reload: true))['paths'],
+          ['a.mp3', 'b.mp3', 'd.mp3', 'c.mp3']);
+      // 搬回原位：再觸發一次
+      expect(q.move(3, 2), isTrue);
+      p.notify(playing: false);
+      await p.idle;
+      expect(p.writeCount, 2);
+      // shuffle 旗標本身就是形狀變化（R1 既有行為）→ 翻轉時寫一次
+      q.shuffle = true;
+      p.notify(playing: false);
+      await p.idle;
+      expect(p.writeCount, 3);
+      // 被拒絕的搬動（shuffle 開啟）不觸發寫檔：版號不動、簽章不變
+      expect(q.move(1, 0), isFalse);
+      p.notify(playing: false);
+      await p.idle;
+      expect(p.writeCount, 3);
+    });
+  });
 }
 
 /// 測試用的可變播放狀態（模擬 PlayerController 提供給調度器的兩個供應器）。
@@ -374,6 +424,7 @@ class _FakeState {
   bool shuffle = false;
   int positionMs = 0;
   int durationMs = 0;
+  int rev = 0; // R12：排序版號（模擬 QueueStateData.revision）
 }
 
 /// 第一次 save 刻意慢 200ms：模擬關閉瞬間剛好有寫入在途，

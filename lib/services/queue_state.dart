@@ -98,6 +98,68 @@ class QueueStateData {
   int previousIndex() => QueueState.previousIndex(
       current: index, length: paths.length, shuffle: shuffle, shuffleOrder: shuffleOrder);
 
+  // ── R12 佇列手動排序＋「播放下一首」──
+
+  /// 排序版號：每次成功 [move] 遞增（不序列化，純執行期）。
+  /// PlayerController 把它併進形狀簽章：互換「非目前曲」兩列時
+  /// length/index/shuffle/title0 全都不變，沒有這個版號，
+  /// 排序變化會躲過 R1 的 debounce 存檔（重開就退回舊順序）。
+  int revision = 0;
+
+  /// 手動搬移一列。
+  ///
+  /// [from]/[to] 直接吃 Flutter `ReorderableListView.onReorder` 的原始
+  /// 引數（往下拖不必先減一）：`to == length` 代表收到最尾端；
+  /// 實際落點＝移除 [from] 之後插到 `from < to ? to - 1 : to`。
+  ///
+  /// 同步調整 [index]，讓「下一首」跟著新順序走：
+  /// - 搬的正是目前曲 → index 跟著搬到新位置；
+  /// - 由前往後搬、跨越目前曲 → index −1；由後往前搬、跨越 → index +1；
+  /// - 其餘（沒越過目前曲）→ index 不變。
+  ///
+  /// shuffle 開啟（v1 從嚴：shuffleOrder 是排列，手動排序與其互動語意
+  /// 不清，留 v2 思考）、越界、原地（含 `to == from + 1` 的放回自己
+  /// 下一格）→ 不動任何狀態，回 false。
+  bool move(int from, int to) {
+    if (shuffle) return false;
+    final n = paths.length;
+    if (from < 0 || from >= n || to < 0 || to > n) return false;
+    final at = from < to ? to - 1 : to; // 移除 from 之後的實際插入位置
+    if (at == from) return false; // 原地／放回：no-op
+    final path = paths.removeAt(from);
+    paths.insert(at, path);
+    // titles/items 可能短於 paths（addToQueue 沒 item 就不加）：
+    // 有對應項就跟著搬（插入位置 clamp 到清單尾），缺項照舊跳過。
+    if (from < titles.length) {
+      final t = titles.removeAt(from);
+      titles.insert(at < titles.length ? at : titles.length, t);
+    }
+    if (from < items.length) {
+      final it = items.removeAt(from);
+      items.insert(at < items.length ? at : items.length, it);
+    }
+    if (index == from) {
+      index = at; // 搬的正是目前曲：跟著走
+    } else if (index >= 0) {
+      var ci = index > from ? index - 1 : index; // 移除後目前曲的位置
+      if (at <= ci) ci += 1; // 插入點在目前曲之前（含同格）→ 目前曲右移
+      index = ci;
+    }
+    revision++;
+    return true;
+  }
+
+  /// 「播放下一首」的搬移目標：配 [move] 的 onReorder 原始索引語意回
+  /// [index] + 1——搬過去後該列正好緊跟在目前曲後面
+  /// （[target] 就是目前曲時 [move] 會自然 no-op）。
+  /// 目前曲已是尾首 → clamp 到 [paths] 長度（插到移除後的尾端）。
+  /// 沒有正在播放曲（index < 0）→ 回 [target] 本身（維持原地）。
+  int playNextIndex(int target) {
+    if (index < 0) return target;
+    final to = index + 1;
+    return to > paths.length ? paths.length : to;
+  }
+
   // ── R1 佇列持久化：JSON 序列化（純函式，可單測）──
 
   /// 序列化：titles／items 一律對齊 paths 長度——

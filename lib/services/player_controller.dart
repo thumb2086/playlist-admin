@@ -427,14 +427,16 @@ class PlayerController implements JamPlaybackPort {
     unawaited(_restoreQueueFromDisk());
   }
 
-  /// 形狀簽章（R1 規格）：`paths.length|index|shuffle|title0`。
+  /// 形狀簽章（R1 規格＋R12 排序版號）：`paths.length|index|shuffle|title0|rev`。
   /// position tick 不會改變簽章 → 不觸發寫檔；此函式每個 notify 都會跑，
-  /// 只做字串組裝，不做重活。
+  /// 只做字串組裝，不做重活。R12：rev＝[QueueStateData.revision]——
+  /// 互換「非目前曲」兩列時 length/index/shuffle/title0 都不變，
+  /// 靠版號才觸發 debounce 存檔。
   String _queueShapeSignature() {
     final t = _q.titles.isNotEmpty
         ? _q.titles.first
         : (_q.paths.isNotEmpty ? _q.paths.first : '');
-    return '${_q.paths.length}|${_q.index}|${_q.shuffle}|$t';
+    return '${_q.paths.length}|${_q.index}|${_q.shuffle}|$t|${_q.revision}';
   }
 
   /// 組完整存檔內容：佇列（paths/titles/items/index/shuffle/shuffleOrder）
@@ -1202,27 +1204,20 @@ class PlayerController implements JamPlaybackPort {
     _notify();
   }
 
-  /// newIndex 語意：移除 oldIndex 之後的位置（配合 onReorderItem，
-  /// 舊 onReorder 往下拖會差一格）。
+  /// R12 手動排序：薄包裝 [QueueStateData.move]，直接吃 Flutter
+  /// `ReorderableListView.onReorder` 的原始 (oldIndex, newIndex)
+  /// （往下拖不必再減一，move 內部處理；也修掉舊版往下拖差一格的問題）。
+  /// shuffle 開啟／越界／原地 → move 回 false，不通知（面板在 shuffle
+  /// 下已換成不可拖的清單，這裡是保險）。
   void moveInQueue(int oldIndex, int newIndex) {
-    if (oldIndex < 0 || oldIndex >= _q.paths.length) return;
-    if (newIndex < 0 || newIndex > _q.paths.length) return;
-    final path = _q.paths.removeAt(oldIndex);
-    final title = oldIndex < _q.titles.length ? _q.titles.removeAt(oldIndex) : '';
-    _q.paths.insert(newIndex.clamp(0, _q.paths.length), path);
-    _q.titles.insert(newIndex.clamp(0, _q.titles.length), title);
-    if (oldIndex < _q.items.length) {
-      final item = _q.items.removeAt(oldIndex);
-      _q.items.insert(newIndex.clamp(0, _q.items.length), item);
-    }
-    if (_q.index == oldIndex) {
-      _q.index = newIndex;
-    } else if (oldIndex < _q.index && newIndex >= _q.index) {
-      _q.index--;
-    } else if (oldIndex > _q.index && newIndex <= _q.index) {
-      _q.index++;
-    }
-    _notify();
+    if (_q.move(oldIndex, newIndex)) _notify();
+  }
+
+  /// R12「播放下一首」：把佇列第 [index] 列搬到正在播放曲的下一格
+  /// （播完目前曲就接它）。正在播放那列／shuffle 開啟／越界 →
+  /// move 內部 no-op 不通知。
+  void playQueueNext(int index) {
+    if (_q.move(index, _q.playNextIndex(index))) _notify();
   }
 
   void jumpTo(int index) {

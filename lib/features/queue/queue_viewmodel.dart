@@ -15,6 +15,12 @@ class QueueViewModel extends ChangeNotifier {
 
   List<String> get titles => _ctrl.queueTitles;
   int get currentIndex => _ctrl.index;
+
+  /// R12：隨機播放時不開放排序（面板換成不可拖的清單＋列頂提示）。
+  bool get shuffle => _ctrl.shuffle;
+
+  /// R12：列 key 用路徑（非索引），拖動後 key 不會全部變名。
+  List<String> get paths => _ctrl.queue;
   String? coverAt(int i) => _ctrl.queueCoverAt(i);
 
   /// 第 i 首是否「離線可播」：佇列路徑是本機檔，或串流快取已有完整檔。
@@ -34,6 +40,9 @@ class QueueViewModel extends ChangeNotifier {
 
   void move(int oldIndex, int newIndex) =>
       _ctrl.moveInQueue(oldIndex, newIndex);
+
+  /// R12「播放下一首」：把第 i 列搬到正在播放曲的下一格。
+  void playNext(int i) => _ctrl.playQueueNext(i);
   void jump(int i) => _ctrl.jumpTo(i);
   void remove(int i) => _ctrl.removeFromQueue(i);
   void clear() => _ctrl.clearQueue();
