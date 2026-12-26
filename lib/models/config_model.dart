@@ -52,6 +52,10 @@ class AppConfig {
   String scrobbleLfmApiKey; // Last.fm API key（last.fm/api 申請）
   String scrobbleLfmSecret; // Last.fm shared secret（API 帳號頁）
   String scrobbleLfmSk; // Last.fm auth session key（使用者手動貼）
+  /// R18：♥ 最愛同步 Last.fm（track.love／track.unlove）的獨立開關
+  /// （預設關）。只在 scrobbleEnabled 開＋LFM 三欄齊時有作用；
+  /// 是旗標非憑證，不進 DPAPI 敏感清單。
+  bool scrobbleLove;
   bool syncServerEnabled; // 手機區網同步伺服器（電腦端開關，預設關）
   bool trayEnabled; // Windows 系統托盤圖示（預設開；其他平台自動 no-op）
   bool globalHotkeysEnabled; // 全域快捷鍵：Ctrl+Alt+P 播放/暫停、Ctrl+Alt+←/→ 切歌（預設開）
@@ -113,6 +117,7 @@ class AppConfig {
     this.scrobbleLfmApiKey = '',
     this.scrobbleLfmSecret = '',
     this.scrobbleLfmSk = '',
+    this.scrobbleLove = false,
     this.syncServerEnabled = false,
     this.trayEnabled = true,
     this.globalHotkeysEnabled = true,
@@ -283,6 +288,7 @@ class AppConfig {
         scrobbleLfmApiKey: json['scrobble_lfm_api_key'] as String? ?? '',
         scrobbleLfmSecret: json['scrobble_lfm_secret'] as String? ?? '',
         scrobbleLfmSk: json['scrobble_lfm_sk'] as String? ?? '',
+        scrobbleLove: json['scrobble_love'] as bool? ?? false,
         syncServerEnabled: json['sync_server_enabled'] as bool? ?? false,
         trayEnabled: json['tray_enabled'] as bool? ?? true,
         globalHotkeysEnabled: json['global_hotkeys_enabled'] as bool? ?? true,
@@ -343,6 +349,7 @@ class AppConfig {
         'scrobble_lfm_api_key': scrobbleLfmApiKey,
         'scrobble_lfm_secret': scrobbleLfmSecret,
         'scrobble_lfm_sk': scrobbleLfmSk,
+        'scrobble_love': scrobbleLove,
         'sync_server_enabled': syncServerEnabled,
         'tray_enabled': trayEnabled,
         'global_hotkeys_enabled': globalHotkeysEnabled,

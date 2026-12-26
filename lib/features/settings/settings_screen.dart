@@ -475,6 +475,10 @@ class _SettingsPageState extends State<SettingsPage> {
         _Section('Scrobble 聽歌統計', [
           _Toggle('啟用聽歌統計上報（ListenBrainz／Last.fm）', c.scrobbleEnabled,
               (v) { c.scrobbleEnabled = v; _saveQuiet(); setState(() {}); }),
+          // R18：♥ 最愛同步（track.love/unlove）獨立開關——需上方
+          // 總開關開＋Last.fm 三欄齊才實際作用；憑證不齊時可開但 no-op。
+          _Toggle('同步最愛（♥）到 Last.fm（需 Last.fm 憑證齊）', c.scrobbleLove,
+              (v) { c.scrobbleLove = v; _saveQuiet(); setState(() {}); }),
           _SecretField('ListenBrainz User Token', _scrobbleLbTokenCtrl,
               '到 listenbrainz.org/settings 的 User Token 頁取得'),
           _SecretField('Last.fm API Key', _scrobbleLfmApiKeyCtrl,
@@ -487,7 +491,9 @@ class _SettingsPageState extends State<SettingsPage> {
             '填哪個服務就報哪個（兩個都填就都報）；都不填＝不上報。'
             'ListenBrainz token 到 listenbrainz.org/settings 取得；'
             'Last.fm 要先到 last.fm/api 申請 API 帳號，再用 API key＋secret '
-            '走 auth 取得 session key 貼上。離線時自動進緩衝，回線上補送。',
+            '走 auth 取得 session key 貼上。離線時自動進緩衝，回線上補送。'
+            '「同步最愛（♥）」只吃 Last.fm 憑證：按 ♥ 時標記／取消 Last.fm '
+            '最愛（失敗不影響本機 ♥，也不會補送）。',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
           ),
         ]),

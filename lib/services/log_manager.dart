@@ -25,7 +25,17 @@ class LogManager {
     final now = DateTime.now();
     final name = 'session_${now.year}${_p2(now.month)}${_p2(now.day)}_'
         '${_p2(now.hour)}${_p2(now.minute)}${_p2(now.second)}.log';
-    _logPath = joinPath(logDir.path, name);
+    final newPath = joinPath(logDir.path, name);
+    // R18：重複 enable 且路徑變更（測試逐輪換暫存目錄）時，flush＋關閉
+    // 舊 sink 再切新檔——否則常駐 sink 殘留寫向第一個路徑，「啟用至
+    // 此目錄」的語意不成立。App 正常流程只在啟動呼叫一次，不受影響。
+    final old = _sink;
+    if (old != null && _logPath != null && _logPath != newPath) {
+      _flushTimer?.cancel();
+      _sink = null;
+      old.flush().then((_) => old.close(), onError: (_) {});
+    }
+    _logPath = newPath;
     _cleanup(logDir.path);
     info('--- 系統啟動 v$appVersion ---');
   }

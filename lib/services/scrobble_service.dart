@@ -106,6 +106,41 @@ Map<String, String> buildLastfmParams({
   return params;
 }
 
+/// R18 Last.fm track.love／track.unlove 參數組裝：與 buildLastfmParams
+/// 同款組法（api_sig 由 [lastfmApiSignature] 產出後附加）。
+/// `format=json` 不參與簽名（authspec §8；R11 註解同款規則），
+/// 簽名算完才附加進 body。
+Map<String, String> buildLastfmLoveParams({
+  required String apiKey,
+  required String secret,
+  required String sk,
+  required String artist,
+  required String track,
+  required String method, // track.love／track.unlove
+}) {
+  final params = <String, String>{
+    'method': method,
+    'api_key': apiKey,
+    'sk': sk,
+    'artist': artist,
+    'track': track,
+  };
+  params['api_sig'] = lastfmApiSignature(params, secret);
+  params['format'] = 'json';
+  return params;
+}
+
+/// Last.fm 2.0 回應判定（love/unlove 用；pylast 同款寬鬆度）：
+/// 錯誤體 JSON=`{"error":N,...}`（新行為伴隨非 200；舊行為 200）或
+/// 舊 XML `<lfm status="failed">`；成功＝200 且無錯誤特徵
+/// （成功體形狀隨版本可能是 `{"ok":1}`、空物件或 XML ok，皆容）。
+bool lastfmOk(http.Response resp) {
+  if (resp.statusCode != 200) return false;
+  if (resp.body.contains('"error"')) return false;
+  if (resp.body.contains('status="failed"')) return false;
+  return true;
+}
+
 /// 播放器狀態快照（tick 讀取用；測試注入替代來源，見 [ScrobbleService]）。
 class ScrobbleTrackState {
   final String path; // 目前播放檔案路徑（無佇列時空字串）
@@ -404,6 +439,60 @@ class ScrobbleService {
     // 2.0 REST 回 XML：成功 root 帶 status="ok"；失敗（新行為）回非 200
     // 或（舊行為）status="failed"。兩種都抓。
     return resp.statusCode == 200 && resp.body.contains('status="ok"');
+  }
+
+  // ── R18 Love 同步（track.love／track.unlove）─────────────────
+
+  /// ♥ 加入最愛 → Last.fm track.love；[unloveTrack] 移除 → track.unlove。
+  /// 與 scrobble 同一組 LFM 憑證（同服務，不新增供應商）。
+  /// 閘門未過（scrobbleEnabled／scrobbleLove 關、LFM 三欄未齊、
+  /// title／artist 空、離線）＝零網路請求直接回 false。
+  Future<bool> loveTrack(String title, String artist) =>
+      _loveToggle('track.love', title, artist);
+
+  Future<bool> unloveTrack(String title, String artist) =>
+      _loveToggle('track.unlove', title, artist);
+
+  /// fire-and-forget：失敗記一條 log 回 false，**不進離線緩衝**——
+  /// love/unlove 冪等且使用者可重按 ♥ 補同步，v1 保持簡單
+  /// （R11 的緩衝機制是給「聽歌記錄」的時間序列用，love 沒有時間性）。
+  Future<bool> _loveToggle(String method, String title, String artist) async {
+    final t = title.trim();
+    final a = artist.trim();
+    final cfg = _cfg;
+    if (!cfg.scrobbleEnabled || !cfg.scrobbleLove) return false;
+    if (t.isEmpty || a.isEmpty) return false;
+    final apiKey = cfg.scrobbleLfmApiKey.trim();
+    final secret = cfg.scrobbleLfmSecret.trim();
+    final sk = cfg.scrobbleLfmSk.trim();
+    if (apiKey.isEmpty || secret.isEmpty || sk.isEmpty) return false;
+    if (!_online) return false;
+    try {
+      final resp = await _effectiveClient.post(
+        Uri.parse(_lfmUrl),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: buildLastfmLoveParams(
+          apiKey: apiKey,
+          secret: secret,
+          sk: sk,
+          artist: a,
+          track: t,
+          method: method,
+        ),
+      );
+      if (lastfmOk(resp)) {
+        LogManager.instance.info(
+            '[Last.fm Love] ${method == 'track.love' ? '已同步最愛' : '已取消最愛'}「$t」');
+        return true;
+      }
+      LogManager.instance
+          .info('[Last.fm Love] 同步「$t」失敗（不重試，可再按一次 ♥）');
+      return false;
+    } catch (_) {
+      LogManager.instance
+          .info('[Last.fm Love] 同步「$t」失敗（網路異常，不重試）');
+      return false;
+    }
   }
 
   // ── 離線緩衝（data/scrobble_queue.json）──────────────────────

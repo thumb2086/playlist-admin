@@ -1,9 +1,19 @@
+import 'dart:async';
 import 'dart:io';
+
 import 'config_service.dart';
 import 'fs_paths.dart';
+import 'playback_sources.dart';
+import 'scrobble_service.dart';
 
 class FavoritesService {
   static const playlistName = '_Favorites';
+
+  /// R18：♥ 同步 Last.fm 的接線點。null＝預設走 ScrobbleService 單例
+  /// （GUI／CLI 正式路徑）；測試注入 fake 記錄呼叫或接管服務。
+  /// 介面：(title, artist, loved) → 是否成功（非同步）。
+  static Future<bool> Function(String title, String artist, bool loved)?
+      loveSyncHook;
 
   // toggle 是 load→改→write：連點兩下會交錯丟失一次更新，串行化。
   static Future<void> _mutex = Future.value();
@@ -59,8 +69,35 @@ class FavoritesService {
         favs.add(target);
       }
       await _write(favs);
-      return favs.contains(target);
+      final nowFav = favs.contains(target);
+      // R18：本機 ♥ 已落地才 best-effort 同步 Last.fm（失敗不回滾）。
+      _syncLoveBestEffort(songPath, nowFav);
+      return nowFav;
     });
+  }
+
+  /// ♥ 同步 Last.fm（fire-and-forget）：本機狀態先落地，這裡只做
+  /// best-effort 上報，任何失敗都不影響本機 ♥。title/artist 用 R13
+  /// 校正後的 [PlaybackSources.titleFromPath]/[artistFromPath]
+  /// （「曲名 - 歌手」；兩種入口形態——絕對路徑與「曲名 - 歌手」字串
+  /// ——切分結果一致）。切不出 title 或 artist（串流 artist 空等）
+  /// 就零請求，服務層閘門（scrobbleLove／憑證）亦會再擋一層。
+  static void _syncLoveBestEffort(String songPath, bool loved) {
+    final title = PlaybackSources.titleFromPath(songPath);
+    final artist = PlaybackSources.artistFromPath(songPath);
+    if (title.trim().isEmpty || artist.trim().isEmpty) return;
+    final hook = loveSyncHook ?? _loveSyncDefault;
+    // unawaited＋onError：例外吃掉（防進 zone），不回滾、不重試。
+    unawaited(hook(title.trim(), artist.trim(), loved)
+        .then((_) {}, onError: (Object _) {}));
+  }
+
+  static Future<bool> _loveSyncDefault(
+      String title, String artist, bool loved) {
+    final svc = ScrobbleService.instance;
+    return loved
+        ? svc.loveTrack(title, artist)
+        : svc.unloveTrack(title, artist);
   }
 
   static String normalize(String p) => _norm(p);
