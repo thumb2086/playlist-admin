@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'config_service.dart';
 import 'player_controller.dart';
 import 'shutdown_flush.dart';
+import 'mini_mode.dart';
 
 /// Windows 系統托盤（Spotube 桌面同款）：常駐圖示＋快速播放控制。
 ///
@@ -45,6 +46,8 @@ class TrayService with TrayListener {
       // 曲目／播放狀態變更時刷新選單（成功建立托盤之後才掛 listener，
       // 測試環境在 setIcon 就會失敗，不會走到這裡）。
       PlayerController.instance.addListener(_refresh);
+      // R24：迷你模式進出時，托盤選單文字要跟著切換。
+      MiniModeService.instance.addListener(_refresh);
     } catch (_) {
       // 托盤起不來不致命（測試環境、無視窗模式）。
       _inited = false;
@@ -59,6 +62,9 @@ class TrayService with TrayListener {
     _inited = false;
     try {
       PlayerController.instance.removeListener(_refresh);
+    } catch (_) {}
+    try {
+      MiniModeService.instance.removeListener(_refresh);
     } catch (_) {}
     trayManager.removeListener(this);
     try {
@@ -79,6 +85,7 @@ class TrayService with TrayListener {
   static const _kPlayPause = 'tray_play_pause';
   static const _kPrev = 'tray_prev';
   static const _kNext = 'tray_next';
+  static const _kMini = 'tray_mini';
   static const _kExit = 'tray_exit';
 
   List<MenuItem> _menuItems() {
@@ -92,6 +99,8 @@ class TrayService with TrayListener {
       MenuItem(key: _kPlayPause, label: pc.isPlaying ? '暫停' : '播放'),
       MenuItem(key: _kPrev, label: '上一首'),
       MenuItem(key: _kNext, label: '下一首'),
+      // R24 迷你模式：依目前狀態切換選單文字（純函式供測試）。
+      MenuItem(key: _kMini, label: miniMenuLabel(MiniModeService.instance.active)),
       MenuItem.separator(),
       MenuItem(key: _kExit, label: '離開'),
     ];
@@ -107,6 +116,7 @@ class TrayService with TrayListener {
   @override
   void onTrayIconMouseDown() {
     // 左鍵單擊＝顯示視窗（右鍵彈選單；此版本無雙擊事件）。
+    // 迷你模式下左鍵＝回完整視窗（使用者的直覺行為）。
     _showWindow();
   }
 
@@ -134,6 +144,9 @@ class TrayService with TrayListener {
       case _kNext:
         pc.next();
         break;
+      case _kMini:
+        MiniModeService.instance.toggle();
+        break;
       case _kExit:
         exitApp();
         break;
@@ -141,6 +154,17 @@ class TrayService with TrayListener {
   }
 
   void _showWindow() {
+    final mini = MiniModeService.instance;
+    if (mini.active) {
+      // 迷你模式：左鍵／「顯示視窗」＝先回完整視窗再顯示。
+      mini.exitMini().then((_) {
+        try {
+          windowManager.show(inactive: false);
+          windowManager.focus();
+        } catch (_) {}
+      });
+      return;
+    }
     try {
       windowManager.show(inactive: false);
       windowManager.restore();
@@ -148,3 +172,6 @@ class TrayService with TrayListener {
     } catch (_) {}
   }
 }
+
+/// 托盤選單的迷你模式文字（純函式，供測試）。
+String miniMenuLabel(bool active) => active ? '返回完整視窗' : '迷你模式';

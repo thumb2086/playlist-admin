@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'widgets/dark_theme.dart';
 import 'services/tray_service.dart';
 import 'services/hotkey_service.dart';
+import 'services/mini_mode.dart';
+import 'widgets/mini_bar.dart';
 import 'features/home/home_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/jam/jam_screen.dart';
@@ -77,7 +79,14 @@ class _PlaylistAdminAppState extends State<PlaylistAdminApp> {
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
       // 亮暗切換時以 key 重掛殼層：AppColors 是全域讀取，切亮暗後
       // 既有畫面樹若不重建會留舊色，切換後回首頁重新依新色票建構。
-      home: MainShell(key: ValueKey(isDark)),
+      // R24 迷你模式：以 ListenableBuilder 切換主殼／迷你條（播放不中斷，
+      // 只是換畫面樹；PlayerController 不因視窗模式重建）。
+      home: ListenableBuilder(
+        listenable: MiniModeService.instance,
+        builder: (context, _) => MiniModeService.instance.active
+            ? const MiniShell()
+            : MainShell(key: ValueKey(isDark)),
+      ),
       debugShowCheckedModeBanner: false,
       // 桌面版滑鼠拖拽預設不滾動（widget test 實證：touch 滾、mouse 不滾）
       // → 明示把 mouse/trackpad 加回 dragDevices，橫向歌單列才滑得動。
