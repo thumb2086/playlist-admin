@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:playlist_admin/plugins/js_host/js_plugin_host.dart';
 import 'package:playlist_admin/plugins/js_host/js_plugin_manifest.dart';
 import 'package:playlist_admin/plugins/providers/lyrics_provider_registry.dart';
-import 'package:playlist_admin/services/lyrics_service.dart';
 
 // flutter test 環境要找得到 quickjs_c_bridge.dll
 void _ensureDll() {

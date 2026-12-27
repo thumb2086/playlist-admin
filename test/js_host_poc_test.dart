@@ -1,7 +1,6 @@
 // flutter_js（QuickJS）低階測試：DLL 載入、求值、JS→Dart 同步橋、沙盒隔離面。
 // Promise 幫浦與非同步橋的完整覆蓋在 js_plugin_host_test.dart。
 // 掛死防護（while(true)）由 isolate 看門狗提供——QuickJsRuntime2(timeout:) 對此無效（實測）。
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_js/flutter_js.dart';
