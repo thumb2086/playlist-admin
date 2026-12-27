@@ -334,7 +334,6 @@ class _SettingsPageState extends State<SettingsPage> {
         _Section('歌詞與管線', [
           _Field(t('settings.lyrics_folder'), _lyricsFolderCtrl, 'Lyrics'),
           _Toggle('管線下載歌詞（音樂管線步驟 7）', c.enablePipelineLyricsDownload, (v) { c.enablePipelineLyricsDownload = v; _saveQuiet(); setState(() {}); }),
-          _Toggle('音樂管線一併更新 Podcast RAG 索引', c.podcastRagInMusic, (v) { c.podcastRagInMusic = v; _saveQuiet(); setState(() {}); }),
           const SizedBox(height: 8),
           // 插件清單（PluginRegistry 單一真相）：來源級可開關、引擎級唯讀。
           Text('插件（來源可開關；引擎級為唯讀資訊）',

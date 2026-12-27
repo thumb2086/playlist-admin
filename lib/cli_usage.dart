@@ -96,7 +96,7 @@ playlist-admin pipeline — 跑完整音樂管線（抓取→下載→建清單�
   playlist-admin pipeline --local
 ''',
   'podcast': '''
-playlist-admin podcast — 跑 Podcast 管線（訂閱抓取→下載→轉錄→RAG）
+playlist-admin podcast — 跑 Podcast 管線（訂閱抓取→下載音訊）
 
 用法:
   playlist-admin podcast [--local]

@@ -18,7 +18,6 @@ import '../services/lyrics_service.dart';
 import '../plugins/providers/lyrics_provider.dart';
 import '../services/metadata_reader.dart';
 import '../services/track_matching.dart';
-import '../services/rag_service.dart';
 import '../services/youtube_service.dart';
 import '../services/cookie_export.dart';
 import '../version.dart';
@@ -144,9 +143,6 @@ class PipelineOrchestrator {
       ('Download lyrics', 10.0, _stepLyrics),
       ('Measure LUFS', 10.0, _stepMeasureLufs),
     ];
-    if (config.podcastRagInMusic) {
-      steps.add(('Podcast RAG index', 10.0, _stepRag));
-    }
 
     // 篩選要跑的步驟
     final start = fromStep.clamp(0, steps.length - 1);
@@ -1007,29 +1003,6 @@ class PipelineOrchestrator {
 
     onLog('Lyrics download complete: success $success, skipped $skipped, failed $failed');
     onLog('Lyrics saved to: ${lyricsDir.path}');
-    progress(100);
-  }
-
-  /// Update the podcast RAG vector index (incremental, non-fatal).
-  Future<void> _stepRag(void Function(double) progress) async {
-    if (state.isCancelled) return;
-    onLog('檢查 Podcast 逐字稿並更新 RAG 向量庫…');
-    try {
-      await RagService.instance.build((line) {
-        if (state.isCancelled) return;
-        onLog('  $line');
-        // build_db.py 進度行格式: [12/219] 42.5% | ...
-        final m = RegExp(r'\[(\d+)/(\d+)\]\s+[\d.]+%').firstMatch(line);
-        if (m != null) {
-          final done = int.tryParse(m.group(1)!) ?? 0;
-          final total = int.tryParse(m.group(2)!) ?? 0;
-          if (total > 0) progress(done / total * 100);
-        }
-      });
-      onLog('✅ RAG 索引已更新');
-    } catch (e) {
-      onLog('  ⚠️ RAG 索引更新失敗（需啟動 Ollama + chromadb）: $e');
-    }
     progress(100);
   }
 

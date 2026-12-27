@@ -19,7 +19,6 @@ class AppConfig {
   String theme;
   String skippedVersion;
   bool setupCompleted;
-  bool podcastRagInMusic;
   String groqApiKey;
   /// Groq 端點基底：預設 = 推薦的自建 router（OpenAI 相容 /v1/*，轉錄與
   /// RAG 問答都走它）；手動清空存 '' = 改回官方 api.groq.com。
@@ -92,7 +91,6 @@ class AppConfig {
     this.theme = 'dark',
     this.skippedVersion = '',
     this.setupCompleted = false,
-    this.podcastRagInMusic = false,
     this.groqApiKey = '',
     this.groqBaseUrl = defaultGroqBaseUrl,
     this.sttBaseUrl = defaultGroqBaseUrl,
@@ -260,7 +258,6 @@ class AppConfig {
         theme: json['theme'] as String? ?? 'dark',
         skippedVersion: json['skipped_version'] as String? ?? '',
         setupCompleted: json['setup_completed'] as bool? ?? false,
-        podcastRagInMusic: json['podcast_rag_in_music'] as bool? ?? false,
         groqApiKey: json['groq_api_key'] as String? ?? '',
         // key 缺席（舊設定檔）→ 吃推薦 router 預設；手動清空存的 '' 會保留。
         groqBaseUrl: json['groq_base_url'] as String? ?? defaultGroqBaseUrl,
@@ -324,7 +321,6 @@ class AppConfig {
         'theme': theme,
         'skipped_version': skippedVersion,
         'setup_completed': setupCompleted,
-        'podcast_rag_in_music': podcastRagInMusic,
         'groq_api_key': groqApiKey,
         'groq_base_url': groqBaseUrl,
         'stt_base_url': sttBaseUrl,
