@@ -6,6 +6,18 @@ import 'package:playlist_admin/services/lufs_service.dart';
 
 void main() {
   test('ensureAnalyzed measures and persists loudness cache', () async {
+    // R32/CI 首跑：CI Windows runner 的 PATH 無 ffmpeg（ProcessException:
+    // cannot find the file）——環境不支援自動略過（smart_transition 同款慣例）。
+    try {
+      final probe = Process.runSync('where.exe', ['ffmpeg']);
+      if (probe.exitCode != 0) {
+        print('SKIP：環境無 ffmpeg，本測試需真機驗證');
+        return;
+      }
+    } catch (_) {
+      print('SKIP：環境無 ffmpeg，本測試需真機驗證');
+      return;
+    }
     final tmp = await Directory.systemTemp.createTemp('loudcache');
     addTearDown(() => tmp.delete(recursive: true));
     ConfigService.instance.config =
