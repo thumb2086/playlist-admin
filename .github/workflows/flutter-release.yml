@@ -84,9 +84,9 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Analyze
+      - name: Analyze（硬門檻：errors/warnings 阻擋；infos 照舊放行）
         if: github.ref_type != 'tag'
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+        run: flutter analyze --no-fatal-infos
 
       - name: Prepare stable signing (release keystore from secrets)
         env:
@@ -191,9 +191,15 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Analyze
+      - name: Analyze（硬門檻：errors/warnings 阻擋；infos 照舊放行）
         if: github.ref_type != 'tag'
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+        run: flutter analyze --no-fatal-infos
+
+      # R32：測試防護網——Windows job 才跑（DPAPI／SMTC 等桌面測試在 ubuntu 會炸）。
+      # 測試紅＝發版擋下；基線 428 passed / 4 skipped / 0 failed。
+      - name: Tests (flutter test)
+        if: github.ref_type != 'tag'
+        run: flutter test
 
       - name: Require release-notes block in tagged commit (blocks if missing)
         if: github.ref_type == 'tag'
