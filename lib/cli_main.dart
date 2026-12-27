@@ -17,6 +17,7 @@ import 'services/engine_api.dart';
 import 'services/playlist_parser.dart';
 import 'services/youtube_service.dart';
 import 'services/player_controller.dart';
+import 'services/crash_report.dart';
 import 'services/favorites_service.dart';
 import 'services/library_organizer.dart';
 import 'services/library_doctor.dart';
@@ -730,6 +731,11 @@ Downloaded: ${cfg.lastUpdated.length}''');
       // 與 version 命令同款前綴正規化：APP_VERSION 可能帶 v（本地 define）
       // 或不帶（CI 從 tag 解析），統一顯示成 v 開頭。
       print('執行檔版本 = ${appVersion.startsWith('v') ? appVersion : 'v$appVersion'}');
+      // R37：本機崩潰報告摘要（唯讀；不自動上報任何外部服務）
+      final crashDir = '${cfg.basePath}${Platform.pathSeparator}data';
+      final crashCount = CrashReporter.crashCount(crashDir);
+      print('本機崩潰報告 = $crashCount 份'
+          '${crashCount > 0 ? "（最後：${CrashReporter.lastCrashSummary(crashDir)}）" : ""}');
       print('耗時 ${(DateTime.now().difference(t0).inSeconds)} 秒');
       if (!args.contains('--no-stt')) {
         print('');

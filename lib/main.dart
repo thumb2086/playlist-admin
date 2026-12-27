@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'cli_main.dart' show runCli;
 import 'core/bootstrap.dart';
+import 'services/crash_report.dart';
 import 'services/shutdown_flush.dart';
 import 'services/whats_new.dart';
 import 'services/media_session_service.dart';
@@ -66,7 +67,12 @@ List<String> _cliArgs() {
   }
 }
 
-void main() async {
+/// R37：全域崩潰攔截在 main() 第一行就裝（Zone／FlutterError／
+/// PlatformDispatcher 三軌），不等 config／MediaKit／播放器初始化——
+/// 啟動早期與 CLI 分支的例外也都會同步落 data/crashes/。
+void main() => CrashReporter.instance.install(_main);
+
+Future<void> _main() async {
   // R17 啟動計時錨點：第一次碰 StartupTiming 即開錶，之後的 mark 都是
   // 「距 main() 進入」的累計毫秒（DEBUG 級，release 且 debug 模式關時靜默）。
   StartupTiming.mark('main 進入');

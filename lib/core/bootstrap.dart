@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:io' as io;
 import '../services/discord_rpc_service.dart';
-import 'dart:ui' show PlatformDispatcher;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../services/config_service.dart';
+import '../services/crash_report.dart';
 import '../services/groq_service.dart';
 import '../services/i18n.dart';
 import '../services/log_manager.dart';
@@ -43,6 +42,9 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   final basePath = ConfigService.instance.config.basePath;
   if (basePath.isNotEmpty) {
     LogManager.instance.enable(basePath);
+    // R37：LogManager 就緒後才把早期預緩衝的崩潰轉進 log，並切換
+    // 崩潰報告資料目錄（cwd fallback → 真正的 basePath）。
+    CrashReporter.instance.configure(basePath);
   }
   // 死開關接線：debug 模式控制 LogManager 是否寫 DEBUG 行。
   LogManager.instance.debugEnabled =
@@ -67,14 +69,8 @@ Future<void> bootstrapGui({required void Function() ensureSingleInstance}) async
   // 等化器（Spotube #3289 同款）：setProperty 內建 waitForInitialization，
   // 在首次播放前先套好設定即可，af 屬性跨檔案持續。
   unawaited(PlayerController.instance.applyEqualizer());
-  FlutterError.onError = (details) {
-    LogManager.instance.error('FlutterError: ${details.exception}\n${details.stack}');
-    FlutterError.presentError(details);
-  };
-  PlatformDispatcher.instance.onError = (error, stack) {
-    LogManager.instance.error('PlatformDispatcher: $error\n$stack');
-    return true;
-  };
+  // FlutterError／PlatformDispatcher／Zone 三軌已由 main() 第一行的
+  // CrashReporter.install() 統一攔截，不再於此重複覆寫（會落兩份 log）。
   await StartupTiming.runAsync('Groq 金鑰接線', syncGroqKey);
   I18N.instance.setLanguage(ConfigService.instance.config.language);
   await StartupTiming.runAsync(
