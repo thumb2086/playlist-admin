@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../widgets/dark_theme.dart';
+import '../../services/word_lyrics_service.dart' show MxWord;
+import 'karaoke.dart';
 import 'lyrics_viewmodel.dart';
 
 /// 歌詞頁面（features/lyrics）：只渲染 LyricsViewModel 狀態並回送事件。
@@ -244,23 +246,14 @@ class _LyricsPageState extends State<LyricsPage> {
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOut,
                 child: (wl != null)
-                    // 逐字卡拉 OK（Spotube 新版 word-sync 同款）：唱過的字亮色。
+                    // 逐字卡拉 OK（R35 對標 Spotube v6.3.0）：漸進填色＋進行中微彈。
                     ? Wrap(
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 4,
                         children: [
                           for (final w in wl.words)
-                            Text(w.text,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: w.startMs <= _vm.positionMs
-                                      ? AppColors.accent
-                                      : AppColors.text
-                                          .withValues(alpha: alpha * 0.5),
-                                  height: 1.35,
-                                )),
+                            _buildKaraokeWord(w, wl.endMs, alpha),
                         ],
                       )
                     : AnimatedDefaultTextStyle(
@@ -281,6 +274,40 @@ class _LyricsPageState extends State<LyricsPage> {
           );
         },
       ),
+    );
+  }
+
+  /// 卡拉 OK 單字：底層灰字＋上層主燈色字依進度裁切；字的邊界＝
+  /// 下一字的起點（最後一字用行終點），由 [wordProgress] 純函式決定。
+  Widget _buildKaraokeWord(MxWord w, int lineEndMs, double alpha) {
+    final words = _vm.wordLineAt()?.words;
+    int wordEnd = lineEndMs;
+    if (words != null) {
+      final idx = words.indexOf(w);
+      if (idx >= 0 && idx + 1 < words.length) wordEnd = words[idx + 1].startMs;
+    }
+    final progress = wordProgress(
+      wordStartMs: w.startMs,
+      wordEndMs: wordEnd,
+      positionMs: _vm.positionMs,
+    );
+    final base = TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w700,
+      color: AppColors.text.withValues(alpha: alpha * 0.5),
+      height: 1.35,
+    );
+    final fill = TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w700,
+      color: AppColors.accent,
+      height: 1.35,
+    );
+    return KaraokeWord(
+      text: w.text,
+      progress: progress,
+      baseStyle: base,
+      fillStyle: fill,
     );
   }
 
