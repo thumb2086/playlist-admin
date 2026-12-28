@@ -41,6 +41,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          # Gradle 依賴快取：APK 每次 push 都建（建置冒煙測試），
+          # 快取可省去每次重抓 Gradle wrapper 與 AGP/依賴 jar。
+          cache: 'gradle'
 
       # Flutter 版本必須鎖定：channel: stable 會自動抓最新版，
       # 而新版 Flutter 的 Gradle plugin 要求 Gradle 9.3.1 + AGP 9.x，
