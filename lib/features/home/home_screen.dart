@@ -524,7 +524,7 @@ class _HomePageState extends State<HomePage> {
       playTarget = PlaylistItem(
         name: episode.name, artist: episode.artist,
         audioQuery: episode.audioQuery, audioUrl: episode.audioUrl,
-        coverUrl: c.coverUrl,
+        coverUrl: c.coverUrl, isEpisode: episode.isEpisode,
       );
     }
     PlayerController.instance.playItem(playTarget);

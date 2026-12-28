@@ -357,6 +357,7 @@ class HomeViewModel extends ChangeNotifier {
           name: title.isNotEmpty ? title : showName,
           artist: showName, audioQuery: title, audioUrl: url,
           coverUrl: coverM?.group(1),
+          isEpisode: true, // RSS 單集：下載器靠這個旗標走 podcasts\ 路徑
         ));
       }
     }

@@ -9,6 +9,11 @@ class PlaylistItem {
   final String? audioUrl;   // Podcast: direct RSS mp3 URL (null for music)
   final String? isrc;       // Spotify ISRC for accurate matching
   final String? album;      // Spotify album name (detail panel 顯示用)
+  /// 明確標記「這是 Podcast 單集」（RSS 路徑）。歌曲一律 false。
+  /// 沒有這個旗標前，下載器用「無 ISRC」猜單集——本地歌單／熱門曲目
+  /// 的歌曲也不帶 ISRC，全部被誤判，在 podcasts\ 下留下一堆
+  /// 「歌手, 歌手」空資料夾（2026-12-28 實際案例）。
+  final bool isEpisode;
 
   const PlaylistItem({
     required this.name,
@@ -19,6 +24,7 @@ class PlaylistItem {
     this.audioUrl,
     this.isrc,
     this.album,
+    this.isEpisode = false,
   });
 
   String get durationText {
@@ -39,6 +45,7 @@ class PlaylistItem {
         if (audioUrl != null) 'audioUrl': audioUrl,
         if (isrc != null) 'isrc': isrc,
         if (album != null) 'album': album,
+        if (isEpisode) 'isEpisode': true,
       };
 
   /// 還原：必要欄位（name／audioQuery）缺失或型別不對 → 回 null，
@@ -57,6 +64,7 @@ class PlaylistItem {
       audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
       isrc: json['isrc'] is String ? json['isrc'] as String : null,
       album: json['album'] is String ? json['album'] as String : null,
+      isEpisode: json['isEpisode'] == true,
     );
   }
 }

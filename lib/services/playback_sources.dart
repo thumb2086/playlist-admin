@@ -449,7 +449,8 @@ class EpisodeResolver {
 
   static PlaylistItem epItem(String title, String show, String audioUrl) =>
       PlaylistItem(
-          name: title, artist: show, audioQuery: title, audioUrl: audioUrl);
+          name: title, artist: show, audioQuery: title, audioUrl: audioUrl,
+          isEpisode: true);
 
   /// 找本機單集檔：podcasts\<節目>\（含對回的訂閱 key 資料夾）與根目錄。
   /// 找不到回 null；資料夾不存在時 podcastDir 會建（無害）。

@@ -508,11 +508,11 @@ class PlaylistDetailViewModel extends ChangeNotifier {
     progress[index] = 0;
     _notify();
     try {
-      // ── 單集判別：有 audioUrl，或無 ISRC（Spotify episode 沒有 isrc）→
-      //    RSS 解析 → 下載到 podcasts\<節目>\（跟 podcast pipeline 同資料夾），
-      //    絕不混進音樂庫（否則會被 _Unsorted 收進歌單）。
-      final isEpisodeCandidate = (item.audioUrl != null && item.audioUrl!.isNotEmpty) ||
-          ((item.isrc ?? '').isEmpty && item.audioUrl == null);
+      // ── 單集判別：只信 isEpisode 旗標（RSS 路徑設立）與實際 audioUrl。
+      //    舊判別「無 ISRC 即單集」會把本地歌單／熱門曲目的歌曲全部誤判
+      //    （它們也不帶 ISRC），在 podcasts\ 下留下「歌手, 歌手」空資料夾。
+      final isEpisodeCandidate = item.isEpisode ||
+          (item.audioUrl != null && item.audioUrl!.isNotEmpty);
       PlaylistItem? ep;
       if (item.audioUrl != null && item.audioUrl!.isNotEmpty) {
         ep = item;
