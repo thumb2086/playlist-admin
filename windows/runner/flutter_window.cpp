@@ -44,6 +44,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // 引擎拆除開始：此後 WndProc 不再把訊息轉發給引擎（見
+  // teardown_started_ 說明），避免拆除中回呼觸發未處理例外。
+  teardown_started_ = true;
   // 先拆 SMTC 再放 engine：反過來會讓 WM_APP 回呼打到已死的 messenger。
   smtc_controller_.reset();
   if (flutter_controller_) {
@@ -58,7 +61,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   // Give Flutter, including plugins, an opportunity to handle window messages.
-  if (flutter_controller_) {
+  // 拆除開始後不再轉發：引擎拆除中內部銷毀 child view 會經此回呼，
+  // 把訊息餵回垂死的引擎會丟未處理例外並觸發 WER（關閉卡 10 秒）。
+  if (flutter_controller_ && !teardown_started_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);

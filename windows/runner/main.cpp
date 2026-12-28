@@ -4,12 +4,31 @@
 #include <shobjidl.h>  // SetCurrentProcessExplicitAppUserModelID
 #pragma comment(lib, "shell32.lib")
 
+#include <cstdio>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "flutter_window.h"
 #include "utils.h"
+
+// 原生未處理例外過濾器：把例外碼與位址寫進 exe 旁的 native_crash.log
+// 後立即終止。不裝這個的話，Windows 錯誤報告（WerFault／AeDebug 啟動
+// 流程）會把行程吊住約 10 秒才讓它死——「按 X 關不掉」就是這來的。
+static LONG WINAPI LogAndExitOnNativeException(EXCEPTION_POINTERS* ep) {
+  FILE* f = nullptr;
+  fopen_s(&f, "native_crash.log", "a");
+  if (f) {
+    fprintf(f, "[%llu] code=0x%08lX addr=0x%p\n",
+            static_cast<unsigned long long>(::GetTickCount64()),
+            ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode
+                                      : 0,
+            ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionAddress
+                                      : nullptr);
+    fclose(f);
+  }
+  return EXCEPTION_EXECUTE_HANDLER;  // 立即終止，不走 WER 等待。
+}
 
 // 壓掉 native plugin 的註冊 banner（package:media_kit... registered.）：
 // media_kit 系 C++ plugin 在 engine 註冊階段（Dart main 之前）以 std::cout
@@ -104,6 +123,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // SMTC 卡片的應用程式名稱：無 AUMID 的 Win32 app 從非安裝路徑執行時
   // Windows 顯示「未知的應用程式」。給固定 AUMID 統一顯示 playlist-admin。
   ::SetCurrentProcessExplicitAppUserModelID(L"thumb2086.playlist-admin");
+
+  // 原生崩潰：本地落檔＋立即終止，不讓 WER 把結束流程卡住。
+  ::SetUnhandledExceptionFilter(LogAndExitOnNativeException);
 
   flutter::DartProject project(L"data");
 

@@ -56,6 +56,11 @@ class _HomePageState extends State<HomePage> {
     // 分類篩選後的區段（卡片層級過濾，空區段隱藏）。
     final homeSections = <HomeSection>[];
     for (final s in _vm.sections) {
+      // Spotify 自己的「最近播放」區段跳過：我們已用本機播放歷史畫了同名區塊，
+      // 兩者並列會出現兩個「最近播放」標題（下方那個還是空卡）。
+      // 中英兩種 locale 都擋（Spotify 帳號語系可切換）。
+      final sTitle = s.title.trim().toLowerCase();
+      if (sTitle == '最近播放' || sTitle == 'recently played') continue;
       final cards = s.cards.where(_cardPasses).toList();
       if (cards.isNotEmpty) {
         homeSections.add(HomeSection(title: s.title, cards: cards));
@@ -215,7 +220,9 @@ class _HomePageState extends State<HomePage> {
       final key = '${e.title}\u0000${e.artist}';
       if (key == lastKey) continue;
       lastKey = key;
-      final stem = e.artist.isEmpty ? e.title : '${e.artist} - ${e.title}';
+      // 磁碟命名權威慣例是「曲名 - 歌手」（R13 統一），track_covers 也照這個
+      // stem 存檔；反過來寫會讓 localTrackCoverPath 全 miss → 封面空白。
+      final stem = e.artist.isEmpty ? e.title : '${e.title} - ${e.artist}';
       cards.add(HomeCard(
         uri: 'local:track:${Uri.encodeComponent(stem)}',
         name: e.title,

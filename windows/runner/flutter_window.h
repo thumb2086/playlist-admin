@@ -32,6 +32,13 @@ class FlutterWindow : public Win32Window {
 
   // System Media Transport Controls (Windows media overlay / media keys).
   std::unique_ptr<SmtcController> smtc_controller_;
+
+  // 引擎拆除已開始：拆除中引擎內部會銷毀 child view 視窗，屆時訊息會
+  // 經 WndProc 回呼進來——若再把訊息轉發回垂死中的引擎
+  // （HandleTopLevelWindowProc），引擎會丟未處理例外並觸發
+  // Windows 錯誤報告（WerFault），把關閉卡住約 10 秒。
+  // 一旦拆除開始，訊息一律交給 DefWindowProc。
+  bool teardown_started_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

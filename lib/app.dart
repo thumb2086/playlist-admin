@@ -478,7 +478,15 @@ class _MainShellState extends State<MainShell> {
                     Expanded(
                       child: Stack(children: [
                         IndexedStack(index: _selectedIndex, children: _pages),
-                        if (_detailWidget != null) _detailWidget!,
+                        // 詳情覆層必須不透明：LibraryPage 等頁根是 Padding（無底色），
+                        // 透明會讓底下的 IndexedStack 首頁內容透出來（畫面重疊）。
+                        if (_detailWidget != null)
+                          Positioned.fill(
+                            child: ColoredBox(
+                              color: AppColors.bg,
+                              child: _detailWidget!,
+                            ),
+                          ),
                         if (_tourStep >= 0) _tourCard(),
                       ]),
                     ),
@@ -505,7 +513,15 @@ class _MainShellState extends State<MainShell> {
                         Expanded(
                           child: Stack(children: [
                             IndexedStack(index: _selectedIndex, children: _pages),
-                            if (_detailWidget != null) _detailWidget!,
+                            // 詳情覆層必須不透明：LibraryPage 等頁根是 Padding（無底色），
+                            // 透明會讓底下的 IndexedStack 首頁內容透出來（畫面重疊）。
+                            if (_detailWidget != null)
+                              Positioned.fill(
+                                child: ColoredBox(
+                                  color: AppColors.bg,
+                                  child: _detailWidget!,
+                                ),
+                              ),
                             if (_tourStep >= 0) _tourCard(),
                           ]),
                         ),

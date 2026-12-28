@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:window_manager/window_manager.dart';
 
 import 'config_service.dart';
+import 'log_manager.dart';
 import 'player_controller.dart';
 
 /// R9 關閉收尾：設定檔與佇列斷點的「最終落檔」調度（純函式，依賴全注入）。
@@ -95,11 +96,16 @@ class ShutdownService with WindowListener {
   Future<void> flushAndDestroy() async {
     if (_closing) return;
     _closing = true;
+    LogManager.instance.info('關閉收尾開始（X／托盤離開）');
     await runShutdownFlush(
       saveConfig: saveConfig,
       flushQueue: flushQueue,
       timeout: timeout,
     );
+    LogManager.instance.info('關閉收尾落檔完成');
+    // destroy 前先落盤：IOSink 是 5 秒批次 flush，不手動 flush 的話
+    // 上面兩行（含關閉診斷資訊）會隨引擎終止一起消失。
+    await LogManager.instance.flushNow();
     try {
       await windowManager.destroy();
     } catch (_) {
