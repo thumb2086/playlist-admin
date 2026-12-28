@@ -115,7 +115,7 @@ class _HomePageState extends State<HomePage> {
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (isMobile) {
       // 手機首頁直接是歌單庫（同步來的歌單卡），不再是一片黑的引導頁。
-      return Expanded(child: LibraryPage());
+      return Expanded(child: const LibraryPage());
     }
     return Expanded(
       child: ListView(

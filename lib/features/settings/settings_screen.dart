@@ -161,7 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
           SizedBox(height: 4),
           // 診斷匯出：當機/無聲抓不到現場時，把最新日誌分享出來（手機私有目錄
           // 檔案總管拿不到，只能走系統分享）。
-          _ExportLogRow(),
+          const _ExportLogRow(),
           SizedBox(height: 4),
           Row(children: [
             Expanded(
@@ -328,7 +328,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _Toggle('自動下載並安裝更新（桌面全自動，免按安裝精靈）', c.autoDownloadUpdate, (v) { c.autoDownloadUpdate = v; _saveQuiet(); setState(() {}); }),
           _Toggle('接收 Beta 更新', c.receiveBetaUpdates, (v) { c.receiveBetaUpdates = v; _saveQuiet(); setState(() {}); }),
           SizedBox(height: 4),
-          _UpdateCheckRow(),
+          const _UpdateCheckRow(),
         ]),
         const SizedBox(height: 12),
         _Section('歌詞與管線', [

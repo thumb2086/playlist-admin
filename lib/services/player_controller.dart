@@ -772,9 +772,9 @@ class PlayerController implements JamPlaybackPort {
       }
       fp.play();
       var elapsed = 0;
-      final stepMs = 100;
+      const stepMs = 100;
       _xfadeTimer?.cancel();
-      _xfadeTimer = Timer.periodic(Duration(milliseconds: stepMs), (t) {
+      _xfadeTimer = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
         elapsed += stepMs;
         final f = (elapsed / (fadeSec * 1000)).clamp(0.0, 1.0);
         try {

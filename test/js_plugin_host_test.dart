@@ -200,7 +200,7 @@ pa.registerLyricsProvider({
       expect(err, isNull);
       final sandbox = host.sandboxOf('test-hang')!;
       await expectLater(
-        sandbox.callLyricsFetch('a', 'b', null, null, timeout: Duration(seconds: 2)),
+        sandbox.callLyricsFetch('a', 'b', null, null, timeout: const Duration(seconds: 2)),
         throwsA(isA<TimeoutException>()),
       );
       // 擊殺後沙盒標記為死；再次呼叫快速失敗
