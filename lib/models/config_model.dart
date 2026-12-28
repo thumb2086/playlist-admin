@@ -193,8 +193,23 @@ class AppConfig {
   String get podcastsPath => '$basePath${Platform.pathSeparator}podcasts';
   String get toolsPath => '$basePath${Platform.pathSeparator}tools';
 
+  /// Resolve ffmpeg path 的備忘：`where` 子行程與 WinGet 遞迴掃描只跑一次，
+  /// 之後同 configPath 直接回快取值（設定頁改路徑會換 key 自動失效）。
+  static String? _ffmpegMemoKey;
+  static String? _ffmpegMemoValue;
+
   /// Resolve ffmpeg path — try config first, then PATH, then common locations.
   static String resolveFfmpeg(String configPath) {
+    if (_ffmpegMemoKey == configPath && _ffmpegMemoValue != null) {
+      return _ffmpegMemoValue!;
+    }
+    final result = _resolveFfmpegUncached(configPath);
+    _ffmpegMemoKey = configPath;
+    _ffmpegMemoValue = result;
+    return result;
+  }
+
+  static String _resolveFfmpegUncached(String configPath) {
     if (configPath.isNotEmpty && File(configPath).existsSync()) return configPath;
     // Try the configured path relative to basePath.
     if (configPath.isNotEmpty) {

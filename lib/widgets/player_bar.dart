@@ -16,6 +16,47 @@ import '../services/sync_client.dart';
 import 'dark_theme.dart';
 import '../features/queue/queue_screen.dart';
 
+/// 由本機播放路徑取檔名 stem（去副檔名）— 封面解析共用。
+String _stemOfPath(String path) => path
+    .split(RegExp(r'[\\/]'))
+    .last
+    .replaceAll(RegExp(r'\.\w+$'), '');
+
+/// 封面檔存在性快取：build 熱路徑每幀呼叫，逐幀 statSync 是同步磁碟探測。
+/// 陽性結果快取 5 分鐘（圖被刪由 Image.file 的 errorBuilder 兜底回 placeholder），
+/// 陰性結果只快取 30 秒（同步剛補下來的封面很快能被看到）。
+/// 單次 statSync 取代舊寫法的 existsSync（＋lengthSync 兩次探測）。
+class _CoverFileCache {
+  static final _entries = <String, (bool ok, DateTime expires)>{};
+
+  static bool exists(String path, {required bool nonEmpty}) {
+    final now = DateTime.now();
+    final hit = _entries[path];
+    if (hit != null && now.isBefore(hit.$2)) return hit.$1;
+    final st = File(path).statSync();
+    final ok = st.type == FileSystemEntityType.file && (!nonEmpty || st.size > 0);
+    _entries[path] = (ok, now.add(Duration(seconds: ok ? 300 : 30)));
+    return ok;
+  }
+}
+
+/// 同步封面解析（播放列與 ambient 共用，順序與舊碼完全一致）：
+/// 1) 現在播放路徑的 stem（存在即可，含 0-byte 檔，與舊 existsSync 語意相同）
+/// 2) 「曲名 - 歌手」stem（須存在且非空；涵蓋未下載到本機的串流曲）
+String? _syncedCoverFor(PlayerController ctrl) {
+  final playingPath = ctrl.currentPlayingPath;
+  if (playingPath != null) {
+    final p = SyncClient.localTrackCoverPath(_stemOfPath(playingPath));
+    if (p != null && _CoverFileCache.exists(p, nonEmpty: false)) return p;
+  }
+  final byTitle =
+      SyncClient.localTrackCoverPath('${ctrl.title} - ${ctrl.artist}');
+  if (byTitle != null && _CoverFileCache.exists(byTitle, nonEmpty: true)) {
+    return byTitle;
+  }
+  return null;
+}
+
 /// Spotube-style persistent bottom player bar: cover + title/artist +
 /// seek bar + controls (shuffle/prev/play/next/repeat) + volume + queue.
 Widget _coverWidget(PlayerController ctrl, double size, double radius) {
@@ -31,30 +72,12 @@ Widget _coverWidget(PlayerController ctrl, double size, double radius) {
       return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => placeholder());
     }
-    // coverPath 為空時也要查同步封面：手機本機播放的 item.coverUrl 常為空，
-    // 提前 return 會讓下面同步圖備援永遠走不到（現在播放頁全黑那個 bug）。
-    final playingPath0 = ctrl.currentPlayingPath;
-    if (playingPath0 != null) {
-      final stem0 = playingPath0
-          .split(RegExp(r'[\\/]'))
-          .last
-          .replaceAll(RegExp(r'\.\w+$'), '');
-      final synced0 = SyncClient.localTrackCoverPath(stem0);
-      if (synced0 != null && File(synced0).existsSync()) {
-        return Image.file(File(synced0),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => placeholder());
-      }
-    }
-    // 串流曲（無本機檔、playingPath 為 null）：用「曲名 - 歌手」stem 找同步封面
-    // （同步歌單的封面回填已涵蓋歌單上全部曲目，含未下載到手機的串流曲）。
-    final byTitle = SyncClient.localTrackCoverPath('${ctrl.title} - ${ctrl.artist}');
-    if (byTitle != null &&
-        File(byTitle).existsSync() &&
-        File(byTitle).lengthSync() > 0) {
-      return Image.file(File(byTitle),
+    // 同步封面備援（播放路徑 stem→「曲名 - 歌手」stem）：
+    // coverPath 為空時也要查同步封面，手機本機播放的 item.coverUrl 常為空，
+    // 提前 return 會讓同步圖備援永遠走不到（現在播放頁全黑那個 bug）。
+    final synced = _syncedCoverFor(ctrl);
+    if (synced != null) {
+      return Image.file(File(synced),
           width: size,
           height: size,
           fit: BoxFit.cover,
@@ -72,24 +95,7 @@ Widget _coverWidget(PlayerController ctrl, double size, double radius) {
         subtitle: ctrl.artist,
       );
     }
-    // 同步來的單曲封面（手機）：嵌入圖/網址都沒有時，讀同步快取的圖檔。
-    final playingPath = ctrl.currentPlayingPath;
-    if (playingPath != null) {
-      final stem = playingPath
-          .split(RegExp(r'[\\/]'))
-          .last
-          .replaceAll(RegExp(r'\.\w+$'), '');
-      final syncedCover = SyncClient.localTrackCoverPath(stem);
-      if (syncedCover != null && File(syncedCover).existsSync()) {
-        return Image.file(
-            File(syncedCover),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => placeholder());
-      }
-    }
-    if (File(cp).existsSync()) {
+    if (_CoverFileCache.exists(cp, nonEmpty: false)) {
       return Image.file(File(cp), width: size, height: size, fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => placeholder());
     }
@@ -1018,25 +1024,8 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
     final bytes = _ctrl.getArtworkBytes();
     if (bytes != null) return Image.memory(bytes, fit: BoxFit.cover);
     // 同步封面備援優先於 coverPath 判空（手機本機播放 coverPath 常為空）
-    final playingPath = _ctrl.currentPlayingPath;
-    if (playingPath != null) {
-      final stem = playingPath
-          .split(RegExp(r'[\\/]'))
-          .last
-          .replaceAll(RegExp(r'\.\w+$'), '');
-      final syncedCover = SyncClient.localTrackCoverPath(stem);
-      if (syncedCover != null && File(syncedCover).existsSync()) {
-        return Image.file(File(syncedCover), fit: BoxFit.cover);
-      }
-    }
-    // 串流曲備援：以「曲名 - 歌手」stem 找同步封面（見 _coverWidget）。
-    final byTitle =
-        SyncClient.localTrackCoverPath('${_ctrl.title} - ${_ctrl.artist}');
-    if (byTitle != null &&
-        File(byTitle).existsSync() &&
-        File(byTitle).lengthSync() > 0) {
-      return Image.file(File(byTitle), fit: BoxFit.cover);
-    }
+    final synced = _syncedCoverFor(_ctrl);
+    if (synced != null) return Image.file(File(synced), fit: BoxFit.cover);
     final cp = _ctrl.coverPath;
     if (cp == null) return null;
     if (cp.startsWith('http')) {
@@ -1048,7 +1037,9 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
           label: _ctrl.title,
           subtitle: _ctrl.artist);
     }
-    if (File(cp).existsSync()) return Image.file(File(cp), fit: BoxFit.cover);
+    if (_CoverFileCache.exists(cp, nonEmpty: false)) {
+      return Image.file(File(cp), fit: BoxFit.cover);
+    }
     return null;
   }
 
