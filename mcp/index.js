@@ -3,7 +3,7 @@
 // 播放控制走 GUI 的 loopback 控制伺服器（127.0.0.1:15488 起，不經隧道）；
 // status/doctor 走 CLI 引擎 exe、rag/study 走同包 cli/index.js。
 // 協定面不用 console.log（stdout 是 MCP 傳輸通道），日誌一律走 stderr。
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -50,7 +50,21 @@ function readConfig() {
 }
 
 function token() {
-  return readConfig().sync_server_token || '';
+  const raw = readConfig().sync_server_token || '';
+  if (!raw.startsWith('dpapi:')) return raw;
+  // R42：sync_server_token 已納入 DPAPI 加密（與 app 內其他憑證一致）。
+  // MCP 在 app 外讀 config.json，需自行解密——同使用者＋同機的 Windows
+  // ProtectedData（CurrentUser 範圍），與 app 的 SecretProtector 語意相同。
+  try {
+    const b64 = raw.slice('dpapi:'.length);
+    return execSync(
+      `powershell -NoProfile -Command "Add-Type -AssemblyName System.Security; [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String('${b64}'), $null, 'CurrentUser'))"`,
+      { encoding: 'utf8' }
+    ).trim();
+  } catch (e) {
+    console.error('[mcp] sync token 解密失敗（換機器或帳號？）：', e.message);
+    return '';
+  }
 }
 
 // ── 本機 HTTP（控制伺服器 15488 起、同步伺服器 15487 起，自動探測埠位）──

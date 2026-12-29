@@ -150,6 +150,8 @@ class ConfigService extends ChangeNotifier {
     'scrobble_lfm_api_key',
     'scrobble_lfm_secret',
     'scrobble_lfm_sk',
+    // R42：遠端同步 token 也是憑證（手機連線驗證用），一律加密落盤。
+    'sync_server_token',
   ];
 
   /// toJson 之後呼叫：把敏感欄位換成 dpapi: 值（非 Windows／失敗維持原值）。
@@ -176,6 +178,7 @@ class ConfigService extends ChangeNotifier {
     cfg.scrobbleLfmApiKey = SecretProtector.unprotect(cfg.scrobbleLfmApiKey);
     cfg.scrobbleLfmSecret = SecretProtector.unprotect(cfg.scrobbleLfmSecret);
     cfg.scrobbleLfmSk = SecretProtector.unprotect(cfg.scrobbleLfmSk);
+    cfg.syncServerToken = SecretProtector.unprotect(cfg.syncServerToken);
   }
 
   /// 統一的 Spotify URL 註冊（桌面/手機通用，去重、自動存檔）

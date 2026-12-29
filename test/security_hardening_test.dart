@@ -92,11 +92,12 @@ void main() {
   });
 
   group('ConfigService 敏感欄位', () {
-    test('protectSensitive：三欄位變 dpapi:、其他欄位不動', () {
+    test('protectSensitive：敏感欄位變 dpapi:、其他欄位不動', () {
       final json = <String, dynamic>{
         'groq_api_key': 'gsk_x',
         'stt_token': 'ak_y',
         'github_token': 'gh_z',
+        'sync_server_token': 'sync_w',
         'theme': 'dark',
       };
       ConfigService.protectSensitive(json);
@@ -105,6 +106,7 @@ void main() {
         expect((json['groq_api_key'] as String).startsWith('dpapi:'), true);
         expect((json['stt_token'] as String).startsWith('dpapi:'), true);
         expect((json['github_token'] as String).startsWith('dpapi:'), true);
+        expect((json['sync_server_token'] as String).startsWith('dpapi:'), true);
       }
       // 已加密的值不重複加密。
       final before = json['groq_api_key'];
@@ -116,7 +118,8 @@ void main() {
       final cfg = AppConfig(basePath: '', language: 'zh-TW')
         ..groqApiKey = 'gsk_roundtrip'
         ..sttToken = 'ak_roundtrip'
-        ..githubToken = 'gh_roundtrip';
+        ..githubToken = 'gh_roundtrip'
+        ..syncServerToken = 'sync_roundtrip';
       final json = cfg.toJson();
       ConfigService.protectSensitive(json);
       final back = AppConfig.fromJson(json);
@@ -124,6 +127,7 @@ void main() {
       expect(back.groqApiKey, 'gsk_roundtrip');
       expect(back.sttToken, 'ak_roundtrip');
       expect(back.githubToken, 'gh_roundtrip');
+      expect(back.syncServerToken, 'sync_roundtrip');
     });
 
     test('舊明文 config 走 unprotectSensitive 不變', () {
