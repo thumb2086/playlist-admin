@@ -25,7 +25,7 @@ class TrackDownloadsScreen extends StatelessWidget {
               if (!canClear) return const SizedBox.shrink();
               return TextButton(
                 onPressed: svc.clearCompleted,
-                child: const Text('清除已完成',
+                child: Text('清除已完成',
                     style: TextStyle(fontSize: 13, color: AppColors.accent)),
               );
             },

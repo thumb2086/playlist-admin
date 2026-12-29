@@ -35,21 +35,44 @@ class AppColors {
   /// 金 #f0c35a：品牌標記、獎勵、重要 CTA；不是主燈，不要大面積使用。
   static const gold = Color(0xFFF0C35A);
 
-  // ── 產品主燈：音樂綠（Spotify 綠系）──
-  /// 產品主燈 #1db954
-  static const accent = Color(0xFF1DB954);
-  /// 主燈 hover／強調 #1ed760
-  static const accentHover = Color(0xFF1ED760);
-  /// 主燈深階（漸層末端、pressed） #169c46
-  static const accentPress = Color(0xFF169C46);
-  /// 主燈填色上的深墨色文字／圖示 #06121f（規範對比規則）
-  static const accentInk = Color(0xFF06121F);
+  // ── 產品主燈：可自選配色（預設音樂綠，Spotify 綠系）──
+  // R43 配色調整：accentName 由 app.dart 在建 MaterialApp 前依設定寫入
+  // （與 brightness 同款機制），切換後 MainShell 以 ValueKey 重掛、全色票重套。
+  static String accentName = 'green';
+  static const Map<String, ({Color accent, Color hover, Color press, Color ink, Color textLight})> _accentPresets = {
+    'green': (accent: Color(0xFF1DB954), hover: Color(0xFF1ED760), press: Color(0xFF169C46), ink: Color(0xFF06121F), textLight: Color(0xFF0F7A36)),
+    'cyan': (accent: Color(0xFF3DD6F5), hover: Color(0xFF5FE0FF), press: Color(0xFF2BC0DE), ink: Color(0xFF051420), textLight: Color(0xFF0E7490)),
+    'ice': (accent: Color(0xFF7CB2FF), hover: Color(0xFF9CC8FF), press: Color(0xFF5E93E8), ink: Color(0xFF0B1730), textLight: Color(0xFF1D4ED8)),
+    'purple': (accent: Color(0xFFA78BFA), hover: Color(0xFFC4B0FF), press: Color(0xFF8B5CF6), ink: Color(0xFF14102B), textLight: Color(0xFF6D28D9)),
+    'gold': (accent: Color(0xFFF0C35A), hover: Color(0xFFFFD97A), press: Color(0xFFD9A83C), ink: Color(0xFF241A05), textLight: Color(0xFFB45309)),
+  };
+  static ({Color accent, Color hover, Color press, Color ink, Color textLight}) get _accentPreset =>
+      _accentPresets[accentName] ?? _accentPresets['green']!;
+  /// 設定頁用：主燈色選項（key → 主色）。
+  static Map<String, Color> get accentOptions => {
+        for (final e in _accentPresets.entries) e.key: e.value.accent,
+      };
+  /// 主燈色顯示名（設定頁）。
+  static const Map<String, String> accentLabels = {
+    'green': '音樂綠',
+    'cyan': '青',
+    'ice': '冰藍',
+    'purple': '紫',
+    'gold': '金',
+  };
+  /// 產品主燈（預設 #1db954，隨使用者自選配色切換）
+  static Color get accent => _accentPreset.accent;
+  /// 主燈 hover／強調
+  static Color get accentHover => _accentPreset.hover;
+  /// 主燈深階（漸層末端、pressed）
+  static Color get accentPress => _accentPreset.press;
+  /// 主燈填色上的深墨色文字／圖示（規範對比規則）
+  static Color get accentInk => _accentPreset.ink;
   /// 主燈淡底
   static Color get accentDim =>
       accent.withValues(alpha: _light ? 0.12 : 0.15);
-  /// 主燈當文字色時用（淺色底加深到 #0f7a36 以維持 4.5:1 對比）
-  static Color get accentText =>
-      _light ? const Color(0xFF0F7A36) : accent;
+  /// 主燈當文字色時用（淺色底用各配色的加深版以維持 4.5:1 對比）
+  static Color get accentText => _light ? _accentPreset.textLight : accent;
 
   static Color get bg => _light ? bgLight : darkBg;
   static Color get surface => _light ? surfaceLightBg : darkSurface;
@@ -80,8 +103,8 @@ class AppColors {
   static const danger = error;
   /// 警示（沿用共用金色溫度）
   static const warning = gold;
-  /// 成功／進行中（沿用產品主燈音樂綠；避免第二盞綠燈）
-  static const success = accent;
+  /// 成功／進行中（沿用產品主燈；避免第二盞綠燈）
+  static Color get success => accent;
 
   // ── 圖表資料分類色（方向 C 風格、降低彩度；只做資料編碼，不當 UI 主燈）──
   static const chartMp3 = Color(0xFF7FB3D9);
@@ -89,14 +112,14 @@ class AppColors {
   static const chartTxt = Color(0xFF8FC7A8);
   static const chartCoral = Color(0xFFE58B6B);
   /// 多序列圖表固定色序（第一色是產品主燈）
-  static const chartSeries = <Color>[
-    accent,
-    chartMp3,
-    gold,
-    chartFlac,
-    chartTxt,
-    chartCoral,
-  ];
+  static List<Color> get chartSeries => <Color>[
+        accent,
+        chartMp3,
+        gold,
+        chartFlac,
+        chartTxt,
+        chartCoral,
+      ];
 
   // Light theme colors（規範第 6 節淺色變體）
   static const bgLight = Color(0xFFF6F7F9);
@@ -307,7 +330,7 @@ ThemeData _buildDirectionCTheme({
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md), // 10
-        borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+        borderSide: BorderSide(color: AppColors.accent, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -414,7 +437,7 @@ ThemeData _buildDirectionCTheme({
       color: AppColors.accent,
       linearTrackColor: line,
     ),
-    textSelectionTheme: const TextSelectionThemeData(
+    textSelectionTheme: TextSelectionThemeData(
       cursorColor: AppColors.accent,
       selectionColor: Color(0x401DB954),
       selectionHandleColor: AppColors.accent,

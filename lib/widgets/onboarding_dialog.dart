@@ -98,7 +98,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                     _finish();
                     MainShell.startTour(); // 逐頁導覽：每頁浮卡講該頁功能
                   },
-                  child: const Text('逐頁導覽',
+                  child: Text('逐頁導覽',
                       style: TextStyle(fontSize: 11, color: AppColors.accent)),
                 ),
               ElevatedButton(
@@ -125,7 +125,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   // ── P1 歡迎 ──────────────────────────────────────────
   Widget _welcomePage() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Row(children: [
+      Row(children: [
         Icon(Icons.queue_music_rounded, color: AppColors.accent, size: 28),
         SizedBox(width: 8),
         Text('歡迎使用 Playlist Administrator',
@@ -199,7 +199,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   Widget _bullet(String text) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 6),
             child: Icon(Icons.circle, size: 5, color: AppColors.accent),
           ),
@@ -229,7 +229,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   Widget _infoRow(String label, String hint) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.info_outline_rounded,
+          Icon(Icons.info_outline_rounded,
               size: 16, color: AppColors.accent),
           const SizedBox(width: 8),
           Expanded(

@@ -174,7 +174,7 @@ class _JamPageState extends State<JamPage> {
             decoration: BoxDecoration(
                 color: AppColors.accentDim, shape: BoxShape.circle),
             child: Text(n,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 9,
                     color: AppColors.accent,
                     fontWeight: FontWeight.w700)),
@@ -366,7 +366,7 @@ class _JamPageState extends State<JamPage> {
             value: progress,
             minHeight: 4,
             backgroundColor: AppColors.bg,
-            valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+            valueColor: AlwaysStoppedAnimation(AppColors.accent),
           ),
         ),
         const SizedBox(height: 4),
@@ -446,7 +446,7 @@ class _JamPageState extends State<JamPage> {
           style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
       trailing: IconButton(
         tooltip: '加入佇列',
-        icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.accent, size: 20),
+        icon: Icon(Icons.add_circle_outline_rounded, color: AppColors.accent, size: 20),
         onPressed: () {
           // 房主加歌會解析 audioUrl（可直接播）；成員只排進佇列等房主播。
           if (jam.isHost) {
@@ -570,7 +570,7 @@ class _JamPageState extends State<JamPage> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Row(children: [
+        Row(children: [
           Icon(Icons.chat_rounded, size: 18, color: AppColors.accent),
           SizedBox(width: 6),
           Text('聊天室', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
@@ -614,7 +614,7 @@ class _JamPageState extends State<JamPage> {
           const SizedBox(width: 8),
           IconButton(
             tooltip: '送出',
-            icon: const Icon(Icons.send_rounded, color: AppColors.accent, size: 20),
+            icon: Icon(Icons.send_rounded, color: AppColors.accent, size: 20),
             onPressed: _sendChat,
           ),
         ]),

@@ -17,6 +17,8 @@ class AppConfig {
   String githubToken;
   bool enableRetroactiveLyrics;
   String theme;
+  /// 主燈色（R43 配色調整）：green/cyan/ice/purple/gold，預設 green。
+  String themeAccent;
   String skippedVersion;
   bool setupCompleted;
   String groqApiKey;
@@ -89,6 +91,7 @@ class AppConfig {
     this.githubToken = '',
     this.enableRetroactiveLyrics = false,
     this.theme = 'dark',
+    this.themeAccent = 'green',
     this.skippedVersion = '',
     this.setupCompleted = false,
     this.groqApiKey = '',
@@ -271,6 +274,7 @@ class AppConfig {
         githubToken: json['github_token'] as String? ?? '',
         enableRetroactiveLyrics: json['enable_retroactive_lyrics'] as bool? ?? false,
         theme: json['theme'] as String? ?? 'dark',
+        themeAccent: json['theme_accent'] as String? ?? 'green',
         skippedVersion: json['skipped_version'] as String? ?? '',
         setupCompleted: json['setup_completed'] as bool? ?? false,
         groqApiKey: json['groq_api_key'] as String? ?? '',
@@ -334,6 +338,7 @@ class AppConfig {
         'github_token': githubToken,
         'enable_retroactive_lyrics': enableRetroactiveLyrics,
         'theme': theme,
+        'theme_accent': themeAccent,
         'skipped_version': skippedVersion,
         'setup_completed': setupCompleted,
         'groq_api_key': groqApiKey,

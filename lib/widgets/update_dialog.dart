@@ -75,15 +75,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ]),
             const SizedBox(height: 4),
             Row(children: [
-              const Text('最新版本: ', style: TextStyle(color: AppColors.accent, fontSize: 12)),
-              Text(widget.info.latestVersion, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.accent)),
+              Text('最新版本: ', style: TextStyle(color: AppColors.accent, fontSize: 12)),
+              Text(widget.info.latestVersion, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.accent)),
             ]),
             if (isDownloading) ...[
               const SizedBox(height: 14),
               // 普通進度條：Tween 每次都 begin:0 重播會閃爍。
               ClipRRect(borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(value: progress, backgroundColor: AppColors.surfaceLight,
-                    valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
+                    valueColor: AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
               const SizedBox(height: 6),
               Text('${_svc.progressLabel} 下載中…',
                   style: TextStyle(color: AppColors.textMuted, fontSize: 11)),

@@ -71,6 +71,9 @@ class _PlaylistAdminAppState extends State<PlaylistAdminApp> {
     final isDark = ConfigService.instance.config.theme != 'light';
     // 共用色票依亮暗切換（全 App 畫面讀 AppColors，須在建主題前寫入）。
     AppColors.brightness = isDark ? Brightness.dark : Brightness.light;
+    // R43 主燈色自選：與 brightness 同款機制，切換後 ValueKey 重掛殼層。
+    final accentName = ConfigService.instance.config.themeAccent;
+    AppColors.accentName = accentName.isEmpty ? 'green' : accentName;
     return MaterialApp(
       title: t('app.title'),
       navigatorKey: navigatorKey,
@@ -85,7 +88,7 @@ class _PlaylistAdminAppState extends State<PlaylistAdminApp> {
         listenable: MiniModeService.instance,
         builder: (context, _) => MiniModeService.instance.active
             ? const MiniShell()
-            : MainShell(key: ValueKey(isDark)),
+            : MainShell(key: ValueKey('$isDark/$accentName')),
       ),
       debugShowCheckedModeBanner: false,
       // 桌面版滑鼠拖拽預設不滾動（widget test 實證：touch 滾、mouse 不滾）
@@ -349,7 +352,7 @@ class _MainShellState extends State<MainShell> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 6),
                   child: Icon(Icons.circle, size: 4, color: AppColors.accent),
                 ),
@@ -588,7 +591,7 @@ class _MobileUpdateBanner extends StatelessWidget {
             color: AppColors.surface,
             padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
             child: Row(children: [
-              const Icon(Icons.system_update,
+              Icon(Icons.system_update,
                   size: 18, color: AppColors.accent),
               const SizedBox(width: 10),
               Expanded(
@@ -606,7 +609,7 @@ class _MobileUpdateBanner extends StatelessWidget {
                           minHeight: 5,
                           backgroundColor: AppColors.surfaceLight,
                           valueColor:
-                              const AlwaysStoppedAnimation(AppColors.accent),
+                              AlwaysStoppedAnimation(AppColors.accent),
                         ),
                       ),
                     ]),
@@ -624,9 +627,9 @@ class _MobileUpdateBanner extends StatelessWidget {
             color: AppColors.accent,
             padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
             child: Row(children: [
-              const Icon(Icons.check_circle, size: 18, color: AppColors.accentInk),
+              Icon(Icons.check_circle, size: 18, color: AppColors.accentInk),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text('更新已下載完成',
                     style: TextStyle(
                         fontSize: 13,
@@ -635,14 +638,14 @@ class _MobileUpdateBanner extends StatelessWidget {
               ),
               TextButton(
                 onPressed: svc.launchInstaller,
-                child: const Text('安裝',
+                child: Text('安裝',
                     style: TextStyle(
                         color: AppColors.accentInk, fontWeight: FontWeight.bold)),
               ),
               IconButton(
                 tooltip: '關閉',
                 onPressed: svc.reset,
-                icon: const Icon(Icons.close, size: 18, color: AppColors.accentInk),
+                icon: Icon(Icons.close, size: 18, color: AppColors.accentInk),
               ),
             ]),
           );
@@ -781,11 +784,11 @@ class _SidebarState extends State<_Sidebar> {
               children: [
                 Container(
                   width: 36, height: 36,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.accent,
                     borderRadius: BorderRadius.all(Radius.circular(10)),
                   ),
-                  child: const Icon(Icons.queue_music_rounded, color: AppColors.accentInk, size: 20),
+                  child: Icon(Icons.queue_music_rounded, color: AppColors.accentInk, size: 20),
                 ),
                 const SizedBox(width: 10),
                 Column(
@@ -836,7 +839,7 @@ class _SidebarState extends State<_Sidebar> {
                         if (selected)
                           Container(
                             width: 3, height: 16,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: AppColors.accent,
                               borderRadius: BorderRadius.all(Radius.circular(2)),
                             ),
@@ -979,7 +982,7 @@ class _SidebarState extends State<_Sidebar> {
                         if (selected)
                           Container(
                             width: 3, height: 16,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: AppColors.accent,
                               borderRadius: BorderRadius.all(Radius.circular(2)),
                             ),
@@ -1003,18 +1006,18 @@ class _SidebarState extends State<_Sidebar> {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Column(children: [
                   Row(children: [
-                    const Icon(Icons.system_update, size: 12, color: AppColors.accent),
+                    Icon(Icons.system_update, size: 12, color: AppColors.accent),
                     const SizedBox(width: 4),
-                    const Text('更新下載中', style: TextStyle(color: AppColors.accent, fontSize: 9)),
+                    Text('更新下載中', style: TextStyle(color: AppColors.accent, fontSize: 9)),
                     const Spacer(),
                     Text(_updateSvc.progressLabel,
-                        style: const TextStyle(color: AppColors.accent, fontSize: 9)),
+                        style: TextStyle(color: AppColors.accent, fontSize: 9)),
                   ]),
                   const SizedBox(height: 4),
                   ClipRRect(borderRadius: BorderRadius.circular(2),
                     child: LinearProgressIndicator(value: _updateSvc.progress, minHeight: 3,
                         backgroundColor: AppColors.surfaceLight,
-                        valueColor: const AlwaysStoppedAnimation(AppColors.accent)),
+                        valueColor: AlwaysStoppedAnimation(AppColors.accent)),
                   ),
                 ]),
               ),
@@ -1026,7 +1029,7 @@ class _SidebarState extends State<_Sidebar> {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                 decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(8)),
-                child: const Row(children: [
+                child: Row(children: [
                   Icon(Icons.check_circle, size: 12, color: AppColors.accentInk),
                   SizedBox(width: 4),
                   Text('安裝更新', style: TextStyle(color: AppColors.accentInk, fontSize: 10, fontWeight: FontWeight.w600)),
@@ -1042,9 +1045,9 @@ class _SidebarState extends State<_Sidebar> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.info_outline, color: AppColors.accent, size: 14),
+                Icon(Icons.info_outline, color: AppColors.accent, size: 14),
                 const SizedBox(width: 8),
-                Text(t('app.version'), style: const TextStyle(color: AppColors.accent, fontSize: 11, fontWeight: FontWeight.w500)),
+                Text(t('app.version'), style: TextStyle(color: AppColors.accent, fontSize: 11, fontWeight: FontWeight.w500)),
                 const Spacer(),
                 Text('Flutter', style: TextStyle(color: AppColors.accent.withValues(alpha: 0.7), fontSize: 10)),
               ],

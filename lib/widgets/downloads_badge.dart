@@ -41,11 +41,11 @@ class DownloadsBadge extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.download_rounded,
+                    Icon(Icons.download_rounded,
                         size: 13, color: AppColors.accent),
                     const SizedBox(width: 4),
                     Text('$active',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: AppColors.accent)),

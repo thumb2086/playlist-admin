@@ -618,7 +618,7 @@ class _StatsPageState extends State<StatsPage> {
 
   Widget _buildPlaylistChart() {
     // 方向 C 圖表色序（第一色是產品主燈音樂綠；只做資料編碼，不參與 UI 主燈）。
-    const colors = AppColors.chartSeries;
+    final colors = AppColors.chartSeries;
     final plNames = <String>{};
     for (final s in _vm.history) {
       plNames.addAll(s.playlistMatched.keys);

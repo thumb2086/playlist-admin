@@ -387,7 +387,7 @@ class _HomePageState extends State<HomePage> {
                 shape: BoxShape.circle,
                 boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 6)],
               ),
-              child: const Icon(Icons.play_arrow_rounded, color: AppColors.accentInk, size: 22),
+              child: Icon(Icons.play_arrow_rounded, color: AppColors.accentInk, size: 22),
             ),
           ),
         ),

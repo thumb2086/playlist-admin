@@ -317,7 +317,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           SizedBox(
             width: 32,
             child: isDownloading
-                ? const Icon(Icons.downloading_rounded, size: 16, color: AppColors.accent)
+                ? Icon(Icons.downloading_rounded, size: 16, color: AppColors.accent)
                 : Text('${index + 1}',
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ),
@@ -379,12 +379,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             SizedBox(
               width: 32,
               child: isLocal
-                  ? const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.accent)
+                  ? Icon(Icons.check_circle_rounded, size: 18, color: AppColors.accent)
                   : isDownloading
                       ? const SizedBox(width: 18, height: 18)
                       : _isMobile
                           ? IconButton(
-                              icon: const Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent),
+                              icon: Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent),
                               onPressed: () => _playTrack(context, index),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(minWidth: 32),

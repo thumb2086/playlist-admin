@@ -761,7 +761,7 @@ class _PlaylistCard extends StatelessWidget {
                        Container(
                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                          decoration: BoxDecoration(color: AppColors.accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                         child: const Text('Spotify', style: TextStyle(fontSize: 9, color: AppColors.accent)),
+                         child: Text('Spotify', style: TextStyle(fontSize: 9, color: AppColors.accent)),
                        ),
                      ],
                     const Spacer(),
@@ -830,7 +830,7 @@ class _GradientBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
+        gradient: LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
         borderRadius: BorderRadius.circular(8),
       ),
       child: ElevatedButton.icon(

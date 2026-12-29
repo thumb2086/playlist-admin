@@ -47,7 +47,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
               ElevatedButton.icon(onPressed: _vm.loggingIn ? null : () => _vm.loginFlow(_clientIdCtrl.text), icon: _vm.loggingIn ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login_rounded), label: const Text('登入 Spotify (PKCE)')),
               const SizedBox(height: 8),
               Text('步驟：1) developer.spotify.com 建立 app → Redirect URI 註冊 http://127.0.0.1 (任意端口) → 複製 Client ID → 貼上上方。\n2) 按登入 → 瀏覽器授權 → 自動回傳 token。\nScopes：library/playlists read。', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-              if (_vm.status != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_vm.status!, style: const TextStyle(color: AppColors.accent, fontSize: 12))),
+              if (_vm.status != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_vm.status!, style: TextStyle(color: AppColors.accent, fontSize: 12))),
             ]),
           ),
         ] else ...[
@@ -114,7 +114,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                 title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                 subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
                 trailing: _vm.tab == 'playlists'
-                    ? IconButton(icon: const Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '匯入為本機歌單', onPressed: () async {
+                    ? IconButton(icon: Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '匯入為本機歌單', onPressed: () async {
                       final msg = await _vm.importPlaylist(id, name);
                       if (msg != null && mounted) {
                         ScaffoldMessenger.of(context)
@@ -122,7 +122,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                       }
                     })
                     : _vm.tab == 'artists'
-                        ? IconButton(icon: const Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent), tooltip: '播放熱門曲目', onPressed: () async {
+                        ? IconButton(icon: Icon(Icons.play_arrow_rounded, size: 18, color: AppColors.accent), tooltip: '播放熱門曲目', onPressed: () async {
                           final msg = await _vm.playArtist(id, name);
                           if (msg != null && mounted) {
                             ScaffoldMessenger.of(context)
@@ -130,7 +130,7 @@ class _SpotifyLibraryPageState extends State<SpotifyLibraryPage> {
                           }
                         })
                         : _vm.tab == 'tracks'
-                            ? IconButton(icon: const Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '加入下載佇列', onPressed: () {
+                            ? IconButton(icon: Icon(Icons.download_rounded, size: 18, color: AppColors.accent), tooltip: '加入下載佇列', onPressed: () {
                               final msg = _vm.enqueueTrackDownload(it);
                               if (msg != null) {
                                 ScaffoldMessenger.of(context)

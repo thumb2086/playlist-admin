@@ -155,6 +155,26 @@ class _SettingsPageState extends State<SettingsPage> {
             items: const [DropdownMenuItem(value: 'dark', child: Text('深色 / Dark')), DropdownMenuItem(value: 'light', child: Text('淺色 / Light'))],
             onChanged: (v) { c.theme = v; ConfigService.instance.save(); setState(() {}); },
           ),
+          const SizedBox(height: 8),
+          // R43 配色調整：主燈色自選，存檔後 MainShell 重掛、全 App 套新色。
+          _DropdownLabel('主燈色'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in AppColors.accentOptions.entries)
+                _AccentSwatch(
+                  color: e.value,
+                  label: AppColors.accentLabels[e.key] ?? e.key,
+                  selected: c.themeAccent == e.key,
+                  onTap: () {
+                    c.themeAccent = e.key;
+                    ConfigService.instance.save();
+                    setState(() {});
+                  },
+                ),
+            ],
+          ),
           const SizedBox(height: 4),
           _Toggle(t('settings.debug_mode'), c.debugMode, (v) { c.debugMode = v; LogManager.instance.debugEnabled = v; _saveQuiet(); setState(() {}); }),
           if (!isMobile) _Toggle(t('settings.metadata_enrich'), c.enableMetadataEnrichment, (v) { c.enableMetadataEnrichment = v; _saveQuiet(); setState(() {}); }),
@@ -520,7 +540,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Center(
           child: Container(
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
+              gradient: LinearGradient(colors: [AppColors.accent, AppColors.accentPress]),
               borderRadius: BorderRadius.circular(10),
             ),
             child: ElevatedButton(
@@ -667,6 +687,51 @@ class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
               )),
         ]),
       );
+}
+
+/// R43 配色調整：主燈色色票按鈕（圓點＋名稱，選中時描邊＋淡底）。
+class _AccentSwatch extends StatelessWidget {
+  final Color color;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _AccentSwatch({
+    required this.color,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.16) : null,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? color : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 12,
+                  color: selected ? AppColors.text : AppColors.textSecondary)),
+        ]),
+      ),
+    );
+  }
 }
 
 class _DropdownLabel extends StatelessWidget {
@@ -1084,7 +1149,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
             const SizedBox(width: 6),
             Expanded(
               child: SelectableText(_vm.url,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.accent)),
@@ -1127,7 +1192,7 @@ class _SyncServerRowState extends State<_SyncServerRow> {
                               fontSize: 11, color: AppColors.textMuted)),
                       const SizedBox(height: 4),
                       SelectableText(_vm.pairLink,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12, color: AppColors.accent)),
                       const SizedBox(height: 4),
                       Text(

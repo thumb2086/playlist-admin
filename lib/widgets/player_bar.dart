@@ -944,7 +944,7 @@ class _NowPlayingPageState extends State<_NowPlayingPage> {
           Container(
             width: 64,
             height: 64,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                   colors: [AppColors.accent, AppColors.accentPress]),
               shape: BoxShape.circle,

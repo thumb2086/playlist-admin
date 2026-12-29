@@ -301,7 +301,7 @@ class _SearchPageState extends State<SearchPage> {
                   active.length == 1
                       ? '⬇ 下載中：${active.first.title}（${(active.first.progress * 100).round()}%）· 查看'
                       : '⬇ 下載中：${active.length} 首 · 查看',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12, color: AppColors.accent),
                 ),
               ),
@@ -594,7 +594,7 @@ class _SearchPageState extends State<SearchPage> {
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (local != null)
               IconButton(
-                icon: const Icon(Icons.play_arrow_rounded, color: AppColors.accent, size: 20),
+                icon: Icon(Icons.play_arrow_rounded, color: AppColors.accent, size: 20),
                 onPressed: () => _play(t),
                 tooltip: '播放',
               )

@@ -204,7 +204,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                 child: Row(children: [
                   Icon(Icons.link, size: 12, color: AppColors.textMuted),
                   const SizedBox(width: 4),
-                  Text(_vm.showUrlInput ? t('download.hide_url_input') : t('download.use_rss_url'), style: const TextStyle(color: AppColors.accent, fontSize: 11)),
+                  Text(_vm.showUrlInput ? t('download.hide_url_input') : t('download.use_rss_url'), style: TextStyle(color: AppColors.accent, fontSize: 11)),
                 ]),
               ),
               if (_vm.showUrlInput) ...[
@@ -268,7 +268,7 @@ class _PodcastTabState extends State<_PodcastTab> {
                         _urlCtrl.text = e.value;
                         _fetchByUrl();
                       },
-                      child: const Text('檢視', style: TextStyle(fontSize: 10, color: AppColors.accent)),
+                      child: Text('檢視', style: TextStyle(fontSize: 10, color: AppColors.accent)),
                     ),
                   ),
                   SizedBox(
@@ -379,12 +379,12 @@ class _PodcastTabState extends State<_PodcastTab> {
                     Expanded(child: Text(ep.title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500), maxLines: 2, overflow: TextOverflow.ellipsis)),
                     if (alreadyDl) Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         decoration: BoxDecoration(color: AppColors.accentDim, borderRadius: BorderRadius.circular(4)),
-                        child: const Text('✓', style: TextStyle(color: AppColors.accent, fontSize: 9))),
+                        child: Text('✓', style: TextStyle(color: AppColors.accent, fontSize: 9))),
                   ]),
                   subtitle: ep.pubDate != null ? Text(ep.pubDate!, style: TextStyle(fontSize: 10, color: AppColors.textMuted)) : null,
                   trailing: isActive
-                      ? Text('${(job!.progress * 100).toStringAsFixed(0)}%', style: const TextStyle(color: AppColors.accent, fontSize: 10))
-                      : (alreadyDl ? const Icon(Icons.check_circle, size: 16, color: AppColors.accent)
+                      ? Text('${(job!.progress * 100).toStringAsFixed(0)}%', style: TextStyle(color: AppColors.accent, fontSize: 10))
+                      : (alreadyDl ? Icon(Icons.check_circle, size: 16, color: AppColors.accent)
                           : IconButton(icon: const Icon(Icons.download, size: 18), color: AppColors.accent, onPressed: () => _vm.downloadEpisode(origIndex))),
                   onTap: () => _vm.toggleSelect(origIndex),
                 ),
@@ -404,7 +404,7 @@ class _PodcastTabState extends State<_PodcastTab> {
             child: LinearProgressIndicator(
               value: _vm.jobs.fold(0.0, (sum, j) => sum + j.progress) / (_vm.jobs.isNotEmpty ? _vm.jobs.length : 1),
               backgroundColor: AppColors.surfaceLight,
-              valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              valueColor: AlwaysStoppedAnimation(AppColors.accent),
               minHeight: 8,
             ),
           ),
@@ -423,7 +423,7 @@ class _PodcastTabState extends State<_PodcastTab> {
             decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.download, size: 14, color: AppColors.accent),
+                Icon(Icons.download, size: 14, color: AppColors.accent),
                 const SizedBox(width: 6),
                 Text('下載佇列 (${_vm.jobs.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
@@ -537,7 +537,7 @@ class _SongDownloadTabState extends State<_SongDownloadTab> {
       if (_vm.running) ...[
         const SizedBox(height: 10),
         ClipRRect(borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(value: _vm.progress, backgroundColor: AppColors.surfaceLight, valueColor: const AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
+          child: LinearProgressIndicator(value: _vm.progress, backgroundColor: AppColors.surfaceLight, valueColor: AlwaysStoppedAnimation(AppColors.accent), minHeight: 6)),
         const SizedBox(height: 6),
         Text('${(_vm.progress * 100).toStringAsFixed(0)}%', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
       ],

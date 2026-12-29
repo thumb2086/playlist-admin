@@ -181,7 +181,7 @@ class _SyncPageState extends State<SyncPage> {
                             child: Text('$host',
                                 style: const TextStyle(fontSize: 13))),
                         if (h?.ip == host.ip && h?.port == host.port)
-                          const Icon(Icons.check_circle,
+                          Icon(Icons.check_circle,
                               size: 16, color: AppColors.accent),
                       ]),
                     ),
@@ -310,7 +310,7 @@ class _SyncPageState extends State<SyncPage> {
                     minHeight: 5,
                     backgroundColor: AppColors.surfaceLight,
                     valueColor:
-                        const AlwaysStoppedAnimation(AppColors.accent),
+                        AlwaysStoppedAnimation(AppColors.accent),
                   ),
                 ),
                 const SizedBox(height: 4),

@@ -401,7 +401,7 @@ class _AudioExtractorPageState extends State<AudioExtractorPage> {
               GestureDetector(
                 onTap: _showSettings,
                 child: Text('${_vm.cfg.lufsTarget} LUFS',
-                    style: const TextStyle(fontSize: 12, color: AppColors.accent, decoration: TextDecoration.underline)),
+                    style: TextStyle(fontSize: 12, color: AppColors.accent, decoration: TextDecoration.underline)),
               ),
             ],
             const Spacer(),

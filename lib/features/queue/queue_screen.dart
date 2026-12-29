@@ -194,7 +194,7 @@ class _QueueListState extends State<QueueList> {
           : cover,
       title: Row(children: [
         if (isCur) ...[
-          const Icon(Icons.play_arrow_rounded,
+          Icon(Icons.play_arrow_rounded,
               color: AppColors.accent, size: 14),
           const SizedBox(width: 4),
         ],
