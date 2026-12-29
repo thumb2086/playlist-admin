@@ -13,6 +13,7 @@ import '../../plugins/providers/lyrics_provider_registry.dart';
 import '../../plugins/plugin_registry.dart';
 import '../../plugins/js_host/js_plugin_host.dart';
 import '../../services/i18n.dart';
+import '../../widgets/accent_swatch.dart';
 import '../../services/log_manager.dart';
 import '../../services/stream_server.dart';
 import '../../services/player_controller.dart';
@@ -163,7 +164,7 @@ class _SettingsPageState extends State<SettingsPage> {
             runSpacing: 8,
             children: [
               for (final e in AppColors.accentOptions.entries)
-                _AccentSwatch(
+                AccentSwatch(
                   color: e.value,
                   label: AppColors.accentLabels[e.key] ?? e.key,
                   selected: c.themeAccent == e.key,
@@ -687,51 +688,6 @@ class _LibraryHealthPanelState extends State<_LibraryHealthPanel> {
               )),
         ]),
       );
-}
-
-/// R43 配色調整：主燈色色票按鈕（圓點＋名稱，選中時描邊＋淡底）。
-class _AccentSwatch extends StatelessWidget {
-  final Color color;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _AccentSwatch({
-    required this.color,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.16) : null,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? color : AppColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 12,
-                  color: selected ? AppColors.text : AppColors.textSecondary)),
-        ]),
-      ),
-    );
-  }
 }
 
 class _DropdownLabel extends StatelessWidget {
